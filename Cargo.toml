@@ -20,7 +20,7 @@ hex = "0.4"
 hmac = "0.12"
 keyring = { version = "3", features = ["apple-native", "windows-native", "linux-native"] }
 rand = "0.8"
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "multipart", "stream"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "multipart", "stream", "system-proxy"] }
 rmcp = { version = "1.4", features = ["server", "transport-io", "macros", "schemars"] }
 schemars = "1"
 serde = { version = "1", features = ["derive"] }
