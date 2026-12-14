@@ -1,6 +1,6 @@
 # MCP 接口约定（ozon-selection）
 
-版本：2.0（2026-12-14）。本文件在两个 Skill 中各有一份，内容相同。
+版本：2.1（2026-12-15）。本文件在两个 Skill 中各有一份，内容相同。
 
 Ozon 选品客户端通过 MCP 服务 `ozon-selection` 暴露下列工具。Skill 对本地数据的所有读写都必须经过这些工具，不要自己读写数据库或文件。
 
@@ -54,7 +54,10 @@ Ozon 选品客户端通过 MCP 服务 `ozon-selection` 暴露下列工具。Skil
     "fx_rub_per_cny": 12.44,
     "commission_table": [{"category_match": "*", "price_max_rub": 1500, "pct": 12}],
     "logistics_groups": [
-      {"name": "Extra Small", "max_weight_g": 500, "max_price_rub": 1500, "base_cny": 3.37, "per_g_cny": 0.0281}
+      {"name": "Extra Small", "max_weight_g": 500, "max_price_rub": 1500, "base_cny": 3.37, "per_g_cny": 0.0281},
+      {"name": "Budget", "max_weight_g": 2000, "max_price_rub": 1500, "base_cny": 25.83, "per_g_cny": 0.0191},
+      {"name": "Small", "max_weight_g": 2000, "max_price_rub": 7000, "base_cny": 17.97, "per_g_cny": 0.0281},
+      {"name": "Big", "max_weight_g": 25000, "max_price_rub": null, "base_cny": 40.44, "per_g_cny": 0.0191}
     ],
     "platform_logistics_fee": {"pct": 2, "min_rub": 15, "max_rub": 200},
     "ads_pct": 8, "payout_fx_pct": 2, "target_margin_pct": 15, "return_loss_factor": 0.1,
@@ -132,7 +135,9 @@ Ozon 选品客户端通过 MCP 服务 `ozon-selection` 暴露下列工具。Skil
   "est": {"logistics_group": "Extra Small", "logistics_cny": 14.0,
           "purchase_ceiling_cny": 38.2, "assumptions_note": "推广 8%、换汇 2%、目标净利 15%"},
   "resurfaced_reason": null,
-  "feedback_adjustments": ["…本条受哪条反馈规则影响，没有就留空数组…"]
+  "feedback_adjustments": ["…本条受哪条反馈规则影响，没有就留空数组…"],
+  "tags": ["常青礼品", "轻小 380g"],
+  "warn_tags": ["退货约 17%"]
 }
 ```
 
@@ -152,7 +157,8 @@ Ozon 选品客户端通过 MCP 服务 `ozon-selection` 暴露下列工具。Skil
   "environment": [{"topic": "税费", "fact": "...", "impact": "...", "stage": "一读通过",
                    "tone": "warn", "source_url": "...", "source_date": "..."}],
   "directions": [{"theme": "...", "product_keys": ["ozon:..."]}],
-  "watch_signals": ["..."]
+  "watch_signals": ["..."],
+  "platform_background": ["Ozon 2026 Q3 GMV 1.6 万亿 ₽（+42%），订单 12 亿单（+76%）"]
 }
 ```
 

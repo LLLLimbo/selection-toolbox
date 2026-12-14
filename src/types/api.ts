@@ -129,6 +129,13 @@ export interface ExploreCardItem {
   est?: EconomicsEstimate | null;
   resurfaced_reason?: string | null;
   feedback_adjustments: string[];
+  tags?: string[];
+  warn_tags?: string[];
+  current_decision?: string | null;
+  current_decision_reason?: string | null;
+  has_research_report?: boolean;
+  latest_verdict?: string | null;
+  latest_verdict_label?: string | null;
   data_incomplete: boolean;
 }
 
@@ -154,10 +161,11 @@ export interface TodayQueueResponse {
   decided_today: number;
   image_display_rate_pct: number;
   items: ExploreCardItem[];
+  all_items?: ExploreCardItem[];
   funnel?: SelectionFunnel | null;
   rejected_hot: RejectedHotItem[];
   notes: string[];
-  insight?: Record<string, unknown> | null;
+  insight?: Record<string, any> | null;
 }
 
 export interface DecisionInput {
@@ -360,6 +368,92 @@ export interface DriveSnapshotEntry {
   created_time: string;
   size_bytes?: number | null;
   kind: string;
+}
+
+export interface RecRunSummary {
+  run_id: string;
+  run_date: string;
+  requested: number;
+  actual_count: number;
+  skill_version: string;
+  status: string;
+  has_insight: boolean;
+  insight_headline?: string | null;
+  tier_counts: Record<string, number>;
+  decided_count: number;
+  researched_count: number;
+  created_at: string;
+}
+
+export interface RecRunDetailResponse {
+  run_id: string;
+  run_date: string;
+  requested: number;
+  actual_count: number;
+  skill_version: string;
+  status: string;
+  items: ExploreCardItem[];
+  funnel?: SelectionFunnel | null;
+  rejected_hot: RejectedHotItem[];
+  notes: string[];
+  insight?: Record<string, any> | null;
+}
+
+export interface InsightHistoryEntry {
+  run_id: string;
+  run_date: string;
+  headline?: string | null;
+  subline?: string | null;
+  insight: Record<string, any>;
+  created_at: string;
+}
+
+export interface PassedPoolItem {
+  product_key: string;
+  sku: string;
+  title_zh?: string | null;
+  title_ru: string;
+  category?: string | null;
+  price_rub?: number | null;
+  sales_30d?: number | null;
+  reason_code?: string | null;
+  reason_label: string;
+  reason_note?: string | null;
+  decided_at: string;
+}
+
+export interface HtmlExportResult {
+  file_path: string;
+  file_name: string;
+  dir_path: string;
+  size_bytes: number;
+  item_count: number;
+  report_count: number;
+}
+
+export const TIER_LABELS: Record<string, string> = {
+  main: "主推",
+  early: "提前布局",
+  secondary: "次推",
+  watch: "观察",
+};
+
+export const DECISION_LABELS: Record<string, string> = {
+  candidate: "已入候选",
+  watch: "观察中",
+  research: "已深度调研",
+  pass: "已淘汰",
+};
+
+export const CONFIDENCE_LABELS: Record<string, string> = {
+  high: "高",
+  medium: "中",
+  low: "低",
+};
+
+export function passReasonLabel(code?: string | null): string {
+  if (!code) return "未填写理由";
+  return PASS_REASONS.find((r) => r.code === code)?.label ?? code;
 }
 
 export const PASS_REASONS: { code: string; label: string }[] = [

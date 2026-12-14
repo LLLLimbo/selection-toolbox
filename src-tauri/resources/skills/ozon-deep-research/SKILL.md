@@ -3,7 +3,7 @@ name: ozon-deep-research
 description: 对 Ozon 选品客户端队列里的单个商品做深度调研：标杆共性与差异、生命周期阶段、自家货盘匹配、采购价上限、定价、备货与 listing，并通过 ozon-selection MCP 领取任务、续租和提交报告。用于 Antigravity 的「深度调研轮询」定时任务。
 ---
 
-# Ozon 深度调研（v2.0）
+# Ozon 深度调研（v2.1）
 
 本 Skill 由 Antigravity 的定时任务每 10 分钟运行一次，每次最多处理一个任务。用户在 Ozon 选品客户端里点「深度调研」后，任务进入队列。本 Skill 先领取任务，然后在 Seerfar 和货盘数据中完成调研，最后把结构化报告提交回客户端。
 
@@ -47,7 +47,7 @@ description: 对 Ozon 选品客户端队列里的单个商品做深度调研：�
 
 1. 打开 `https://www.seerfar.cn/admin/keyword-detail?keyword=<编码>&platform=OZON`，粘贴执行 `scripts/keyword_trend_hook.js`。
 2. 用页面顶部的关键词输入框，依次搜索核心词和 1–2 个增长最快的长尾词。每次等图表加载完成，然后调用 `JSON.stringify(window.__trend())`。
-3. 结合 `__deep` 输出里的 `newLinks`、`top10share`、`priceQ`，以及 `get_product_history` 的快照，按 `research-method.md` 第三节判断生命周期阶段和把握程度，并给出未来 3 个月的搜索量区间。
+3. 结合 `__deep` 输出里的 `newLinks`、`top10share`、`priceQ`，以及 `get_product_history` 的快照，按 `research-method.md` 第三节判断生命周期阶段和把握程度，并给出未来 3 个月的搜索量区间。计算同比 `yoy_pct` 时必须对比最近一个完整月（忽略当月未满月数据）。
 4. 心跳（`progress_pct: 55`）。
 
 ## 第 4 步：货盘匹配（心跳：`inventory`）
@@ -56,7 +56,7 @@ description: 对 Ozon 选品客户端队列里的单个商品做深度调研：�
 
 ## 第 5 步：测算、定价、备货、listing（心跳：`economics`）
 
-1. 按 `research-method.md` 第五节计算采购价上限，同时给出卡在 500 g / 1,500 ₽ 线以内的方案。参考采购价优先用货盘匹配的 `reference_price_cny`；没有时，可以用网络检索公开的 1688 报价作为数量级参考，并记下链接和日期。
+1. 按 `research-method.md` 第五节使用 4 档物流表（`Extra Small / Budget / Small / Big`）计算采购价上限，同时给出卡在 500 g / 1,500 ₽ 线以内的方案。参考采购价优先用货盘匹配的 `reference_price_cny`；没有时，可以用网络检索公开的 1688 报价作为数量级参考，并记下链接和日期。
 2. 按第六至八节写定价、备货和 listing。
 3. 心跳（`progress_pct: 85`）。
 

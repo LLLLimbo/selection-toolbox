@@ -208,10 +208,14 @@ mod tests {
         let r_over_price = calculate_purchase_ceiling(&cfg, None, None, 1550.0, 400.0, 10.0);
         assert_eq!(r_over_price.logistics_group, "Small");
 
-        // Crossing 500g packed weight jumps to Small logistics group
+        // Crossing 500g packed weight while price <= 1,500 RUB jumps to Budget logistics group
         let r_over_weight = calculate_purchase_ceiling(&cfg, None, None, 1290.0, 480.0, 10.0);
-        assert_eq!(r_over_weight.logistics_group, "Small");
+        assert_eq!(r_over_weight.logistics_group, "Budget");
         assert!(r_over_weight.logistics_cny > r_under.logistics_cny);
+
+        // Crossing 2,000g packed weight jumps to Big logistics group
+        let r_big = calculate_purchase_ceiling(&cfg, None, None, 2200.0, 2100.0, 10.0);
+        assert_eq!(r_big.logistics_group, "Big");
     }
 
     #[test]

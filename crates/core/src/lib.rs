@@ -5,6 +5,7 @@ pub mod dianxiaomi;
 pub mod drive;
 pub mod economics;
 pub mod error;
+pub mod html_export;
 pub mod images;
 pub mod models;
 pub mod service;

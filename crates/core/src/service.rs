@@ -5,6 +5,7 @@ use crate::credentials::{
 use crate::db::Database;
 use crate::economics::calculate_purchase_ceiling;
 use crate::error::{CoreError, CoreResult};
+use crate::html_export::write_run_html_report;
 use crate::images::ImageCache;
 use crate::models::*;
 use chrono::{Datelike, Duration, NaiveDate, Utc};
@@ -12,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::{Row, Sqlite};
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::sync::{Arc, RwLock};
 use tokio::sync::broadcast;
 use uuid::Uuid;
@@ -1081,8 +1083,9 @@ impl AppService {
                 r#"INSERT INTO recommendations (
                     run_id, run_date, product_key, rank, tier, total_score, scores_json,
                     core_keyword_json, long_tail_json, reasons_json, risks_json, precedents_json,
-                    est_json, purchase_ceiling_cny, resurfaced_reason, feedback_adjustments_json, created_at
-                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    est_json, purchase_ceiling_cny, resurfaced_reason, feedback_adjustments_json,
+                    tags_json, warn_tags_json, created_at
+                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT(run_date, product_key) DO UPDATE SET
                     rank = excluded.rank,
                     tier = excluded.tier,
@@ -1096,7 +1099,9 @@ impl AppService {
                     est_json = excluded.est_json,
                     purchase_ceiling_cny = excluded.purchase_ceiling_cny,
                     resurfaced_reason = excluded.resurfaced_reason,
-                    feedback_adjustments_json = excluded.feedback_adjustments_json"#,
+                    feedback_adjustments_json = excluded.feedback_adjustments_json,
+                    tags_json = excluded.tags_json,
+                    warn_tags_json = excluded.warn_tags_json"#,
             )
             .bind(&run_id)
             .bind(&req.run_date)
@@ -1114,6 +1119,8 @@ impl AppService {
             .bind(ceiling)
             .bind(&item.resurfaced_reason)
             .bind(serde_json::to_string(&item.feedback_adjustments)?)
+            .bind(serde_json::to_string(&item.tags)?)
+            .bind(serde_json::to_string(&item.warn_tags)?)
             .bind(&now)
             .execute(self.db.pool())
             .await?;
@@ -2299,7 +2306,8 @@ impl AppService {
             }
         }
 
-        // 2. Today's undecided new recommendations
+        // 2. Today's undecided new recommendations + full all_items list
+        let mut all_items: Vec<ExploreCardItem> = Vec::new();
         if let Some(ref rdate) = run_date {
             let rec_keys: Vec<String> = sqlx::query_scalar(
                 "SELECT product_key FROM recommendations WHERE run_date = ? ORDER BY rank ASC",
@@ -2309,34 +2317,50 @@ impl AppService {
             .await?;
 
             for pkey in rec_keys {
-                if seen_keys.contains(&pkey) {
-                    continue;
-                }
-                // Skip if user already decided on this product after or on this run
-                if let Some((act, _)) = latest_dec_map.get(&pkey) {
-                    if act != "watch" {
-                        continue;
-                    }
-                }
+                let is_watch = latest_dec_map
+                    .get(&pkey)
+                    .map(|(act, _)| act == "watch")
+                    .unwrap_or(false);
+                let watch_dt = latest_dec_map
+                    .get(&pkey)
+                    .filter(|(act, _)| act == "watch")
+                    .map(|(_, dt)| dt.as_str());
+
                 if let Some(card) = self
-                    .build_explore_card(&pkey, Some(rdate.as_str()), false, None, fx, settings.watch_remind_days)
+                    .build_explore_card(
+                        &pkey,
+                        Some(rdate.as_str()),
+                        is_watch,
+                        watch_dt,
+                        fx,
+                        settings.watch_remind_days,
+                    )
                     .await?
                 {
-                    seen_keys.insert(pkey);
-                    cards.push(card);
+                    all_items.push(card.clone());
+                    if !seen_keys.contains(&pkey) {
+                        let already_decided_other = latest_dec_map
+                            .get(&pkey)
+                            .map(|(act, _)| act != "watch")
+                            .unwrap_or(false);
+                        if !already_decided_other {
+                            seen_keys.insert(pkey);
+                            cards.push(card);
+                        }
+                    }
                 }
             }
         }
 
         let total = cards.len();
-        let with_images = cards
+        let with_images = all_items
             .iter()
             .filter(|c| !c.cached_images.is_empty() || !c.image_urls.is_empty())
             .count();
-        let image_display_rate_pct = if total == 0 {
+        let image_display_rate_pct = if all_items.is_empty() {
             100.0
         } else {
-            ((with_images as f64 / total as f64) * 1000.0).round() / 10.0
+            ((with_images as f64 / all_items.len() as f64) * 1000.0).round() / 10.0
         };
 
         Ok(TodayQueueResponse {
@@ -2346,11 +2370,367 @@ impl AppService {
             decided_today: decided_today.0 as usize,
             image_display_rate_pct,
             items: cards,
+            all_items,
             funnel,
             rejected_hot,
             notes,
             insight,
         })
+    }
+
+    // ============================================================
+    // v2.1 History Runs, Market Insight Archive, Passed Pool & HTML Export
+    // ============================================================
+
+    pub async fn list_rec_runs(&self, limit: i64) -> CoreResult<Vec<RecRunSummary>> {
+        let rows = sqlx::query(
+            r#"SELECT run_id, run_date, requested, actual_count, skill_version, status, insight_json, created_at
+               FROM rec_runs
+               ORDER BY run_date DESC
+               LIMIT ?"#,
+        )
+        .bind(limit.clamp(1, 200))
+        .fetch_all(self.db.pool())
+        .await?;
+
+        let latest_dec_map: HashMap<String, String> = self
+            .fetch_latest_active_decisions()
+            .await?
+            .into_iter()
+            .map(|(k, act, _, _, _)| (k, act))
+            .collect();
+
+        let researched_keys: HashSet<String> = sqlx::query_scalar(
+            "SELECT DISTINCT product_key FROM research_reports WHERE is_orphan_draft = 0",
+        )
+        .fetch_all(self.db.pool())
+        .await?
+        .into_iter()
+        .collect();
+
+        let mut out = Vec::with_capacity(rows.len());
+        for r in rows {
+            let run_date: String = r.get("run_date");
+            let insight_opt: Option<String> = r.get("insight_json");
+            let insight_val = insight_opt
+                .as_deref()
+                .and_then(|s| serde_json::from_str::<Value>(s).ok());
+            let has_insight = insight_val.is_some();
+            let insight_headline = insight_val
+                .as_ref()
+                .and_then(|v| v.get("headline"))
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string());
+
+            let rec_rows = sqlx::query(
+                "SELECT product_key, tier FROM recommendations WHERE run_date = ?",
+            )
+            .bind(&run_date)
+            .fetch_all(self.db.pool())
+            .await?;
+
+            let mut tier_counts: HashMap<String, usize> = HashMap::new();
+            let mut decided_count = 0usize;
+            let mut researched_count = 0usize;
+            for rr in rec_rows {
+                let pkey: String = rr.get("product_key");
+                let tier: String = rr.get("tier");
+                *tier_counts.entry(tier).or_insert(0) += 1;
+                if latest_dec_map.contains_key(&pkey) {
+                    decided_count += 1;
+                }
+                if researched_keys.contains(&pkey) {
+                    researched_count += 1;
+                }
+            }
+
+            out.push(RecRunSummary {
+                run_id: r.get("run_id"),
+                run_date,
+                requested: r.get("requested"),
+                actual_count: r.get("actual_count"),
+                skill_version: r.get("skill_version"),
+                status: r.get("status"),
+                has_insight,
+                insight_headline,
+                tier_counts,
+                decided_count,
+                researched_count,
+                created_at: r.get("created_at"),
+            });
+        }
+
+        Ok(out)
+    }
+
+    pub async fn get_rec_run_detail(&self, run_date: &str) -> CoreResult<RecRunDetailResponse> {
+        let settings = self.get_settings().await?;
+        let fx = settings.economics.fx_rub_per_cny.max(0.01);
+
+        let run_row = sqlx::query(
+            r#"SELECT run_id, run_date, requested, actual_count, skill_version, status,
+                      rejected_hot_json, funnel_json, notes_json, insight_json
+               FROM rec_runs WHERE run_date = ?"#,
+        )
+        .bind(run_date)
+        .fetch_optional(self.db.pool())
+        .await?
+        .ok_or_else(|| CoreError::NotFound(format!("未找到 {run_date} 的选品记录")))?;
+
+        let latest_dec_map: HashMap<String, (String, String)> = self
+            .fetch_latest_active_decisions()
+            .await?
+            .into_iter()
+            .map(|(k, act, _, dt, _)| (k, (act, dt)))
+            .collect();
+
+        let rec_keys: Vec<String> = sqlx::query_scalar(
+            "SELECT product_key FROM recommendations WHERE run_date = ? ORDER BY rank ASC",
+        )
+        .bind(run_date)
+        .fetch_all(self.db.pool())
+        .await?;
+
+        let mut items = Vec::with_capacity(rec_keys.len());
+        for pkey in rec_keys {
+            let is_watch = latest_dec_map
+                .get(&pkey)
+                .map(|(act, _)| act == "watch")
+                .unwrap_or(false);
+            let watch_dt = latest_dec_map
+                .get(&pkey)
+                .filter(|(act, _)| act == "watch")
+                .map(|(_, dt)| dt.as_str());
+            if let Some(card) = self
+                .build_explore_card(
+                    &pkey,
+                    Some(run_date),
+                    is_watch,
+                    watch_dt,
+                    fx,
+                    settings.watch_remind_days,
+                )
+                .await?
+            {
+                items.push(card);
+            }
+        }
+
+        let rejected_hot = serde_json::from_str::<Vec<RejectedHotItem>>(
+            &run_row.get::<String, _>("rejected_hot_json"),
+        )
+        .unwrap_or_default();
+        let funnel = run_row
+            .get::<Option<String>, _>("funnel_json")
+            .and_then(|s| serde_json::from_str::<SelectionFunnel>(&s).ok());
+        let notes =
+            serde_json::from_str::<Vec<String>>(&run_row.get::<String, _>("notes_json"))
+                .unwrap_or_default();
+        let insight = run_row
+            .get::<Option<String>, _>("insight_json")
+            .and_then(|s| serde_json::from_str::<Value>(&s).ok());
+
+        Ok(RecRunDetailResponse {
+            run_id: run_row.get("run_id"),
+            run_date: run_row.get("run_date"),
+            requested: run_row.get("requested"),
+            actual_count: run_row.get("actual_count"),
+            skill_version: run_row.get("skill_version"),
+            status: run_row.get("status"),
+            items,
+            funnel,
+            rejected_hot,
+            notes,
+            insight,
+        })
+    }
+
+    pub async fn list_insight_history(&self, limit: i64) -> CoreResult<Vec<InsightHistoryEntry>> {
+        let rows = sqlx::query(
+            r#"SELECT run_id, run_date, insight_json, created_at
+               FROM rec_runs
+               WHERE insight_json IS NOT NULL AND TRIM(insight_json) != ''
+               ORDER BY run_date DESC
+               LIMIT ?"#,
+        )
+        .bind(limit.clamp(1, 100))
+        .fetch_all(self.db.pool())
+        .await?;
+
+        let mut out = Vec::new();
+        for r in rows {
+            let raw: String = r.get("insight_json");
+            let Ok(insight) = serde_json::from_str::<Value>(&raw) else {
+                continue;
+            };
+            let headline = insight
+                .get("headline")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string());
+            let subline = insight
+                .get("subline")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string());
+            out.push(InsightHistoryEntry {
+                run_id: r.get("run_id"),
+                run_date: r.get("run_date"),
+                headline,
+                subline,
+                insight,
+                created_at: r.get("created_at"),
+            });
+        }
+        Ok(out)
+    }
+
+    pub async fn list_passed_pool(&self, limit: i64) -> CoreResult<Vec<PassedPoolItem>> {
+        let rows = sqlx::query(
+            r#"SELECT d.product_key, d.reason_code, d.reason_note, d.decided_at,
+                      d.price_rub_at_decision, d.sales_30d_at_decision,
+                      p.sku, p.title_zh, p.title_ru, p.category
+               FROM decisions d
+               INNER JOIN (
+                 SELECT product_key, MAX(decided_at) AS max_dt
+                 FROM decisions
+                 WHERE undone = 0
+                 GROUP BY product_key
+               ) latest
+               ON d.product_key = latest.product_key AND d.decided_at = latest.max_dt
+               JOIN products p ON p.product_key = d.product_key
+               WHERE d.undone = 0 AND d.action = 'pass'
+               ORDER BY d.decided_at DESC
+               LIMIT ?"#,
+        )
+        .bind(limit.clamp(1, 500))
+        .fetch_all(self.db.pool())
+        .await?;
+
+        Ok(rows
+            .into_iter()
+            .map(|r| {
+                let code: Option<String> = r.get("reason_code");
+                let label = pass_reason_label(code.as_deref());
+                PassedPoolItem {
+                    product_key: r.get("product_key"),
+                    sku: r.get("sku"),
+                    title_zh: r.get("title_zh"),
+                    title_ru: r.get("title_ru"),
+                    category: r.get("category"),
+                    price_rub: r.get("price_rub_at_decision"),
+                    sales_30d: r.get("sales_30d_at_decision"),
+                    reason_code: code,
+                    reason_label: label,
+                    reason_note: r.get("reason_note"),
+                    decided_at: r.get("decided_at"),
+                }
+            })
+            .collect())
+    }
+
+    pub async fn restore_passed_item(&self, product_key: &str) -> CoreResult<()> {
+        self.ensure_writable()?;
+        let now = Utc::now().to_rfc3339();
+        let row = sqlx::query(
+            r#"SELECT decision_id FROM decisions
+               WHERE product_key = ? AND action = 'pass' AND undone = 0
+               ORDER BY decided_at DESC LIMIT 1"#,
+        )
+        .bind(product_key)
+        .fetch_optional(self.db.pool())
+        .await?;
+
+        if let Some(r) = row {
+            let did: String = r.get("decision_id");
+            sqlx::query("UPDATE decisions SET undone = 1, undone_at = ? WHERE decision_id = ?")
+                .bind(&now)
+                .bind(&did)
+                .execute(self.db.pool())
+                .await?;
+        }
+        Ok(())
+    }
+
+    pub async fn list_latest_research_reports(&self) -> CoreResult<Vec<ResearchReportView>> {
+        let rows = sqlx::query(
+            r#"SELECT r.report_id, r.task_id, r.product_key, r.version, r.verdict,
+                      r.verdict_label, r.one_liner, r.report_json, r.markdown,
+                      r.is_orphan_draft, r.created_at
+               FROM research_reports r
+               INNER JOIN (
+                 SELECT product_key, MAX(version) AS max_ver
+                 FROM research_reports
+                 WHERE is_orphan_draft = 0
+                 GROUP BY product_key
+               ) latest
+               ON r.product_key = latest.product_key AND r.version = latest.max_ver
+               WHERE r.is_orphan_draft = 0
+               ORDER BY CASE r.verdict
+                 WHEN 'go' THEN 0
+                 WHEN 'try' THEN 1
+                 WHEN 'watch' THEN 2
+                 ELSE 3
+               END, r.created_at DESC"#,
+        )
+        .fetch_all(self.db.pool())
+        .await?;
+
+        Ok(rows
+            .into_iter()
+            .map(|r| ResearchReportView {
+                report_id: r.get("report_id"),
+                task_id: r.get("task_id"),
+                product_key: r.get("product_key"),
+                version: r.get("version"),
+                verdict: r.get("verdict"),
+                verdict_label: r.get("verdict_label"),
+                one_liner: r.get("one_liner"),
+                report: serde_json::from_str(&r.get::<String, _>("report_json"))
+                    .unwrap_or_else(|_| json!({})),
+                markdown: r.get("markdown"),
+                is_orphan_draft: r.get::<i64, _>("is_orphan_draft") != 0,
+                created_at: r.get("created_at"),
+            })
+            .collect())
+    }
+
+    pub async fn export_run_html_report(
+        &self,
+        run_date: &str,
+        output_dir: &Path,
+    ) -> CoreResult<HtmlExportResult> {
+        let detail = self.get_rec_run_detail(run_date).await?;
+        let settings = self.get_settings().await?;
+
+        // Fallback to the latest available market insight if the chosen date had no Monday insight
+        let fallback_insight = if detail.insight.is_none() {
+            self.list_insight_history(1)
+                .await?
+                .into_iter()
+                .next()
+                .map(|e| e.insight)
+        } else {
+            None
+        };
+        let effective_insight = detail.insight.as_ref().or(fallback_insight.as_ref());
+
+        let item_keys: HashSet<String> = detail
+            .items
+            .iter()
+            .map(|i| i.product_key.clone())
+            .collect();
+        let all_reports = self.list_latest_research_reports().await?;
+        let matched_reports: Vec<ResearchReportView> = all_reports
+            .into_iter()
+            .filter(|r| item_keys.contains(&r.product_key))
+            .collect();
+
+        write_run_html_report(
+            &detail,
+            effective_insight,
+            &matched_reports,
+            &settings.economics,
+            output_dir,
+        )
     }
 
     pub async fn submit_decision(&self, input: DecisionInput) -> CoreResult<DecisionRecord> {
@@ -3278,7 +3658,7 @@ impl AppService {
             sqlx::query(
                 r#"SELECT tier, total_score, scores_json, core_keyword_json, long_tail_json,
                           reasons_json, risks_json, precedents_json, est_json, purchase_ceiling_cny,
-                          resurfaced_reason, feedback_adjustments_json
+                          resurfaced_reason, feedback_adjustments_json, tags_json, warn_tags_json
                    FROM recommendations WHERE product_key = ? AND run_date = ?"#,
             )
             .bind(product_key)
@@ -3295,7 +3675,7 @@ impl AppService {
                 sqlx::query(
                     r#"SELECT tier, total_score, scores_json, core_keyword_json, long_tail_json,
                               reasons_json, risks_json, precedents_json, est_json, purchase_ceiling_cny,
-                              resurfaced_reason, feedback_adjustments_json
+                              resurfaced_reason, feedback_adjustments_json, tags_json, warn_tags_json
                        FROM recommendations WHERE product_key = ? ORDER BY run_date DESC LIMIT 1"#,
                 )
                 .bind(product_key)
@@ -3303,6 +3683,34 @@ impl AppService {
                 .await?
             }
         };
+
+        let latest_dec = sqlx::query(
+            r#"SELECT action, reason_code FROM decisions
+               WHERE product_key = ? AND undone = 0
+               ORDER BY decided_at DESC LIMIT 1"#,
+        )
+        .bind(product_key)
+        .fetch_optional(self.db.pool())
+        .await?;
+        let current_decision = latest_dec.as_ref().map(|r| r.get::<String, _>("action"));
+        let current_decision_reason = latest_dec
+            .as_ref()
+            .and_then(|r| r.get::<Option<String>, _>("reason_code"))
+            .map(|c| pass_reason_label(Some(&c)));
+
+        let latest_rep = sqlx::query(
+            r#"SELECT verdict, verdict_label FROM research_reports
+               WHERE product_key = ? AND is_orphan_draft = 0
+               ORDER BY version DESC LIMIT 1"#,
+        )
+        .bind(product_key)
+        .fetch_optional(self.db.pool())
+        .await?;
+        let has_research_report = latest_rep.is_some();
+        let latest_verdict = latest_rep.as_ref().map(|r| r.get::<String, _>("verdict"));
+        let latest_verdict_label = latest_rep
+            .as_ref()
+            .map(|r| r.get::<String, _>("verdict_label"));
 
         let price_rub = latest.and_then(|s| s.get::<Option<f64>, _>("price_rub"));
         let price_cny = price_rub.map(|p| (p / fx_rub_per_cny).round());
@@ -3426,6 +3834,19 @@ impl AppService {
                     serde_json::from_str(&r.get::<String, _>("feedback_adjustments_json")).ok()
                 })
                 .unwrap_or_default(),
+            tags: rec
+                .as_ref()
+                .and_then(|r| serde_json::from_str(&r.get::<String, _>("tags_json")).ok())
+                .unwrap_or_default(),
+            warn_tags: rec
+                .as_ref()
+                .and_then(|r| serde_json::from_str(&r.get::<String, _>("warn_tags_json")).ok())
+                .unwrap_or_default(),
+            current_decision,
+            current_decision_reason,
+            has_research_report,
+            latest_verdict,
+            latest_verdict_label,
             data_incomplete,
         }))
     }
@@ -3515,6 +3936,8 @@ mod tests {
             est: None,
             resurfaced_reason: None,
             feedback_adjustments: vec![],
+            tags: vec!["常青礼品".to_string()],
+            warn_tags: vec!["含纽扣电池".to_string()],
         }
     }
 
@@ -3750,5 +4173,86 @@ mod tests {
         assert_eq!(matches.len(), 2);
         assert_eq!(matches[0].sku_code, "SKU-SLOW");
         assert_eq!(matches[0].sku_status, "slow_moving");
+    }
+
+    #[tokio::test]
+    async fn test_v2_1_history_passed_pool_and_html_export() {
+        let svc = setup_service().await;
+        svc.save_recommendations(
+            SaveRecommendationsRequest {
+                run_date: "2026-12-14".to_string(),
+                skill_version: "2.1".to_string(),
+                requested: 2,
+                items: vec![
+                    sample_rec_item("5834404163", "星空投影夜灯"),
+                    sample_rec_item("5949308867", "无线燃油抽油泵"),
+                ],
+                rejected_hot: vec![RejectedHotItem {
+                    category: "羽绒服".to_string(),
+                    evidence: "退货率 51%".to_string(),
+                    reason: "尺码退货极高".to_string(),
+                }],
+                funnel: Some(SelectionFunnel {
+                    categories: Some(155),
+                    products: Some(1220),
+                    reviewed: Some(300),
+                    candidates: Some(43),
+                    keywords_checked: Some(20),
+                    selected: Some(2),
+                }),
+                notes: vec!["测试时间判断说明".to_string()],
+                insight: Some(json!({
+                    "headline": "Ozon 订单高增，轻小件窗口开启",
+                    "subline": "Q3 订单 +76%，需严守 500g / 1500₽ 物流线",
+                    "kpis": [{"value": "+42%", "label": "Q3 GMV 同比"}]
+                })),
+            },
+            "test",
+        )
+        .await
+        .unwrap();
+
+        // Mark one product as passed, verify passed pool & restore
+        svc.submit_decision(DecisionInput {
+            product_key: "ozon:5949308867".to_string(),
+            action: "pass".to_string(),
+            reason_code: Some("low_margin".to_string()),
+            reason_note: None,
+        })
+        .await
+        .unwrap();
+
+        let passed = svc.list_passed_pool(20).await.unwrap();
+        assert_eq!(passed.len(), 1);
+        assert_eq!(passed[0].reason_label, "利润不够");
+
+        // Today queue keeps full all_items (2) while undecided items has 1
+        let q = svc.get_today_queue().await.unwrap();
+        assert_eq!(q.all_items.len(), 2);
+        assert_eq!(q.items.len(), 1);
+
+        // Restore passed item
+        svc.restore_passed_item("ozon:5949308867").await.unwrap();
+        assert!(svc.list_passed_pool(20).await.unwrap().is_empty());
+
+        // History runs & insight archive
+        let runs = svc.list_rec_runs(10).await.unwrap();
+        assert_eq!(runs.len(), 1);
+        assert!(runs[0].has_insight);
+        let detail = svc.get_rec_run_detail("2026-12-14").await.unwrap();
+        assert_eq!(detail.items.len(), 2);
+        assert_eq!(detail.items[0].tags, vec!["常青礼品".to_string()]);
+        let insights = svc.list_insight_history(10).await.unwrap();
+        assert_eq!(insights.len(), 1);
+
+        // Offline HTML export
+        let dir = tempfile::tempdir().unwrap();
+        let exported = svc
+            .export_run_html_report("2026-12-14", dir.path())
+            .await
+            .unwrap();
+        assert_eq!(exported.item_count, 2);
+        assert!(exported.size_bytes > 5000);
+        assert!(std::path::Path::new(&exported.file_path).exists());
     }
 }

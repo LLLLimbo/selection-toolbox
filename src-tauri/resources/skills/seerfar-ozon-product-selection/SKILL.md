@@ -3,7 +3,7 @@ name: seerfar-ozon-product-selection
 description: 每日 Ozon 选品：读取 Ozon 选品客户端的设置、排除名单与反馈，在 Seerfar 上按类目→商品→关键词三层筛选出标杆产品，刷新观察池，并通过 ozon-selection MCP 写回当日推荐。用于 Antigravity 的「每日选品」定时任务。
 ---
 
-# 每日 Ozon 选品（v2.0）
+# 每日 Ozon 选品（v2.1）
 
 本 Skill 由 Antigravity 的定时任务在无人值守状态下运行，每天一次。它从 Ozon 选品客户端读取运行上下文，在 Seerfar 上完成三层筛选，然后把结构化结果写回客户端。客户端负责展示、决策和存储，本 Skill 不生成 HTML 或其他文件。
 
@@ -88,15 +88,15 @@ description: 每日 Ozon 选品：读取 Ozon 选品客户端的设置、排除�
 
 按「主推 → 提前布局 → 次推 → 观察」排序，同一档内按总分从高到低。取前 N 个。如果合格候选少于 N，就有多少写多少，不要用不合格的商品凑数，并在 `notes` 写明缺口和原因。
 
-每个推荐项都必须有：至少 1 张图片、中文标题、3–4 条带数字的 `reasons`、至少 1 条 `risks`、核心关键词数据、七项评分、`est` 测算。字段格式见 `references/mcp-contract.md`。
+每个推荐项都必须有：至少 1 张图片、中文标题、2–3 个简短卖点胶囊 `tags`（如 `常青礼品`、`轻小 350 g`）与 1–2 个风险标签 `warn_tags`（如 `退货 16.6%`、`含锂电池`）、3–4 条带数字的 `reasons`、至少 1 条 `risks`、Exact 模式查得的核心关键词 6 项完整数据、带中文翻译 `zh` 的 `long_tail` 列表、七项评分、`est` 四档物流测算（含 `Extra Small / Budget / Small / Big`）。字段格式见 `references/mcp-contract.md`。
 
 ## 第 8 步：市场洞察（仅 `insight_due` 为 true 时）
 
-按策略文档第十节准备 `insight`：Seerfar 站内数据和网络检索要分开标注，外部信息必须有链接和日期，政策只写到实际进展的阶段。`directions` 里引用的商品必须是本次 `items` 里的 `product_key`。
+按策略文档第十节准备 `insight`：Seerfar 站内数据和网络检索要分开标注，外部信息必须有链接和日期，政策只写到实际进展的阶段，汇率须写明当前值与年内均值对比，并附带 `platform_background`（3 条 Ozon 平台宏观背景事实）。`directions` 里引用的商品必须是本次 `items` 里的 `product_key`。
 
 ## 第 9 步：写回并收尾
 
-1. 调用 `save_recommendations`，参数包括 `run_date`、`skill_version: "2.0"`、`requested: N`、`items`、`rejected_hot`、`funnel`、`notes`，需要时加上 `insight`。返回 `VALIDATION` 时按提示修正，再重试一次。
+1. 调用 `save_recommendations`，参数包括 `run_date`、`skill_version: "2.1"`、`requested: N`、`items`、`rejected_hot`、`funnel`、`notes`，需要时加上 `insight`。返回 `VALIDATION` 时按提示修正，再重试一次。
 2. 调用 `release_session_lock({system: "seerfar", holder: "daily-<run_date>"})`。
 3. 调用 `report_run_status`：全部完成报 `ok`；推荐数少于 N，或观察池有商品没能刷新，报 `partial` 并写明原因；没能写入推荐时报 `failed`。
 

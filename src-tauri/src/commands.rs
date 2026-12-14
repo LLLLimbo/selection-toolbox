@@ -53,6 +53,103 @@ pub async fn undo_last_decision(
 }
 
 // ============================================================
+// v2.1 History Runs, Market Insight Archive, Passed Pool & HTML Export
+// ============================================================
+
+#[tauri::command]
+pub async fn list_rec_runs(
+    state: State<'_, Arc<AppState>>,
+    limit: Option<i64>,
+) -> CmdResult<Vec<RecRunSummary>> {
+    state
+        .service
+        .list_rec_runs(limit.unwrap_or(60))
+        .await
+        .map_err(map_err)
+}
+
+#[tauri::command]
+pub async fn get_rec_run_detail(
+    state: State<'_, Arc<AppState>>,
+    run_date: String,
+) -> CmdResult<RecRunDetailResponse> {
+    state
+        .service
+        .get_rec_run_detail(&run_date)
+        .await
+        .map_err(map_err)
+}
+
+#[tauri::command]
+pub async fn list_insight_history(
+    state: State<'_, Arc<AppState>>,
+    limit: Option<i64>,
+) -> CmdResult<Vec<InsightHistoryEntry>> {
+    state
+        .service
+        .list_insight_history(limit.unwrap_or(30))
+        .await
+        .map_err(map_err)
+}
+
+#[tauri::command]
+pub async fn list_passed_pool(
+    state: State<'_, Arc<AppState>>,
+    limit: Option<i64>,
+) -> CmdResult<Vec<PassedPoolItem>> {
+    state
+        .service
+        .list_passed_pool(limit.unwrap_or(200))
+        .await
+        .map_err(map_err)
+}
+
+#[tauri::command]
+pub async fn restore_passed_item(
+    state: State<'_, Arc<AppState>>,
+    product_key: String,
+) -> CmdResult<()> {
+    state
+        .service
+        .restore_passed_item(&product_key)
+        .await
+        .map_err(map_err)
+}
+
+#[tauri::command]
+pub async fn list_latest_research_reports(
+    state: State<'_, Arc<AppState>>,
+) -> CmdResult<Vec<ResearchReportView>> {
+    state
+        .service
+        .list_latest_research_reports()
+        .await
+        .map_err(map_err)
+}
+
+#[tauri::command]
+pub async fn export_run_html_report(
+    state: State<'_, Arc<AppState>>,
+    run_date: String,
+) -> CmdResult<HtmlExportResult> {
+    let output_dir = directories::UserDirs::new()
+        .and_then(|u| u.download_dir().map(|p| p.to_path_buf()))
+        .unwrap_or_else(|| state.data_dir.join("exports"));
+    state
+        .service
+        .export_run_html_report(&run_date, &output_dir)
+        .await
+        .map_err(map_err)
+}
+
+#[tauri::command]
+pub async fn open_local_path(app: AppHandle, path: String) -> CmdResult<()> {
+    app.opener()
+        .open_path(path, None::<&str>)
+        .map_err(|e| format!("无法打开本地路径：{e}"))
+}
+
+// ============================================================
 // Deep Research Queue & Reports (F4)
 // ============================================================
 
@@ -734,6 +831,8 @@ pub async fn load_sample_preview_data(state: State<'_, Arc<AppState>>) -> CmdRes
                 }),
                 resurfaced_reason: None,
                 feedback_adjustments: vec![],
+                tags: vec!["常青礼品".to_string(), "轻小 380g".to_string()],
+                warn_tags: vec!["退货约 17%".to_string()],
             },
             RecItemInput {
                 product_key: "ozon:1811234098".to_string(),
@@ -791,6 +890,8 @@ pub async fn load_sample_preview_data(state: State<'_, Arc<AppState>>) -> CmdRes
                 }),
                 resurfaced_reason: None,
                 feedback_adjustments: vec![],
+                tags: vec!["常青礼品".to_string(), "轻小 380g".to_string()],
+                warn_tags: vec!["退货约 17%".to_string()],
             },
             RecItemInput {
                 product_key: "ozon:1840029811".to_string(),
@@ -848,6 +949,8 @@ pub async fn load_sample_preview_data(state: State<'_, Arc<AppState>>) -> CmdRes
                 }),
                 resurfaced_reason: None,
                 feedback_adjustments: vec![],
+                tags: vec!["常青礼品".to_string(), "轻小 380g".to_string()],
+                warn_tags: vec!["退货约 17%".to_string()],
             },
         ],
         rejected_hot: vec![RejectedHotItem {

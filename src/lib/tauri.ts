@@ -12,6 +12,11 @@ import type {
   DevelopedPoolSummary,
   DriveSnapshotEntry,
   FeedbackSummary,
+  HtmlExportResult,
+  InsightHistoryEntry,
+  PassedPoolItem,
+  RecRunDetailResponse,
+  RecRunSummary,
   ResearchReportView,
   ResearchTaskView,
   SystemHealthStatus,
@@ -58,6 +63,22 @@ export const api = {
     invoke<DecisionRecord>("submit_decision", { input }),
   undoLastDecision: () => invoke<DecisionRecord | null>("undo_last_decision"),
   loadSamplePreviewData: () => invoke<number>("load_sample_preview_data"),
+
+  listRecRuns: (limit?: number) =>
+    invoke<RecRunSummary[]>("list_rec_runs", { limit: limit ?? 60 }),
+  getRecRunDetail: (runDate: string) =>
+    invoke<RecRunDetailResponse>("get_rec_run_detail", { runDate }),
+  listInsightHistory: (limit?: number) =>
+    invoke<InsightHistoryEntry[]>("list_insight_history", { limit: limit ?? 30 }),
+  listPassedPool: (limit?: number) =>
+    invoke<PassedPoolItem[]>("list_passed_pool", { limit: limit ?? 200 }),
+  restorePassedItem: (productKey: string) =>
+    invoke<void>("restore_passed_item", { productKey }),
+  listLatestResearchReports: () =>
+    invoke<ResearchReportView[]>("list_latest_research_reports"),
+  exportRunHtmlReport: (runDate: string) =>
+    invoke<HtmlExportResult>("export_run_html_report", { runDate }),
+  openLocalPath: (path: string) => invoke<void>("open_local_path", { path }),
 
   listResearchTasks: () => invoke<ResearchTaskView[]>("list_research_tasks"),
   enqueueResearchTask: (productKey: string, priority?: number, userNote?: string) =>

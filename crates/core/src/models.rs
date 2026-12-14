@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::HashMap;
 
 pub const CLIENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -111,18 +112,25 @@ impl Default for EconomicsConfig {
                     per_g_cny: 0.0281,
                 },
                 LogisticsGroup {
+                    name: "Budget".to_string(),
+                    max_weight_g: 2000.0,
+                    max_price_rub: Some(1500.0),
+                    base_cny: 25.83,
+                    per_g_cny: 0.0191,
+                },
+                LogisticsGroup {
                     name: "Small".to_string(),
                     max_weight_g: 2000.0,
                     max_price_rub: Some(7000.0),
-                    base_cny: 11.50,
-                    per_g_cny: 0.0365,
+                    base_cny: 17.97,
+                    per_g_cny: 0.0281,
                 },
                 LogisticsGroup {
                     name: "Big".to_string(),
                     max_weight_g: 25000.0,
                     max_price_rub: None,
-                    base_cny: 24.00,
-                    per_g_cny: 0.0420,
+                    base_cny: 40.44,
+                    per_g_cny: 0.0191,
                 },
             ],
             platform_logistics_fee: PlatformLogisticsFee {
@@ -393,6 +401,10 @@ pub struct RecItemInput {
     pub resurfaced_reason: Option<String>,
     #[serde(default)]
     pub feedback_adjustments: Vec<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub warn_tags: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -556,6 +568,20 @@ pub struct ExploreCardItem {
     pub est: Option<EconomicsEstimate>,
     pub resurfaced_reason: Option<String>,
     pub feedback_adjustments: Vec<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub warn_tags: Vec<String>,
+    #[serde(default)]
+    pub current_decision: Option<String>,
+    #[serde(default)]
+    pub current_decision_reason: Option<String>,
+    #[serde(default)]
+    pub has_research_report: bool,
+    #[serde(default)]
+    pub latest_verdict: Option<String>,
+    #[serde(default)]
+    pub latest_verdict_label: Option<String>,
     pub data_incomplete: bool,
 }
 
@@ -567,6 +593,8 @@ pub struct TodayQueueResponse {
     pub decided_today: usize,
     pub image_display_rate_pct: f64,
     pub items: Vec<ExploreCardItem>,
+    #[serde(default)]
+    pub all_items: Vec<ExploreCardItem>,
     pub funnel: Option<SelectionFunnel>,
     pub rejected_hot: Vec<RejectedHotItem>,
     pub notes: Vec<String>,
@@ -753,4 +781,85 @@ pub struct DeviceLockInfo {
     pub hostname: String,
     pub heartbeat_at: String,
     pub is_other_device: bool,
+}
+
+// ============================================================
+// v2.1 History Reports, Market Insight Archive, Passed Pool & HTML Export DTOs
+// ============================================================
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RecRunSummary {
+    pub run_id: String,
+    pub run_date: String,
+    pub requested: i64,
+    pub actual_count: i64,
+    pub skill_version: String,
+    pub status: String,
+    pub has_insight: bool,
+    pub insight_headline: Option<String>,
+    pub tier_counts: HashMap<String, usize>,
+    pub decided_count: usize,
+    pub researched_count: usize,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RecRunDetailResponse {
+    pub run_id: String,
+    pub run_date: String,
+    pub requested: i64,
+    pub actual_count: i64,
+    pub skill_version: String,
+    pub status: String,
+    pub items: Vec<ExploreCardItem>,
+    pub funnel: Option<SelectionFunnel>,
+    pub rejected_hot: Vec<RejectedHotItem>,
+    pub notes: Vec<String>,
+    pub insight: Option<Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InsightHistoryEntry {
+    pub run_id: String,
+    pub run_date: String,
+    pub headline: Option<String>,
+    pub subline: Option<String>,
+    pub insight: Value,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PassedPoolItem {
+    pub product_key: String,
+    pub sku: String,
+    pub title_zh: Option<String>,
+    pub title_ru: String,
+    pub category: Option<String>,
+    pub price_rub: Option<f64>,
+    pub sales_30d: Option<i64>,
+    pub reason_code: Option<String>,
+    pub reason_label: String,
+    pub reason_note: Option<String>,
+    pub decided_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HtmlExportResult {
+    pub file_path: String,
+    pub file_name: String,
+    pub dir_path: String,
+    pub size_bytes: u64,
+    pub item_count: usize,
+    pub report_count: usize,
+}
+
+pub fn pass_reason_label(code: Option<&str>) -> String {
+    match code {
+        Some(c) => PASS_REASON_CODES
+            .iter()
+            .find(|(k, _)| *k == c)
+            .map(|(_, v)| (*v).to_string())
+            .unwrap_or_else(|| c.to_string()),
+        None => "未填写理由".to_string(),
+    }
 }

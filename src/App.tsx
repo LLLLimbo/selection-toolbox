@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Lock } from "lucide-react";
 import { Sidebar, type NavTab } from "./components/Sidebar";
+import { MarketDashboardView } from "./views/MarketDashboardView";
 import { ExploreQueueView } from "./views/ExploreQueueView";
 import { DeepResearchView } from "./views/DeepResearchView";
+import { HistoryReportsView } from "./views/HistoryReportsView";
 import { SelectionPoolsView } from "./views/SelectionPoolsView";
 import { SettingsView } from "./views/SettingsView";
 import { api, isTauriRuntime, subscribeAppEvents } from "./lib/tauri";
@@ -13,6 +15,10 @@ import type {
   DecisionInput,
   DevelopedPoolSummary,
   FeedbackSummary,
+  InsightHistoryEntry,
+  PassedPoolItem,
+  RecRunSummary,
+  ResearchReportView,
   ResearchTaskView,
   SystemHealthStatus,
   TodayQueueResponse,
@@ -33,11 +39,15 @@ const DEFAULT_SETTINGS: AppSettings = {
   autostart: true,
   economics: {
     fx_rub_per_cny: 12.44,
-    commission_table: [{ category_match: "*", price_max_rub: 1500, pct: 12 }],
+    commission_table: [
+      { category_match: "*", price_max_rub: 1500, pct: 12 },
+      { category_match: "*", price_max_rub: null, pct: 15 },
+    ],
     logistics_groups: [
       { name: "Extra Small", max_weight_g: 500, max_price_rub: 1500, base_cny: 3.37, per_g_cny: 0.0281 },
-      { name: "Small", max_weight_g: 2000, max_price_rub: 7000, base_cny: 11.5, per_g_cny: 0.0365 },
-      { name: "Big", max_weight_g: 25000, max_price_rub: null, base_cny: 24.0, per_g_cny: 0.042 },
+      { name: "Budget", max_weight_g: 2000, max_price_rub: 1500, base_cny: 25.83, per_g_cny: 0.0191 },
+      { name: "Small", max_weight_g: 2000, max_price_rub: 7000, base_cny: 17.97, per_g_cny: 0.0281 },
+      { name: "Big", max_weight_g: 25000, max_price_rub: null, base_cny: 40.44, per_g_cny: 0.0191 },
     ],
     platform_logistics_fee: { pct: 2, min_rub: 15, max_rub: 200 },
     ads_pct: 8,
@@ -54,11 +64,18 @@ export const App: React.FC = () => {
     "general" | "economics" | "credentials" | "wizard" | "cloud" | "audit"
   >("general");
 
+  const [focusExploreKey, setFocusExploreKey] = useState<string | null>(null);
+  const [focusResearchKey, setFocusResearchKey] = useState<string | null>(null);
+
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [queue, setQueue] = useState<TodayQueueResponse | null>(null);
   const [tasks, setTasks] = useState<ResearchTaskView[]>([]);
+  const [latestReports, setLatestReports] = useState<ResearchReportView[]>([]);
+  const [runs, setRuns] = useState<RecRunSummary[]>([]);
+  const [insights, setInsights] = useState<InsightHistoryEntry[]>([]);
   const [watchPool, setWatchPool] = useState<WatchPoolItem[]>([]);
   const [candidatePool, setCandidatePool] = useState<CandidatePoolItem[]>([]);
+  const [passedPool, setPassedPool] = useState<PassedPoolItem[]>([]);
   const [developedSummary, setDevelopedSummary] = useState<DevelopedPoolSummary | null>(null);
   const [feedback, setFeedback] = useState<FeedbackSummary | null>(null);
   const [credentials, setCredentials] = useState<CredentialStatusItem[]>([]);
@@ -72,11 +89,15 @@ export const App: React.FC = () => {
   const refreshAll = useCallback(async () => {
     if (!isTauriRuntime()) return;
     try {
-      const [q, t, w, c, d, f, s, creds, h] = await Promise.all([
+      const [q, t, lr, r, ins, w, c, pp, d, f, s, creds, h] = await Promise.all([
         api.getTodayQueue(),
         api.listResearchTasks(),
+        api.listLatestResearchReports(),
+        api.listRecRuns(60),
+        api.listInsightHistory(30),
         api.listWatchPool(),
         api.listCandidatePool(),
+        api.listPassedPool(200),
         api.getDevelopedPoolSummary(),
         api.getFeedbackSummary(),
         api.getSettings(),
@@ -85,8 +106,12 @@ export const App: React.FC = () => {
       ]);
       setQueue(q);
       setTasks(t);
+      setLatestReports(lr);
+      setRuns(r);
+      setInsights(ins);
       setWatchPool(w);
       setCandidatePool(c);
+      setPassedPool(pp);
       setDevelopedSummary(d);
       setFeedback(f);
       setSettings(s);
@@ -188,16 +213,27 @@ export const App: React.FC = () => {
     await refreshAll();
   };
 
+  const handleJumpToProduct = (productKey: string) => {
+    setFocusExploreKey(productKey);
+    setActiveTab("explore");
+  };
+
+  const handleJumpToResearchReport = (productKey?: string) => {
+    setFocusResearchKey(productKey ?? null);
+    setActiveTab("research");
+  };
+
   const readOnlyLock = health?.read_only_lock?.is_other_device
     ? health.read_only_lock
     : null;
+
+  const allTodayProducts = queue?.all_items ?? queue?.items ?? [];
 
   return (
     <div
       className="h-screen w-screen flex flex-col overflow-hidden"
       style={{ background: "var(--shell-bg)" }}
     >
-      {/* 36px Multi-Device Read-Only Lock Banner (Section 11.4.3) */}
       {readOnlyLock && (
         <div
           className="h-9 px-4 flex items-center justify-between text-[12px] shrink-0"
@@ -209,7 +245,7 @@ export const App: React.FC = () => {
           <span className="inline-flex items-center gap-2 font-medium">
             <Lock size={13} />
             <span>
-              只读模式：另一台设备（{readOnlyLock.hostname}）正在使用中
+              只读模式：另一台电脑（{readOnlyLock.hostname}）正在使用中
             </span>
           </span>
           <button
@@ -221,7 +257,7 @@ export const App: React.FC = () => {
             className="px-3 py-0.5 rounded-full text-[11.5px] font-semibold cursor-pointer border-0 text-white"
             style={{ background: "var(--accent-amber)" }}
           >
-            拉取最新快照并接管
+            同步最新数据并切换为本机操作
           </button>
         </div>
       )}
@@ -234,8 +270,9 @@ export const App: React.FC = () => {
             if (tab === "settings") setSettingsSection("general");
           }}
           counts={{
-            explore: queue?.items.length ?? 0,
-            research: tasks.filter((t) => t.status === "running" || t.status === "queued").length,
+            explore: allTodayProducts.length,
+            research: latestReports.length || tasks.length,
+            history: runs.length,
             pools:
               watchPool.length +
               candidatePool.length +
@@ -257,10 +294,25 @@ export const App: React.FC = () => {
         />
 
         <main className="flex-1 flex flex-col overflow-hidden min-w-0">
+          {activeTab === "market" && (
+            <MarketDashboardView
+              insights={insights}
+              fallbackInsight={queue?.insight}
+              fallbackRunDate={queue?.run_date}
+              products={allTodayProducts}
+              theme={settings.theme}
+              onToggleTheme={() => void handleToggleTheme()}
+              onJumpToProduct={handleJumpToProduct}
+              onJumpToQueue={() => setActiveTab("explore")}
+            />
+          )}
+
           {activeTab === "explore" && (
             <ExploreQueueView
               queue={queue}
               theme={settings.theme}
+              focusProductKey={focusExploreKey}
+              onClearFocus={() => setFocusExploreKey(null)}
               onToggleTheme={() => void handleToggleTheme()}
               onDecide={handleDecide}
               onUndo={handleUndo}
@@ -269,13 +321,20 @@ export const App: React.FC = () => {
                 await refreshAll();
               }}
               onJumpToPools={() => setActiveTab("pools")}
-              onJumpToResearch={() => setActiveTab("research")}
+              onJumpToResearch={(pk) => handleJumpToResearchReport(pk)}
+              onJumpToHistory={() => setActiveTab("history")}
+              onJumpToMarket={() => setActiveTab("market")}
             />
           )}
 
           {activeTab === "research" && (
             <DeepResearchView
               tasks={tasks}
+              latestReports={latestReports}
+              products={allTodayProducts}
+              economics={settings.economics}
+              focusProductKey={focusResearchKey}
+              onClearFocus={() => setFocusResearchKey(null)}
               onRefresh={refreshAll}
               onBoost={async (id) => {
                 await api.boostResearchTask(id);
@@ -290,9 +349,17 @@ export const App: React.FC = () => {
                 await refreshAll();
               }}
               onRerun={async (pk) => {
-                await api.enqueueResearchTask(pk, 10, "用户手动重跑新版调研");
+                await api.enqueueResearchTask(pk, 10, "运营手动发起重新调研");
                 await refreshAll();
               }}
+            />
+          )}
+
+          {activeTab === "history" && (
+            <HistoryReportsView
+              runs={runs}
+              onRefreshAll={refreshAll}
+              onJumpToReport={(pk) => handleJumpToResearchReport(pk)}
             />
           )}
 
@@ -300,6 +367,7 @@ export const App: React.FC = () => {
             <SelectionPoolsView
               watchPool={watchPool}
               candidatePool={candidatePool}
+              passedPool={passedPool}
               developedSummary={developedSummary}
               feedback={feedback}
               onWatchAction={async (productKey, action) => {
@@ -309,6 +377,10 @@ export const App: React.FC = () => {
                   reason_code: action === "pass" ? "other" : null,
                   reason_note: action === "pass" ? "观察期满移出" : null,
                 });
+                await refreshAll();
+              }}
+              onRestorePassed={async (productKey) => {
+                await api.restorePassedItem(productKey);
                 await refreshAll();
               }}
               onUpdateCandidateStage={async (pk, stage) => {

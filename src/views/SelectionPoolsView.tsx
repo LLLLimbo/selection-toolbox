@@ -1,20 +1,25 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { X, Link2, BarChart3 } from "lucide-react";
-import type {
-  CandidatePoolItem,
-  DevelopedPoolItem,
-  DevelopedPoolSummary,
-  FeedbackSummary,
-  WatchPoolItem,
+import { X, Link2, BarChart3, RotateCcw } from "lucide-react";
+import {
+  TIER_LABELS,
+  passReasonLabel,
+  type CandidatePoolItem,
+  type DevelopedPoolItem,
+  type DevelopedPoolSummary,
+  type FeedbackSummary,
+  type PassedPoolItem,
+  type WatchPoolItem,
 } from "../types/api";
 
 interface SelectionPoolsViewProps {
   watchPool: WatchPoolItem[];
   candidatePool: CandidatePoolItem[];
+  passedPool: PassedPoolItem[];
   developedSummary: DevelopedPoolSummary | null;
   feedback: FeedbackSummary | null;
   onWatchAction: (productKey: string, action: "candidate" | "research" | "pass") => Promise<void>;
+  onRestorePassed: (productKey: string) => Promise<void>;
   onUpdateCandidateStage: (productKey: string, stage: string) => Promise<void>;
   onLinkDeveloped: (
     productKey: string,
@@ -23,18 +28,38 @@ interface SelectionPoolsViewProps {
   ) => Promise<void>;
 }
 
-type PoolTab = "watch" | "candidate" | "developed";
+type PoolTab = "candidate" | "watch" | "developed" | "passed";
 
 export const SelectionPoolsView: React.FC<SelectionPoolsViewProps> = ({
   watchPool,
   candidatePool,
+  passedPool,
   developedSummary,
   feedback,
   onWatchAction,
+  onRestorePassed,
   onUpdateCandidateStage,
   onLinkDeveloped,
 }) => {
-  const [poolTab, setPoolTab] = useState<PoolTab>("developed");
+  const [poolTab, setPoolTab] = useState<PoolTab>("candidate");
+  const [tabInitialized, setTabInitialized] = useState(false);
+
+  useEffect(() => {
+    if (tabInitialized) return;
+    if (candidatePool.length > 0) {
+      setPoolTab("candidate");
+      setTabInitialized(true);
+    } else if (watchPool.length > 0) {
+      setPoolTab("watch");
+      setTabInitialized(true);
+    } else if ((developedSummary?.items.length ?? 0) > 0) {
+      setPoolTab("developed");
+      setTabInitialized(true);
+    } else if (passedPool.length > 0) {
+      setPoolTab("passed");
+      setTabInitialized(true);
+    }
+  }, [tabInitialized, candidatePool.length, watchPool.length, developedSummary, passedPool.length]);
   const [selectedWatch, setSelectedWatch] = useState<WatchPoolItem | null>(null);
   const [selectedCand, setSelectedCand] = useState<CandidatePoolItem | null>(null);
   const [selectedDev, setSelectedDev] = useState<DevelopedPoolItem | null>(null);
@@ -80,9 +105,10 @@ export const SelectionPoolsView: React.FC<SelectionPoolsViewProps> = ({
         >
           {(
             [
-              ["watch", "观察池", watchPool.length],
               ["candidate", "候选池", candidatePool.length],
+              ["watch", "观察池", watchPool.length],
               ["developed", "已开发", developedItems.length],
+              ["passed", "已淘汰", passedPool.length],
             ] as const
           ).map(([id, label, count]) => {
             const active = poolTab === id;
@@ -167,7 +193,7 @@ export const SelectionPoolsView: React.FC<SelectionPoolsViewProps> = ({
                       style={{ background: "var(--pill-bg)" }}
                     >
                       <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                        {t.tier}
+                        {TIER_LABELS[t.tier] || t.tier}
                       </div>
                       <div className="num text-[17px] font-semibold mt-0.5">
                         {t.hit_rate_pct}%
@@ -195,7 +221,7 @@ export const SelectionPoolsView: React.FC<SelectionPoolsViewProps> = ({
                       className="px-2.5 py-1 rounded-full text-[12px] num"
                       style={{ background: "var(--pill-bg)" }}
                     >
-                      {r.code} · {r.n} 次
+                      {passReasonLabel(r.code)} · {r.n} 次
                     </span>
                   ))
                 )}
@@ -267,7 +293,7 @@ export const SelectionPoolsView: React.FC<SelectionPoolsViewProps> = ({
             </div>
             {watchPool.length === 0 ? (
               <div className="py-12 text-center text-[13px]" style={{ color: "var(--text-muted)" }}>
-                观察池为空。在「今日推荐」按 <span className="kbd">2</span> 加入观察。
+                观察池为空。在「今日选品」按 <span className="kbd">2</span> 加入观察。
               </div>
             ) : (
               watchPool.map((w) => (
@@ -282,7 +308,7 @@ export const SelectionPoolsView: React.FC<SelectionPoolsViewProps> = ({
                       {w.title_zh || w.title_ru}
                     </div>
                     <div className="text-[11.5px] num" style={{ color: "var(--text-muted)" }}>
-                      {w.product_key}
+                      Ozon SKU {w.sku}
                     </div>
                   </div>
                   <div className="num text-[13px]">
@@ -332,7 +358,7 @@ export const SelectionPoolsView: React.FC<SelectionPoolsViewProps> = ({
             </div>
             {candidatePool.length === 0 ? (
               <div className="py-12 text-center text-[13px]" style={{ color: "var(--text-muted)" }}>
-                候选池为空。在「今日推荐」按 <span className="kbd">4</span> 加入候选。
+                候选池为空。在「今日选品」按 <span className="kbd">4</span> 加入候选。
               </div>
             ) : (
               candidatePool.map((c) => (
@@ -351,7 +377,7 @@ export const SelectionPoolsView: React.FC<SelectionPoolsViewProps> = ({
                       {c.title_zh || c.title_ru}
                     </div>
                     <div className="text-[11.5px] num" style={{ color: "var(--text-muted)" }}>
-                      {c.product_key}
+                      Ozon SKU {c.sku}
                     </div>
                   </div>
                   <div onClick={(e) => e.stopPropagation()}>
@@ -444,6 +470,74 @@ export const SelectionPoolsView: React.FC<SelectionPoolsViewProps> = ({
                             ? "偏低"
                             : "追踪中"}
                     </span>
+                  </div>
+                </div>
+              ))
+            )}
+          </>
+        )}
+
+        {poolTab === "passed" && (
+          <>
+            <div
+              className="grid grid-cols-[2.2fr_1.1fr_0.9fr_0.8fr] items-center h-10 px-3 text-[11.5px] font-medium"
+              style={{ color: "var(--text-muted)", borderBottom: "1px solid var(--border-subtle)" }}
+            >
+              <div>已淘汰商品</div>
+              <div>淘汰理由</div>
+              <div>决策日期</div>
+              <div className="text-right">反悔恢复</div>
+            </div>
+            {passedPool.length === 0 ? (
+              <div className="py-12 text-center text-[13px]" style={{ color: "var(--text-muted)" }}>
+                暂无淘汰商品记录。在「今日选品」点「不感兴趣」的商品会归档在此，随时可反悔恢复。
+              </div>
+            ) : (
+              passedPool.map((p) => (
+                <div
+                  key={p.product_key}
+                  className="grid grid-cols-[2.2fr_1.1fr_0.9fr_0.8fr] items-center min-h-[64px] py-2 px-3 rounded-[10px]"
+                  style={{ borderBottom: "1px solid var(--border-subtle)" }}
+                >
+                  <div className="min-w-0 pr-3">
+                    <div className="text-[13.5px] font-medium truncate">
+                      {p.title_zh || p.title_ru}
+                    </div>
+                    <div className="text-[11.5px] num" style={{ color: "var(--text-muted)" }}>
+                      Ozon SKU {p.sku}
+                      {p.price_rub != null ? ` · ${Math.round(p.price_rub)} ₽` : ""}
+                      {p.sales_30d != null ? ` · 月销 ${p.sales_30d}` : ""}
+                    </div>
+                  </div>
+                  <div className="pr-2">
+                    <span
+                      className="inline-block px-2.5 py-0.5 rounded-full text-[11.5px] font-medium"
+                      style={{ background: "var(--pill-bg)", color: "var(--text-secondary)" }}
+                    >
+                      {p.reason_label}
+                    </span>
+                    {p.reason_note && (
+                      <div className="text-[11px] mt-0.5 truncate" style={{ color: "var(--text-muted)" }}>
+                        {p.reason_note}
+                      </div>
+                    )}
+                  </div>
+                  <div className="num text-[12px]" style={{ color: "var(--text-muted)" }}>
+                    {p.decided_at.slice(0, 10)}
+                  </div>
+                  <div className="text-right">
+                    <button
+                      type="button"
+                      onClick={() => void onRestorePassed(p.product_key)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11.5px] font-medium border-0 cursor-pointer"
+                      style={{
+                        background: "rgba(59, 130, 246, 0.12)",
+                        color: "var(--accent-blue)",
+                      }}
+                    >
+                      <RotateCcw size={12} />
+                      <span>恢复选品</span>
+                    </button>
                   </div>
                 </div>
               ))

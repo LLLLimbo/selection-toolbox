@@ -99,7 +99,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setSaving(true);
     try {
       await onSaveSettings(draft);
-      flash("设置已保存，下次 Skill 运行将自动读取最新参数。");
+      flash("已保存，下次自动选品将按新参数执行。");
     } catch (e) {
       flash(`保存失败：${String(e)}`);
     } finally {
@@ -115,10 +115,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const navItems: { id: SettingsSection; label: string; icon: React.ReactNode }[] = [
     { id: "general", label: "常规与推荐", icon: <Sliders size={15} /> },
     { id: "economics", label: "费率与测算", icon: <Calculator size={15} /> },
-    { id: "credentials", label: "凭证与钥匙串", icon: <KeyRound size={15} /> },
-    { id: "wizard", label: "Antigravity 接入", icon: <Wand2 size={15} /> },
-    { id: "cloud", label: "云端同步与恢复", icon: <Cloud size={15} /> },
-    { id: "audit", label: "MCP 审计日志", icon: <ScrollText size={15} /> },
+    { id: "credentials", label: "平台账号连接", icon: <KeyRound size={15} /> },
+    { id: "wizard", label: "自动选品任务", icon: <Wand2 size={15} /> },
+    { id: "cloud", label: "云端备份与恢复", icon: <Cloud size={15} /> },
+    { id: "audit", label: "高级 · 自动化记录", icon: <ScrollText size={15} /> },
   ];
 
   return (
@@ -256,7 +256,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   />
                 </label>
                 <label className="flex items-center justify-between text-[13px] cursor-pointer">
-                  <span>每次 MCP 读取 Seerfar 密码时人工确认（默认关闭以免阻塞定时任务）</span>
+                  <span>自动选品登录 Seerfar 前弹窗确认（无人值守请保持关闭）</span>
                   <input
                     type="checkbox"
                     checked={draft.confirm_credential_dispatch}
@@ -364,8 +364,31 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 className="pt-3"
                 style={{ borderTop: "1px solid var(--border-subtle)" }}
               >
-                <div className="text-[12px] font-semibold mb-2">
-                  跨境物流档位（500 g 与 1,500 ₽ 为核心临界线）
+                <div className="flex items-center justify-between mb-2">
+                  <div className="text-[12px] font-semibold">
+                    跨境物流 4 档费率（500 g 与 1,500 ₽ 为核心临界线）
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDraft({
+                        ...draft,
+                        economics: {
+                          ...draft.economics,
+                          logistics_groups: [
+                            { name: "Extra Small", max_weight_g: 500, max_price_rub: 1500, base_cny: 3.37, per_g_cny: 0.0281 },
+                            { name: "Budget", max_weight_g: 2000, max_price_rub: 1500, base_cny: 25.83, per_g_cny: 0.0191 },
+                            { name: "Small", max_weight_g: 2000, max_price_rub: 7000, base_cny: 17.97, per_g_cny: 0.0281 },
+                            { name: "Big", max_weight_g: 25000, max_price_rub: null, base_cny: 40.44, per_g_cny: 0.0191 },
+                          ],
+                        },
+                      })
+                    }
+                    className="text-[11.5px] font-medium bg-transparent border-0 cursor-pointer"
+                    style={{ color: "var(--accent-blue)" }}
+                  >
+                    恢复官方 4 档默认（含 Budget 档）
+                  </button>
                 </div>
                 <div className="flex flex-col gap-2">
                   {draft.economics.logistics_groups.map((g, idx) => (
@@ -949,7 +972,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="glass-l2 rounded-2xl p-4 flex flex-col gap-2">
               {snapshots.length === 0 ? (
                 <div className="py-8 text-center text-[13px]" style={{ color: "var(--text-muted)" }}>
-                  暂无云端快照（请先在「凭证与钥匙串」完成 Google Drive 授权）。
+                  暂无云端备份（请先在「平台账号连接」完成 Google 云盘授权）。
                 </div>
               ) : (
                 snapshots.map((s) => (
@@ -995,7 +1018,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         {section === "audit" && (
           <div className="max-w-[740px] mx-auto flex flex-col gap-4">
             <div className="flex items-center justify-between">
-              <h2 className="text-[18px] font-semibold">MCP 调用与凭证审计日志</h2>
+              <h2 className="text-[18px] font-semibold">高级 · 自动化调用记录</h2>
               <select
                 aria-label="按工具筛选"
                 value={auditFilter}

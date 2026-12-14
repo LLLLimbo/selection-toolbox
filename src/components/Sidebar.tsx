@@ -1,8 +1,10 @@
 import React, { useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import {
+  TrendingUp,
   Sparkles,
   Microscope,
+  Archive,
   Layers,
   Settings,
   PanelLeftClose,
@@ -14,7 +16,13 @@ import {
 } from "lucide-react";
 import type { SystemHealthStatus } from "../types/api";
 
-export type NavTab = "explore" | "research" | "pools" | "settings";
+export type NavTab =
+  | "market"
+  | "explore"
+  | "research"
+  | "history"
+  | "pools"
+  | "settings";
 
 interface SidebarProps {
   activeTab: NavTab;
@@ -22,6 +30,7 @@ interface SidebarProps {
   counts: {
     explore: number;
     research: number;
+    history: number;
     pools: number;
   };
   health: SystemHealthStatus | null;
@@ -63,10 +72,41 @@ export const Sidebar: React.FC<SidebarProps> = ({
     }
   };
 
-  const navItems: { id: NavTab; label: string; icon: React.ReactNode; badge?: number }[] = [
-    { id: "explore", label: "今日推荐", icon: <Sparkles size={16} strokeWidth={1.5} />, badge: counts.explore },
-    { id: "research", label: "深度调研", icon: <Microscope size={16} strokeWidth={1.5} />, badge: counts.research },
-    { id: "pools", label: "选品池", icon: <Layers size={16} strokeWidth={1.5} />, badge: counts.pools },
+  const navItems: {
+    id: NavTab;
+    label: string;
+    icon: React.ReactNode;
+    badge?: number;
+  }[] = [
+    {
+      id: "market",
+      label: "市场大盘",
+      icon: <TrendingUp size={16} strokeWidth={1.6} />,
+    },
+    {
+      id: "explore",
+      label: "今日选品",
+      icon: <Sparkles size={16} strokeWidth={1.6} />,
+      badge: counts.explore,
+    },
+    {
+      id: "research",
+      label: "深度调研",
+      icon: <Microscope size={16} strokeWidth={1.6} />,
+      badge: counts.research,
+    },
+    {
+      id: "history",
+      label: "历史报告",
+      icon: <Archive size={16} strokeWidth={1.6} />,
+      badge: counts.history > 0 ? counts.history : undefined,
+    },
+    {
+      id: "pools",
+      label: "选品池",
+      icon: <Layers size={16} strokeWidth={1.6} />,
+      badge: counts.pools,
+    },
   ];
 
   return (
@@ -78,7 +118,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         padding: collapsed ? "18px 8px 14px" : "18px 12px 14px",
       }}
     >
-      {/* Top brand + main 3 views */}
+      {/* Top brand + 5 pure-business navigation views */}
       <div>
         <div
           className="flex items-center justify-between mb-5 px-2"
@@ -87,17 +127,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
         >
           {!collapsed && (
             <span
-              className="text-[11.5px] font-semibold tracking-[0.06em]"
-              style={{ color: "var(--text-muted)" }}
+              className="text-[12px] font-bold tracking-[0.04em]"
+              style={{ color: "var(--text-primary)" }}
             >
-              OZON 选品
+              OZON 智能选品
             </span>
           )}
           <button
             type="button"
             onClick={() => setCollapsed((v) => !v)}
             title={collapsed ? "展开侧栏" : "折叠侧栏"}
-            className="p-1.5 rounded-lg transition-colors cursor-pointer"
+            className="p-1.5 rounded-lg transition-colors cursor-pointer border-0 bg-transparent"
             style={{ color: "var(--text-muted)" }}
           >
             {collapsed ? (
@@ -120,8 +160,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 className="flex items-center justify-between rounded-[10px] px-2.5 py-2.5 text-[13.5px] font-medium transition-all duration-180 cursor-pointer border-0"
                 style={{
                   background: active ? "var(--pill-active)" : "transparent",
-                  color: active ? "var(--text-primary)" : "var(--text-secondary)",
-                  boxShadow: active ? "0 2px 8px rgba(15, 23, 42, 0.06)" : "none",
+                  color: active
+                    ? "var(--text-primary)"
+                    : "var(--text-secondary)",
+                  boxShadow: active
+                    ? "0 2px 8px rgba(15, 23, 42, 0.06)"
+                    : "none",
                 }}
               >
                 <span className="flex items-center gap-2.5 min-w-0">
@@ -145,7 +189,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </nav>
       </div>
 
-      {/* Bottom 2 light entries: Health Status Pill + Settings */}
+      {/* Bottom 2 light entries: System Status Pill + Settings */}
       <div
         className="flex flex-col gap-1.5 pt-3"
         style={{ borderTop: "1px solid var(--border-subtle)" }}
@@ -159,12 +203,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 background: "transparent",
                 color: "var(--text-secondary)",
               }}
-              title="查看系统运行状态"
+              title="查看自动任务与同步状态"
             >
               <span
                 className="w-2 h-2 rounded-full shrink-0"
                 style={{
-                  background: isWarn ? "var(--accent-amber)" : "var(--accent-emerald)",
+                  background: isWarn
+                    ? "var(--accent-amber)"
+                    : "var(--accent-emerald)",
                   boxShadow: isWarn
                     ? "0 0 0 3px rgba(245, 158, 11, 0.24)"
                     : "0 0 0 3px rgba(16, 185, 129, 0.22)",
@@ -172,7 +218,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
               />
               {!collapsed && (
                 <span className="truncate">
-                  {isWarn ? `需关注 (${health?.warnings.length ?? 1})` : "运行正常"}
+                  {isWarn
+                    ? `有 ${health?.warnings.length ?? 1} 项待关注`
+                    : "系统运行正常"}
                 </span>
               )}
             </button>
@@ -186,14 +234,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
               className="glass-sheet rounded-2xl p-4 w-[310px] z-50"
             >
               <div className="flex items-center justify-between mb-3">
-                <span className="text-[13px] font-semibold">系统运行状态</span>
+                <span className="text-[13px] font-semibold">自动任务与数据同步</span>
                 <button
                   type="button"
                   onClick={onOpenWizard}
                   className="text-[11.5px] font-medium cursor-pointer border-0 bg-transparent"
                   style={{ color: "var(--accent-blue)" }}
                 >
-                  接入向导
+                  自动任务设置
                 </button>
               </div>
 
@@ -219,7 +267,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </div>
               )}
 
-              <div className="flex flex-col gap-2 text-[12px] mb-3">
+              <div className="flex flex-col gap-2 text-[12px] mb-1">
                 {health?.crons.map((c) => (
                   <div
                     key={c.job_type}
@@ -228,18 +276,29 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   >
                     <div>
                       <div className="font-medium">
-                        {c.job_type === "daily" ? "每日选品 (07:30)" : "深度调研轮询 (*/10m)"}
+                        {c.job_type === "daily"
+                          ? "每日自动选品（07:30）"
+                          : "深度调研自动巡检（每 10 分钟）"}
                       </div>
-                      <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+                      <div
+                        className="text-[11px]"
+                        style={{ color: "var(--text-muted)" }}
+                      >
                         {c.last_seen_at
-                          ? `最近调用: ${c.last_seen_at.slice(0, 16).replace("T", " ")}`
-                          : "尚未收到调用"}
+                          ? `最近运行：${c.last_seen_at.slice(0, 16).replace("T", " ")}`
+                          : "尚未运行"}
                       </div>
                     </div>
                     {c.overdue ? (
-                      <AlertTriangle size={14} style={{ color: "var(--accent-amber)" }} />
+                      <AlertTriangle
+                        size={14}
+                        style={{ color: "var(--accent-amber)" }}
+                      />
                     ) : (
-                      <CheckCircle2 size={14} style={{ color: "var(--accent-emerald)" }} />
+                      <CheckCircle2
+                        size={14}
+                        style={{ color: "var(--accent-emerald)" }}
+                      />
                     )}
                   </div>
                 ))}
@@ -249,10 +308,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   style={{ background: "var(--pill-bg)" }}
                 >
                   <div>
-                    <div className="font-medium">店小秘货盘镜像</div>
-                    <div className="num text-[11px]" style={{ color: "var(--text-muted)" }}>
-                      {health?.dxm_item_count ?? 0} 个 SKU ·{" "}
-                      {health?.dxm_last_sync ? health.dxm_last_sync.slice(0, 10) : "未同步"}
+                    <div className="font-medium">店小秘自有货盘</div>
+                    <div
+                      className="num text-[11px]"
+                      style={{ color: "var(--text-muted)" }}
+                    >
+                      已同步 {health?.dxm_item_count ?? 0} 个 SKU ·{" "}
+                      {health?.dxm_last_sync
+                        ? health.dxm_last_sync.slice(0, 10)
+                        : "未同步"}
                     </div>
                   </div>
                   <button
@@ -260,10 +324,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     onClick={handleDxmSync}
                     disabled={syncingDxm}
                     className="p-1.5 rounded-lg cursor-pointer border-0"
-                    style={{ background: "var(--pill-active)", color: "var(--text-primary)" }}
-                    title="立即同步店小秘"
+                    style={{
+                      background: "var(--pill-active)",
+                      color: "var(--text-primary)",
+                    }}
+                    title="立即同步店小秘货盘"
                   >
-                    <RefreshCw size={13} className={syncingDxm ? "animate-spin" : ""} />
+                    <RefreshCw
+                      size={13}
+                      className={syncingDxm ? "animate-spin" : ""}
+                    />
                   </button>
                 </div>
 
@@ -272,8 +342,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   style={{ background: "var(--pill-bg)" }}
                 >
                   <div>
-                    <div className="font-medium">Google Drive 备份</div>
-                    <div className="num text-[11px]" style={{ color: "var(--text-muted)" }}>
+                    <div className="font-medium">Google 云盘自动备份</div>
+                    <div
+                      className="num text-[11px]"
+                      style={{ color: "var(--text-muted)" }}
+                    >
                       {health?.drive_last_backup
                         ? health.drive_last_backup.slice(0, 16).replace("T", " ")
                         : "尚未备份"}
@@ -284,10 +357,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     onClick={handleDriveBackup}
                     disabled={backingUp}
                     className="p-1.5 rounded-lg cursor-pointer border-0"
-                    style={{ background: "var(--pill-active)", color: "var(--text-primary)" }}
-                    title="立即备份到 Drive"
+                    style={{
+                      background: "var(--pill-active)",
+                      color: "var(--text-primary)",
+                    }}
+                    title="立即云端备份"
                   >
-                    <CloudUpload size={13} className={backingUp ? "animate-pulse" : ""} />
+                    <CloudUpload
+                      size={13}
+                      className={backingUp ? "animate-pulse" : ""}
+                    />
                   </button>
                 </div>
               </div>
@@ -298,15 +377,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <button
           type="button"
           onClick={() => onSelectTab("settings")}
-          title={collapsed ? "设置与接入" : undefined}
+          title={collapsed ? "系统设置" : undefined}
           className="flex items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-[12.5px] font-medium transition-colors cursor-pointer border-0 text-left w-full"
           style={{
-            background: activeTab === "settings" ? "var(--pill-active)" : "transparent",
-            color: activeTab === "settings" ? "var(--text-primary)" : "var(--text-secondary)",
+            background:
+              activeTab === "settings" ? "var(--pill-active)" : "transparent",
+            color:
+              activeTab === "settings"
+                ? "var(--text-primary)"
+                : "var(--text-secondary)",
           }}
         >
           <Settings size={15} strokeWidth={1.5} />
-          {!collapsed && <span>设置与接入</span>}
+          {!collapsed && <span>系统设置</span>}
         </button>
       </div>
     </aside>
