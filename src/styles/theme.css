@@ -1,0 +1,203 @@
+@import "tailwindcss";
+
+:root {
+  --bg-canvas: radial-gradient(circle at 18% 20%, rgba(167, 210, 255, 0.34), transparent 45%),
+               radial-gradient(circle at 84% 78%, rgba(186, 230, 214, 0.30), transparent 46%),
+               linear-gradient(135deg, #edf2f8 0%, #f5f7fa 52%, #e9eef5 100%);
+  --shell-bg: rgba(255, 255, 255, 0.48);
+  --sidebar-bg: rgba(255, 255, 255, 0.45);
+  --card-bg: rgba(255, 255, 255, 0.76);
+  --sheet-bg: rgba(255, 255, 255, 0.88);
+  --dock-bg: rgba(255, 255, 255, 0.82);
+  --media-bg: #f6f8fb;
+  --solid-bg: #ffffff;
+  --input-bg: #ffffff;
+  --border-glass: rgba(255, 255, 255, 0.78);
+  --border-subtle: rgba(15, 23, 42, 0.08);
+  --text-primary: #111827;
+  --text-secondary: #4b5563;
+  --text-muted: #6b7280;
+  --pill-bg: rgba(15, 23, 42, 0.05);
+  --pill-active: rgba(255, 255, 255, 0.94);
+  --bar-track: rgba(15, 23, 42, 0.08);
+  --shadow-lg: 0 24px 60px -18px rgba(15, 23, 42, 0.14), 0 2px 10px -2px rgba(15, 23, 42, 0.05);
+  --shadow-dock: 0 14px 36px -10px rgba(15, 23, 42, 0.16);
+  --accent-emerald: #10b981;
+  --accent-amber: #f59e0b;
+  --accent-blue: #3b82f6;
+  --accent-red: #ef4444;
+  --ease-damped: cubic-bezier(0.22, 1, 0.36, 1);
+  --glass-blur-l1: blur(28px) saturate(180%);
+  --glass-blur-l2: blur(24px) saturate(180%);
+}
+
+[data-theme="dark"] {
+  --bg-canvas: radial-gradient(circle at 18% 20%, rgba(56, 114, 180, 0.24), transparent 46%),
+               radial-gradient(circle at 82% 78%, rgba(16, 120, 96, 0.18), transparent 46%),
+               linear-gradient(135deg, #0d121b 0%, #111824 55%, #0c1018 100%);
+  --shell-bg: rgba(20, 26, 37, 0.58);
+  --sidebar-bg: rgba(20, 26, 37, 0.56);
+  --card-bg: rgba(28, 35, 48, 0.78);
+  --sheet-bg: rgba(28, 35, 48, 0.92);
+  --dock-bg: rgba(28, 35, 48, 0.86);
+  --media-bg: #1c2432;
+  --solid-bg: #1c2432;
+  --input-bg: #18202c;
+  --border-glass: rgba(255, 255, 255, 0.12);
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --text-primary: #f1f5f9;
+  --text-secondary: #b4c0d0;
+  --text-muted: #8a97ab;
+  --pill-bg: rgba(255, 255, 255, 0.07);
+  --pill-active: rgba(255, 255, 255, 0.14);
+  --bar-track: rgba(255, 255, 255, 0.10);
+  --shadow-lg: 0 28px 64px -16px rgba(0, 0, 0, 0.55);
+  --shadow-dock: 0 14px 36px -8px rgba(0, 0, 0, 0.5);
+}
+
+[data-reduced-transparency="true"] {
+  --shell-bg: #f5f7fa;
+  --sidebar-bg: #eef2f6;
+  --card-bg: #ffffff;
+  --sheet-bg: #ffffff;
+  --dock-bg: #ffffff;
+  --glass-blur-l1: none;
+  --glass-blur-l2: none;
+}
+
+[data-theme="dark"][data-reduced-transparency="true"] {
+  --shell-bg: #0f1520;
+  --sidebar-bg: #141c28;
+  --card-bg: #1c2432;
+  --sheet-bg: #1c2432;
+  --dock-bg: #1c2432;
+}
+
+[data-reduced-motion="true"] *,
+[data-reduced-motion="true"] *::before,
+[data-reduced-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  transition-duration: 0.01ms !important;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  color: var(--text-primary);
+  background: var(--bg-canvas);
+  -webkit-font-smoothing: antialiased;
+}
+
+[data-vibrancy="native"] html,
+[data-vibrancy="native"] body {
+  background: transparent;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+.glass-l1 {
+  background: var(--sidebar-bg);
+  backdrop-filter: var(--glass-blur-l1);
+  -webkit-backdrop-filter: var(--glass-blur-l1);
+}
+
+.glass-l2 {
+  background: var(--card-bg);
+  backdrop-filter: var(--glass-blur-l2);
+  -webkit-backdrop-filter: var(--glass-blur-l2);
+  border: 1px solid var(--border-glass);
+  box-shadow: var(--shadow-lg);
+}
+
+.glass-sheet {
+  background: var(--sheet-bg);
+  backdrop-filter: var(--glass-blur-l2);
+  -webkit-backdrop-filter: var(--glass-blur-l2);
+  border: 1px solid var(--border-glass);
+  box-shadow: var(--shadow-lg);
+}
+
+.glass-dock {
+  background: var(--dock-bg);
+  backdrop-filter: var(--glass-blur-l2);
+  -webkit-backdrop-filter: var(--glass-blur-l2);
+  border: 1px solid var(--border-glass);
+  box-shadow: var(--shadow-dock);
+}
+
+/* Three Opaque Readability Boundaries (Section 11.2.2) */
+.opaque-media {
+  background: var(--media-bg);
+  border: 1px solid var(--border-subtle);
+}
+
+.opaque-chart {
+  background: var(--solid-bg);
+  border: 1px solid var(--border-subtle);
+}
+
+.opaque-input {
+  background: var(--input-bg);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+}
+
+.opaque-input:focus {
+  outline: none;
+  border-color: var(--accent-blue);
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.14);
+}
+
+.kbd {
+  font-size: 10.5px;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: var(--card-bg);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+@keyframes cardIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-card {
+  animation: cardIn 220ms var(--ease-damped);
+}
+
+/* Clean minimal scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.25);
+  border-radius: 99px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.42);
+}

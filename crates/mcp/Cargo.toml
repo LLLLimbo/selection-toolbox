@@ -1,0 +1,27 @@
+[package]
+name = "ozon-sel-mcp"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "ozon-sel-mcp"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+async-trait.workspace = true
+axum = "0.8"
+chrono.workspace = true
+directories.workspace = true
+ozon-sel-core = { path = "../core" }
+rmcp.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

@@ -1,0 +1,31 @@
+# Rust / Cargo
+target/
+Cargo.lock
+
+# Node / Frontend
+node_modules/
+dist/
+.vite/
+coverage/
+
+# Tauri
+src-tauri/gen/
+src-tauri/target/
+
+# Local data / DB / Logs / Secrets
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.log
+.env
+.env.*
+secrets/
+credentials*.json
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp

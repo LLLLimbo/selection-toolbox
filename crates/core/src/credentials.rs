@@ -1,0 +1,169 @@
+use crate::error::{CoreError, CoreResult};
+use rand::distributions::Alphanumeric;
+use rand::Rng;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::sync::RwLock;
+
+pub const KEYRING_SERVICE: &str = "com.ozon-selection.toolbox";
+
+pub const KEY_SEERFAR: &str = "seerfar_credential";
+pub const KEY_DIANXIAOMI: &str = "dianxiaomi_credential";
+pub const KEY_GOOGLE_DRIVE: &str = "google_drive_credential";
+pub const KEY_MCP_TOKEN: &str = "mcp_ipc_access_token";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SeerfarCredential {
+    pub username: String,
+    pub password: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DianxiaomiCredential {
+    pub app_id: String,
+    pub app_secret: String,
+    pub access_token: String,
+    pub refresh_token: String,
+    pub access_token_expires_at: Option<String>,
+    pub refresh_token_expires_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GoogleDriveCredential {
+    pub client_id: String,
+    pub client_secret: Option<String>,
+    pub access_token: String,
+    pub refresh_token: String,
+    pub expires_at: Option<String>,
+    pub account_email: Option<String>,
+}
+
+pub trait SecretStore: Send + Sync {
+    fn get_secret(&self, key: &str) -> CoreResult<Option<String>>;
+    fn set_secret(&self, key: &str, value: &str) -> CoreResult<()>;
+    fn delete_secret(&self, key: &str) -> CoreResult<()>;
+}
+
+/// OS native keyring store (macOS Keychain, Windows Credential Manager, Linux Secret Service).
+pub struct OsKeyringStore {
+    service: String,
+}
+
+impl OsKeyringStore {
+    pub fn new() -> Self {
+        Self {
+            service: KEYRING_SERVICE.to_string(),
+        }
+    }
+}
+
+impl Default for OsKeyringStore {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl SecretStore for OsKeyringStore {
+    fn get_secret(&self, key: &str) -> CoreResult<Option<String>> {
+        let entry = keyring::Entry::new(&self.service, key)
+            .map_err(|e| CoreError::Internal(format!("Keyring init failed: {e}")))?;
+        match entry.get_password() {
+            Ok(val) => Ok(Some(val)),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(e) => Err(CoreError::Internal(format!("Keyring read failed: {e}"))),
+        }
+    }
+
+    fn set_secret(&self, key: &str, value: &str) -> CoreResult<()> {
+        let entry = keyring::Entry::new(&self.service, key)
+            .map_err(|e| CoreError::Internal(format!("Keyring init failed: {e}")))?;
+        entry
+            .set_password(value)
+            .map_err(|e| CoreError::Internal(format!("Keyring write failed: {e}")))
+    }
+
+    fn delete_secret(&self, key: &str) -> CoreResult<()> {
+        let entry = keyring::Entry::new(&self.service, key)
+            .map_err(|e| CoreError::Internal(format!("Keyring init failed: {e}")))?;
+        match entry.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(e) => Err(CoreError::Internal(format!("Keyring delete failed: {e}"))),
+        }
+    }
+}
+
+/// In-memory store for deterministic unit/integration tests and CI environments without a keyring daemon.
+#[derive(Default)]
+pub struct MemorySecretStore {
+    inner: RwLock<HashMap<String, String>>,
+}
+
+impl MemorySecretStore {
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+impl SecretStore for MemorySecretStore {
+    fn get_secret(&self, key: &str) -> CoreResult<Option<String>> {
+        let guard = self
+            .inner
+            .read()
+            .map_err(|_| CoreError::Internal("Secret store lock poisoned".to_string()))?;
+        Ok(guard.get(key).cloned())
+    }
+
+    fn set_secret(&self, key: &str, value: &str) -> CoreResult<()> {
+        let mut guard = self
+            .inner
+            .write()
+            .map_err(|_| CoreError::Internal("Secret store lock poisoned".to_string()))?;
+        guard.insert(key.to_string(), value.to_string());
+        Ok(())
+    }
+
+    fn delete_secret(&self, key: &str) -> CoreResult<()> {
+        let mut guard = self
+            .inner
+            .write()
+            .map_err(|_| CoreError::Internal("Secret store lock poisoned".to_string()))?;
+        guard.remove(key);
+        Ok(())
+    }
+}
+
+/// Returns a safe masked representation of a secret for UI display (never exposes full secret).
+pub fn mask_secret(s: &str) -> String {
+    let chars: Vec<char> = s.chars().collect();
+    if chars.len() <= 4 {
+        return "••••".to_string();
+    }
+    if chars.len() <= 8 {
+        let prefix: String = chars[..2].iter().collect();
+        return format!("{prefix}••••");
+    }
+    let prefix: String = chars[..3].iter().collect();
+    let suffix: String = chars[chars.len() - 3..].iter().collect();
+    format!("{prefix}••••{suffix}")
+}
+
+/// Generates a cryptographically strong random token for local MCP IPC authentication.
+pub fn generate_random_token(len: usize) -> String {
+    rand::thread_rng()
+        .sample_iter(&Alphanumeric)
+        .take(len)
+        .map(char::from)
+        .collect()
+}
+
+/// Ensures an MCP IPC token exists in the secret store and returns it.
+pub fn get_or_create_mcp_token(store: &dyn SecretStore) -> CoreResult<String> {
+    if let Some(existing) = store.get_secret(KEY_MCP_TOKEN)? {
+        if !existing.is_empty() {
+            return Ok(existing);
+        }
+    }
+    let token = generate_random_token(48);
+    store.set_secret(KEY_MCP_TOKEN, &token)?;
+    Ok(token)
+}

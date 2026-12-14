@@ -1,0 +1,83 @@
+name: CI Build & Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  frontend:
+    name: Frontend Typecheck, Test & Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install
+      - name: TypeScript typecheck
+        run: npm run typecheck
+      - name: Run Vitest unit tests
+        run: npm run test
+      - name: Build Vite production bundle
+        run: npm run build
+
+  rust-tests:
+    name: Rust Core & MCP Tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Clippy check (core + mcp)
+        run: cargo clippy -p ozon-sel-core -p ozon-sel-mcp --all-targets -- -D warnings
+      - name: Run Rust unit & integration tests
+        run: cargo test -p ozon-sel-core -p ozon-sel-mcp -- --nocapture
+
+  tauri-desktop:
+    name: Tauri 2 Desktop Build (${{ matrix.os }})
+    needs: [frontend, rust-tests]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Install frontend dependencies & build dist
+        run: |
+          npm install
+          npm run build
+      - name: Clippy check Tauri app
+        run: cargo clippy -p ozon-selection-app --all-targets -- -D warnings
+      - name: Build ozon-sel-mcp stdio bridge binary
+        run: cargo build --release -p ozon-sel-mcp
+      - name: Build Tauri 2 desktop application
+        run: npx tauri build
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ozon-selection-${{ matrix.os }}
+          path: |
+            target/release/ozon-sel-mcp*
+            target/release/bundle/**
+          if-no-files-found: warn

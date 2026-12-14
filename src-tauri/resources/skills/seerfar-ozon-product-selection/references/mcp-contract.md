@@ -1,0 +1,203 @@
+# MCP 接口约定（ozon-selection）
+
+版本：2.0（2026-12-14）。本文件在两个 Skill 中各有一份，内容相同。
+
+Ozon 选品客户端通过 MCP 服务 `ozon-selection` 暴露下列工具。Skill 对本地数据的所有读写都必须经过这些工具，不要自己读写数据库或文件。
+
+## 通用约定
+
+- `product_key` = `"ozon:" + Ozon SKU`，例如 `ozon:1782345678`。
+- 金额：字段名以 `_rub` 结尾为卢布，以 `_cny` 结尾为人民币；百分比字段以 `_pct` 结尾，填数字（`17.5` 表示 17.5%）。
+- 时间用 ISO 8601，日期用 `YYYY-MM-DD`，按 `get_run_context` 返回的 `timezone` 计算。
+- 拿不到的字段填 `null`，不要编造，也不要用 0 代替未知。
+- 出错时返回 `{"error": {"code": "...", "message": "..."}}`。常见错误码：
+
+| 错误码 | 含义 | Skill 应该怎么做 |
+| --- | --- | --- |
+| `LOCK_HELD` | Seerfar 会话锁被别的任务占用 | 按各 Skill 的规定等待或结束 |
+| `LEASE_LOST` | 任务租约已过期并被重新分配，令牌失效 | 立即停止，不再提交，不再心跳 |
+| `TASK_CANCELED` | 用户取消了任务 | 立即停止 |
+| `VALIDATION` | 入参不符合结构，`message` 说明哪个字段 | 修正后重试一次 |
+| `NOT_FOUND` | 对象不存在 | 记录并跳过 |
+
+## 1. 通用工具
+
+### `ping()`
+返回 `{ok, client_version, db}`。每次运行的第一步调用；失败说明客户端没在运行，直接结束。
+
+### `get_run_context({purpose})`
+`purpose`：`"daily"` 或 `"research"`。返回：
+
+```json
+{
+  "run_date": "2026-12-15",
+  "timezone": "Asia/Shanghai",
+  "settings": {
+    "rec_count": 30,
+    "pass_cooldown_days": 90,
+    "resurface_sales_growth_pct": 50,
+    "watch_remind_days": 14,
+    "max_running": 1
+  },
+  "exclude": [
+    {"product_key": "ozon:123", "reason": "passed", "reason_code": "low_margin",
+     "decided_at": "2026-11-02", "sales_30d_at_decision": 820}
+  ],
+  "exclude_keywords": [{"ru": "...", "reason": "ip_risk", "until": "2027-02-01"}],
+  "watchlist": [
+    {"product_key": "ozon:456", "sku": "456", "title_ru": "...", "added_at": "2026-12-10",
+     "last_snapshot": {"date": "2026-12-14", "price_rub": 1290, "sales_30d": 1480,
+                       "rating": 4.8, "reviews": 211, "sellers": null}}
+  ],
+  "already_selling": [{"ozon_product_id": "...", "sku": "...", "name": "...", "category": "..."}],
+  "economics": {
+    "fx_rub_per_cny": 12.44,
+    "commission_table": [{"category_match": "*", "price_max_rub": 1500, "pct": 12}],
+    "logistics_groups": [
+      {"name": "Extra Small", "max_weight_g": 500, "max_price_rub": 1500, "base_cny": 3.37, "per_g_cny": 0.0281}
+    ],
+    "platform_logistics_fee": {"pct": 2, "min_rub": 15, "max_rub": 200},
+    "ads_pct": 8, "payout_fx_pct": 2, "target_margin_pct": 15, "return_loss_factor": 0.1,
+    "updated_at": "2026-12-09"
+  },
+  "calibration": {
+    "by_category": [{"category": "...", "ads_pct": 6.1, "commission_pct": 14.2,
+                     "logistics_vs_table_pct": 108, "orders": 412}],
+    "updated_at": "2026-12-14"
+  },
+  "feedback": {
+    "by_tier": [{"tier": "main", "developed": 9, "hit": 5, "hit_rate_pct": 56}],
+    "by_category": [{"category": "...", "developed": 6, "hit_rate_pct": 17,
+                     "margin_gap_pct": -6.5, "first_order_days_median": 19}],
+    "by_price_band": [{"from_rub": 1000, "to_rub": 1500, "developed": 7, "hit_rate_pct": 43}],
+    "pass_reasons_30d": [{"code": "low_margin", "n": 14}, {"code": "competition", "n": 6}],
+    "notes": ["…客户端生成的一句话说明…"]
+  },
+  "insight_due": true
+}
+```
+
+- `exclude.reason`：`passed`（不感兴趣）、`candidate`（候选池）、`developed`（已开发）、`in_research`（调研中）。
+- `pass_reasons_30d.code`：`low_margin` 利润不够、`logistics` 物流不划算、`ip_risk` 侵权或品牌风险、`certification` 需要认证、`competition` 竞争太激烈、`season` 季节不对、`duplicate` 与货盘或在售重复、`other` 其他。
+- `hit` 的定义由客户端计算：上架 60 天内月销达到选品时预测值的 70% 以上，且实际毛利率不低于预测值 5 个百分点以上。
+- `insight_due`：为 `true` 时（默认每周一），每日选品需要附带市场洞察。
+
+### `acquire_session_lock({system, holder, ttl_seconds})` / `release_session_lock({system, holder})`
+`system` 固定为 `"seerfar"`。返回 `{acquired, holder, until}`。同一 `holder` 再次调用即为续期。保证同一时间只有一个 Agent 登录 Seerfar，避免互相顶号。拿到锁的任务结束前**必须**释放，出错时也要释放。
+
+### `get_credential({system})`
+`system` 固定为 `"seerfar"`。返回 `{username, password}`。客户端会记录每次调用。拿到的密码只用于在 Seerfar 登录页输入，不要写进日志、报告、备注或任何工具参数。
+
+### `report_run_status({run_type, run_date, status, message})`
+`run_type`：`"daily"`。`status`：`"ok"`、`"partial"`、`"failed"`。每日选品结束时调用一次；失败时 `message` 写清原因（例如「登录页出现验证码，未能登录」）。
+
+## 2. 每日选品用到的工具
+
+### `save_snapshots({run_date, items})`
+观察池商品的当日数据。以 `product_key + run_date` 去重，重复调用会覆盖。
+
+```json
+{"product_key": "ozon:456", "sku": "456", "price_rub": 1290, "sales_30d": 1520,
+ "sales_growth_pct": 12, "revenue_30d_rub": 1960800, "rating": 4.8, "reviews": 219,
+ "sellers": null, "gross_margin_pct": 54, "image_urls": ["https://..."], "source": "seerfar"}
+```
+
+### `save_recommendations({run_date, skill_version, requested, items, rejected_hot, funnel, notes, insight})`
+以 `run_date + product_key` 去重，重复调用会覆盖同一天的同一商品。`items` 只放**新推荐**，数量应等于 `requested`（即 `settings.rec_count`）；观察池商品已经通过 `save_snapshots` 刷新，客户端会自动置顶，不要放进 `items`。
+
+推荐项 `RecItem`：
+
+```json
+{
+  "product_key": "ozon:1782345678",
+  "sku": "1782345678",
+  "ozon_url": "https://www.ozon.ru/product/1782345678/",
+  "title_ru": "...", "title_zh": "...",
+  "category": "...",
+  "image_urls": ["https://..."],
+  "price_rub": 1190, "sales_30d": 1360, "sales_growth_pct": 85, "revenue_30d_rub": 1618400,
+  "rating": 4.7, "reviews": 96, "launch_date": "2026-09-20", "weight_g": 380,
+  "seller_type": "cross_border", "fulfillment": "realFBS", "gross_margin_pct": 55,
+  "core_keyword": {"ru": "...", "zh": "...", "monthly_searches": 94000, "search_growth_pct": 41,
+                   "market_space": 112, "concentration_pct": 31, "return_rate_pct": 17,
+                   "avg_price_rub": 1450},
+  "long_tail": [{"ru": "...", "zh": "...", "monthly_searches": 8200, "growth_pct": 64}],
+  "scores": {"demand": 4, "trend": 4, "comp": 4, "proof": 5, "after": 2, "window": 5, "ship": 4},
+  "total_score": 4.0,
+  "tier": "main",
+  "reasons": ["…每条带数字…"],
+  "risks": ["…"],
+  "precedents": [{"sku": "...", "price_rub": 1090, "sales_30d": 1320, "growth_pct": 120,
+                  "reviews": 58, "gross_margin_pct": 54}],
+  "est": {"logistics_group": "Extra Small", "logistics_cny": 14.0,
+          "purchase_ceiling_cny": 38.2, "assumptions_note": "推广 8%、换汇 2%、目标净利 15%"},
+  "resurfaced_reason": null,
+  "feedback_adjustments": ["…本条受哪条反馈规则影响，没有就留空数组…"]
+}
+```
+
+- `tier`：`main` 主推、`secondary` 次推、`early` 提前布局、`watch` 观察。
+- `rejected_hot`：`[{"category": "...", "evidence": "...", "reason": "..."}]`，已过滤的热门品。
+- `funnel`：`{"categories": 194, "products": 1174, "reviewed": 200, "candidates": 64, "keywords_checked": 28, "selected": 30}`。
+- `insight`：仅在 `insight_due` 为 `true` 时提供，结构见下。
+
+```json
+{
+  "headline": "一句结论", "subline": "两三句原因",
+  "kpis": [{"value": "+42%", "label": "Ozon Q3 GMV 同比", "source_url": "...", "source_date": "2026-11-..."}],
+  "growth": [{"category_zh": "...", "sales_growth_pct": 180, "cross_border_pct": 46}],
+  "calendar": [{"date": "2027-02-23", "event": "祖国保卫者日", "implication": "..."}],
+  "top_categories": [{"category_zh": "...", "revenue_rub": 0, "growth_pct": 0,
+                      "cross_border_pct": 0, "sellers": 0, "return_rate_pct": 0}],
+  "environment": [{"topic": "税费", "fact": "...", "impact": "...", "stage": "一读通过",
+                   "tone": "warn", "source_url": "...", "source_date": "..."}],
+  "directions": [{"theme": "...", "product_keys": ["ozon:..."]}],
+  "watch_signals": ["..."]
+}
+```
+
+## 3. 深度调研用到的工具
+
+### `claim_research_task({worker_id, lease_seconds})`
+原子领取一个任务。`lease_seconds` 用 900。没有可领取的任务（队列空或已达并发上限）时返回 `null`。返回：
+
+```json
+{"task_id": "t_01J...", "lease_token": "lt_...", "lease_until": "...",
+ "product_key": "ozon:...", "sku": "...", "title_ru": "...", "core_keyword_ru": "...",
+ "attempt": 1, "priority": 0, "requested_at": "...", "user_note": null,
+ "previous_report_version": null}
+```
+
+### `heartbeat_research_task({task_id, lease_token, step, progress_pct})`
+续租到 `now + 900 秒`，返回 `{ok, lease_until}`。每完成一个步骤调用一次；某一步预计要很久时，中途也要调用。两次之间建议不超过 5 分钟，绝对不能超过 15 分钟（租约时长）。返回 `LEASE_LOST` 或 `TASK_CANCELED` 时立即停止。
+
+### `submit_research_report({task_id, lease_token, report, markdown})`
+提交报告并把任务标记为完成，返回 `{ok, report_id, version}`。令牌不匹配时返回 `LEASE_LOST`，报告只会存为孤立草稿。`report` 的结构见 `ozon-deep-research` Skill 的 `references/report-schema.md`。
+
+### `fail_research_task({task_id, lease_token, code, error, retryable})`
+`code` 为 `LOCK_BUSY` 时，任务退回队列并且**不计入**尝试次数；其他错误按 `retryable` 决定退回队列还是计入失败（第 3 次失败后标记为失败）。
+
+### `search_inventory({query_zh, query_ru, query_en, category, image_url, limit})`
+在客户端缓存的店小秘商品（货盘）中检索相似商品，至少给出一个查询词。返回按相似度排序的列表：
+
+```json
+[{"sku_code": "...", "name_cn": "...", "name_en": "...", "category": "...",
+  "image_url": "...", "available_stock": 120, "in_transit": 0, "reference_price_cny": 18.5,
+  "weight_g": 340, "dims_cm": [12, 8, 6], "sku_status": "slow_moving",
+  "dangerous_type": "none", "similarity": 0.82, "match_on": ["name", "category"]}]
+```
+
+`sku_status`：`on_sale` 在售、`hot` 热销、`new` 新品、`slow_moving` 滞销、`clearance` 清仓、`discontinued` 停售。`dangerous_type`：`none`、`battery_inside` 含电、`battery_only` 纯电、`liquid` 液体、`powder` 粉末、`paste` 膏体、`magnetic` 带磁、`other`。
+
+### `get_product_history({product_key, days})`
+返回该商品在客户端里的历史：
+
+```json
+{"snapshots": [{"date": "...", "price_rub": 0, "sales_30d": 0, "rating": 0, "reviews": 0, "sellers": null}],
+ "recommendations": [{"date": "...", "tier": "main", "total_score": 4.0}],
+ "decisions": [{"at": "...", "action": "watch", "reason_code": null, "note": null}],
+ "reports": [{"version": 1, "verdict": "try", "at": "..."}]}
+```
+
+### `get_feedback_summary()`
+与 `get_run_context` 里的 `feedback` 相同，单独提供以便调研时引用。

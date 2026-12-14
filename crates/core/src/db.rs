@@ -1,0 +1,186 @@
+use crate::error::{CoreError, CoreResult};
+use chrono::Utc;
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
+use sqlx::SqlitePool;
+use std::fs::{self, File};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::str::FromStr;
+use std::time::Duration;
+
+#[derive(Clone)]
+pub struct Database {
+    pool: SqlitePool,
+    db_path: Option<PathBuf>,
+}
+
+impl Database {
+    /// Opens a file-backed SQLite database in WAL mode, takes a pre-migration backup if the file already exists,
+    /// and runs embedded forward-only migrations.
+    pub async fn open(db_path: impl AsRef<Path>) -> CoreResult<Self> {
+        let path = db_path.as_ref().to_path_buf();
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+
+        // Pre-migration safety backup if existing database is non-empty
+        if path.exists() && fs::metadata(&path).map(|m| m.len() > 0).unwrap_or(false) {
+            if let Some(parent) = path.parent() {
+                let backups_dir = parent.join("pre_migration_backups");
+                let _ = fs::create_dir_all(&backups_dir);
+                let stamp = Utc::now().format("%Y%m%dT%H%M%SZ");
+                let backup_file = backups_dir.join(format!("ozon_selection_{stamp}.db.bak"));
+                if !backup_file.exists() {
+                    let _ = fs::copy(&path, &backup_file);
+                }
+            }
+        }
+
+        let opts = SqliteConnectOptions::from_str(&format!("sqlite://{}", path.to_string_lossy()))?
+            .create_if_missing(true)
+            .journal_mode(SqliteJournalMode::Wal)
+            .synchronous(SqliteSynchronous::Normal)
+            .busy_timeout(Duration::from_secs(5))
+            .foreign_keys(true);
+
+        let pool = SqlitePoolOptions::new()
+            .max_connections(8)
+            .connect_with(opts)
+            .await?;
+
+        sqlx::migrate!("./migrations")
+            .run(&pool)
+            .await
+            .map_err(|e| CoreError::Internal(format!("Migration failed: {e}")))?;
+
+        Ok(Self {
+            pool,
+            db_path: Some(path),
+        })
+    }
+
+    /// Opens an in-memory SQLite database (single shared connection) for fast, isolated tests.
+    pub async fn open_in_memory() -> CoreResult<Self> {
+        let opts = SqliteConnectOptions::from_str("sqlite::memory:")?
+            .foreign_keys(true)
+            .busy_timeout(Duration::from_secs(5));
+
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(opts)
+            .await?;
+
+        sqlx::migrate!("./migrations")
+            .run(&pool)
+            .await
+            .map_err(|e| CoreError::Internal(format!("Migration failed: {e}")))?;
+
+        Ok(Self {
+            pool,
+            db_path: None,
+        })
+    }
+
+    pub fn pool(&self) -> &SqlitePool {
+        &self.pool
+    }
+
+    pub fn path(&self) -> Option<&Path> {
+        self.db_path.as_deref()
+    }
+
+    /// Creates a consistent SQLite snapshot via `VACUUM INTO` and compresses it with zstd.
+    pub async fn create_compressed_snapshot(&self, output_zst_path: impl AsRef<Path>) -> CoreResult<u64> {
+        let out_path = output_zst_path.as_ref();
+        if let Some(parent) = out_path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let temp_raw = out_path.with_extension("sqlite.tmp");
+        if temp_raw.exists() {
+            let _ = fs::remove_file(&temp_raw);
+        }
+
+        let escaped = temp_raw.to_string_lossy().replace('\'', "''");
+        let sql = format!("VACUUM INTO '{escaped}'");
+        sqlx::query(&sql).execute(&self.pool).await?;
+
+        let mut input = File::open(&temp_raw)?;
+        let out_file = File::create(out_path)?;
+        let mut encoder = zstd::stream::Encoder::new(out_file, 6)
+            .map_err(|e| CoreError::Internal(format!("zstd encoder init failed: {e}")))?;
+
+        let mut buf = [0u8; 64 * 1024];
+        loop {
+            let n = input.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            encoder.write_all(&buf[..n])?;
+        }
+        encoder.finish()?;
+        drop(input);
+        let _ = fs::remove_file(&temp_raw);
+
+        let size = fs::metadata(out_path)?.len();
+        Ok(size)
+    }
+
+    /// Decompresses a zstd-compressed SQLite snapshot to `target_db_path` atomically.
+    pub fn restore_compressed_snapshot(
+        snapshot_zst_path: impl AsRef<Path>,
+        target_db_path: impl AsRef<Path>,
+    ) -> CoreResult<()> {
+        let target = target_db_path.as_ref();
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let staged = target.with_extension("db.restore_tmp");
+        let in_file = File::open(snapshot_zst_path.as_ref())?;
+        let mut decoder = zstd::stream::Decoder::new(in_file)
+            .map_err(|e| CoreError::Internal(format!("zstd decoder init failed: {e}")))?;
+        let mut out_file = File::create(&staged)?;
+        std::io::copy(&mut decoder, &mut out_file)?;
+        out_file.flush()?;
+        drop(out_file);
+
+        // Remove stale WAL/SHM files before replacing main DB file
+        let wal = PathBuf::from(format!("{}-wal", target.to_string_lossy()));
+        let shm = PathBuf::from(format!("{}-shm", target.to_string_lossy()));
+        let _ = fs::remove_file(wal);
+        let _ = fs::remove_file(shm);
+        fs::rename(&staged, target)?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    #[tokio::test]
+    async fn test_snapshot_and_restore_roundtrip() {
+        let dir = tempdir().unwrap();
+        let db_path = dir.path().join("main.db");
+        let db = Database::open(&db_path).await.unwrap();
+
+        sqlx::query("INSERT INTO settings (key, value_json, updated_at) VALUES ('k1', '{\"a\":1}', '2026-12-14T00:00:00Z')")
+            .execute(db.pool())
+            .await
+            .unwrap();
+
+        let snap_path = dir.path().join("snap.db.zst");
+        let bytes = db.create_compressed_snapshot(&snap_path).await.unwrap();
+        assert!(bytes > 0);
+
+        let restored_path = dir.path().join("restored.db");
+        Database::restore_compressed_snapshot(&snap_path, &restored_path).unwrap();
+
+        let db2 = Database::open(&restored_path).await.unwrap();
+        let val: (String,) = sqlx::query_as("SELECT value_json FROM settings WHERE key = 'k1'")
+            .fetch_one(db2.pool())
+            .await
+            .unwrap();
+        assert_eq!(val.0, "{\"a\":1}");
+    }
+}
