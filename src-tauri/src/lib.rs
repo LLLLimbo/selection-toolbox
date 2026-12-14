@@ -133,6 +133,7 @@ pub fn run() {
             commands::test_dianxiaomi_connection,
             commands::trigger_dxm_sync,
             commands::delete_credential,
+            commands::connect_google_drive,
             commands::start_google_drive_oauth,
             commands::complete_google_drive_oauth,
             commands::trigger_drive_backup,

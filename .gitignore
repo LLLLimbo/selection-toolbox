@@ -11,6 +11,7 @@ coverage/
 # Tauri
 src-tauri/gen/
 src-tauri/target/
+src-tauri/binaries/
 
 # Local data / DB / Logs / Secrets
 *.db

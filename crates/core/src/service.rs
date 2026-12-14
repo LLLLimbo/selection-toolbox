@@ -50,6 +50,9 @@ pub enum AppEvent {
         status: String,
         message: Option<String>,
     },
+    GoogleDriveConnected {
+        email: Option<String>,
+    },
 }
 
 #[derive(Clone)]

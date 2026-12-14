@@ -24,9 +24,21 @@ jobs:
         run: |
           npm install
           npm run build
-      - name: Build MCP bridge binary
-        run: cargo build --release -p ozon-sel-mcp
+      - name: Build MCP bridge binary and stage sidecar
+        shell: bash
+        run: |
+          cargo build --release -p ozon-sel-mcp
+          TRIPLE=$(rustc -vV | awk '/host:/ {print $2}')
+          mkdir -p src-tauri/binaries
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            cp target/release/ozon-sel-mcp.exe "src-tauri/binaries/ozon-sel-mcp-${TRIPLE}.exe"
+          else
+            cp target/release/ozon-sel-mcp "src-tauri/binaries/ozon-sel-mcp-${TRIPLE}"
+          fi
       - name: Build Tauri bundles
+        env:
+          GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
+          GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
         run: npx tauri build
       - name: Upload release artifacts
         uses: actions/upload-artifact@v4

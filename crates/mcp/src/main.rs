@@ -14,17 +14,18 @@ async fn main() -> anyhow::Result<()> {
 
     let endpoint = std::env::var("OZON_SEL_IPC_ENDPOINT").unwrap_or_else(|_| default_ipc_endpoint());
 
-    let token = match std::env::var("OZON_SEL_IPC_TOKEN") {
-        Ok(v) if !v.is_empty() => v,
+    let executor = match std::env::var("OZON_SEL_IPC_TOKEN") {
+        Ok(v) if !v.is_empty() => Arc::new(IpcToolExecutor::new(endpoint, v)),
         _ => {
-            let store = OsKeyringStore::new();
-            store
-                .get_secret(KEY_MCP_TOKEN)?
-                .unwrap_or_default()
+            let store = Arc::new(OsKeyringStore::new());
+            let initial = store
+                .get_secret(KEY_MCP_TOKEN)
+                .ok()
+                .flatten()
+                .unwrap_or_default();
+            Arc::new(IpcToolExecutor::with_secret_store(endpoint, initial, store))
         }
     };
-
-    let executor = Arc::new(IpcToolExecutor::new(endpoint, token));
     let server = OzonSelectionMcpServer::new(executor);
 
     serve_stdio_compat(server, tokio::io::stdin(), tokio::io::stdout()).await?;

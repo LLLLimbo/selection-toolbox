@@ -67,11 +67,23 @@ jobs:
         run: |
           npm install
           npm run build
+      - name: Build ozon-sel-mcp stdio bridge binary and stage sidecar
+        shell: bash
+        run: |
+          cargo build --release -p ozon-sel-mcp
+          TRIPLE=$(rustc -vV | awk '/host:/ {print $2}')
+          mkdir -p src-tauri/binaries
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            cp target/release/ozon-sel-mcp.exe "src-tauri/binaries/ozon-sel-mcp-${TRIPLE}.exe"
+          else
+            cp target/release/ozon-sel-mcp "src-tauri/binaries/ozon-sel-mcp-${TRIPLE}"
+          fi
       - name: Clippy check Tauri app
         run: cargo clippy -p ozon-selection-app --all-targets -- -D warnings
-      - name: Build ozon-sel-mcp stdio bridge binary
-        run: cargo build --release -p ozon-sel-mcp
       - name: Build Tauri 2 desktop application
+        env:
+          GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
+          GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
         run: npx tauri build
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
@@ -79,5 +91,6 @@ jobs:
           name: ozon-selection-${{ matrix.os }}
           path: |
             target/release/ozon-sel-mcp*
+            target/release/ozon-selection-app*
             target/release/bundle/**
           if-no-files-found: warn

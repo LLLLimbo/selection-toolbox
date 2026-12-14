@@ -19,7 +19,7 @@ import type {
   CredentialStatusItem,
   DriveSnapshotEntry,
 } from "../types/api";
-import { api, openExternalUrl } from "../lib/tauri";
+import { api } from "../lib/tauri";
 
 type SettingsSection =
   | "general"
@@ -58,10 +58,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [dxmSecret, setDxmSecret] = useState("");
   const [dxmAccess, setDxmAccess] = useState("");
   const [dxmRefresh, setDxmRefresh] = useState("");
-  const [gdClientId, setGdClientId] = useState("");
-  const [gdClientSecret, setGdClientSecret] = useState("");
-  const [gdAuthCode, setGdAuthCode] = useState("");
-  const [gdAuthStarted, setGdAuthStarted] = useState(false);
+  const [gdConnecting, setGdConnecting] = useState(false);
 
   // Wizard state (F8: 5 steps)
   const [wizardStep, setWizardStep] = useState(1);
@@ -583,10 +580,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             </div>
 
-            {/* Google Drive OAuth Card */}
+            {/* Google Drive OAuth Card (Built-in Client ID, 1-Click Loopback Sign-In) */}
             <div className="glass-l2 rounded-2xl p-5 flex flex-col gap-3">
               <div className="flex items-center justify-between">
-                <span className="text-[14px] font-semibold">3. Google Drive 云端持久化（PKCE）</span>
+                <span className="text-[14px] font-semibold">3. Google Drive 云端持久化</span>
                 <span
                   className="text-[11.5px] px-2.5 py-0.5 rounded-full"
                   style={
@@ -595,73 +592,57 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       : { background: "var(--pill-bg)", color: "var(--text-muted)" }
                   }
                 >
-                  {driveConfigured ? "已授权" : "未授权"}
+                  {driveConfigured
+                    ? `已授权 (${credentials.find((c) => c.system === "google_drive")?.masked_hint || "Google"})`
+                    : "未授权"}
                 </span>
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <input
-                  type="text"
-                  value={gdClientId}
-                  onChange={(e) => setGdClientId(e.target.value)}
-                  placeholder="Google OAuth Desktop Client ID"
-                  className="opaque-input rounded-xl px-3 py-2 text-[13px]"
-                />
-                <input
-                  type="password"
-                  value={gdClientSecret}
-                  onChange={(e) => setGdClientSecret(e.target.value)}
-                  placeholder="Client Secret（可选）"
-                  className="opaque-input rounded-xl px-3 py-2 text-[13px]"
-                />
-              </div>
+              <p className="text-[12px]" style={{ color: "var(--text-secondary)" }}>
+                客户端已内置 Google OAuth 桌面应用凭证，仅申请应用专属隐藏目录（<code>drive.appdata</code>）与报告归档（<code>drive.file</code>）权限，点击下方按钮一键登录即可自动完成授权。
+              </p>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
+                  disabled={gdConnecting}
                   onClick={async () => {
+                    setGdConnecting(true);
                     try {
-                      const res = await api.startGoogleDriveOAuth(gdClientId, gdClientSecret);
-                      setGdAuthStarted(true);
-                      await openExternalUrl(res.authorize_url);
-                      flash("已打开浏览器授权页，完成后请粘贴回调 code。");
+                      await api.connectGoogleDrive();
+                      flash("已打开浏览器进入 Google 授权页，完成登录后客户端将自动保存授权。");
                     } catch (e) {
                       flash(`发起授权失败：${String(e)}`);
+                    } finally {
+                      setGdConnecting(false);
                     }
                   }}
-                  className="px-4 py-1.5 rounded-xl text-[12.5px] font-medium text-white border-0 cursor-pointer"
+                  className="px-4 py-2 rounded-xl text-[12.5px] font-semibold text-white border-0 cursor-pointer disabled:opacity-50"
                   style={{ background: "var(--accent-emerald)" }}
                 >
-                  发起 Google 授权
+                  {gdConnecting
+                    ? "正在打开 Google 授权..."
+                    : driveConfigured
+                      ? "重新授权 Google Drive"
+                      : "一键登录 Google Drive"}
                 </button>
-              </div>
-              {gdAuthStarted && (
-                <div className="flex gap-2 mt-1">
-                  <input
-                    type="text"
-                    value={gdAuthCode}
-                    onChange={(e) => setGdAuthCode(e.target.value)}
-                    placeholder="粘贴 Google 授权码 (code)..."
-                    className="opaque-input flex-1 rounded-xl px-3 py-1.5 text-[12.5px]"
-                  />
+                {driveConfigured && (
                   <button
                     type="button"
                     onClick={async () => {
-                      try {
-                        await api.completeGoogleDriveOAuth(gdAuthCode);
-                        setGdAuthStarted(false);
-                        setGdAuthCode("");
-                        await onRefreshAll();
-                        flash("Google Drive 授权完成！");
-                      } catch (e) {
-                        flash(`完成授权失败：${String(e)}`);
-                      }
+                      await api.deleteCredential("google_drive");
+                      await onRefreshAll();
+                      flash("已断开 Google Drive 授权。");
                     }}
-                    className="px-4 py-1.5 rounded-xl text-[12.5px] font-medium text-white border-0 cursor-pointer"
-                    style={{ background: "var(--accent-blue)" }}
+                    className="px-3.5 py-2 rounded-xl text-[12px] cursor-pointer"
+                    style={{
+                      background: "var(--pill-bg)",
+                      border: "1px solid var(--border-subtle)",
+                      color: "var(--text-secondary)",
+                    }}
                   >
-                    完成授权
+                    断开连接
                   </button>
-                </div>
-              )}
+                )}
+              </div>
             </div>
           </div>
         )}

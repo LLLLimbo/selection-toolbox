@@ -129,11 +129,13 @@ export const api = {
   deleteCredential: (system: string) =>
     invoke<void>("delete_credential", { system }),
 
-  startGoogleDriveOAuth: (clientId: string, clientSecret?: string) =>
+  connectGoogleDrive: () =>
+    invoke<{ authorize_url: string; redirect_uri: string }>("connect_google_drive"),
+  startGoogleDriveOAuth: (clientId?: string, clientSecret?: string) =>
     invoke<{ authorize_url: string; redirect_uri: string }>(
       "start_google_drive_oauth",
       {
-        clientId,
+        clientId: clientId || null,
         clientSecret: clientSecret || null,
       }
     ),

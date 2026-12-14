@@ -107,9 +107,9 @@ impl GoogleDriveClient {
         include_visible_reports_scope: bool,
     ) -> CoreResult<String> {
         let scope = if include_visible_reports_scope {
-            "https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/drive.file"
+            "https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.email"
         } else {
-            "https://www.googleapis.com/auth/drive.appdata"
+            "https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/userinfo.email"
         };
         let mut u = url::Url::parse(GOOGLE_AUTH_ENDPOINT)
             .map_err(|e| CoreError::Internal(format!("Invalid auth URL: {e}")))?;
@@ -185,6 +185,7 @@ impl GoogleDriveClient {
         let refresh_token = body["refresh_token"].as_str().unwrap_or("").to_string();
         let expires_in = body["expires_in"].as_i64().unwrap_or(3600);
         let expires_at = (Utc::now() + Duration::seconds(expires_in)).to_rfc3339();
+        let account_email = self.fetch_user_email(&access_token).await;
 
         Ok(GoogleDriveCredential {
             client_id: client_id.to_string(),
@@ -192,8 +193,24 @@ impl GoogleDriveClient {
             access_token,
             refresh_token,
             expires_at: Some(expires_at),
-            account_email: None,
+            account_email,
         })
+    }
+
+    /// Best-effort fetch of signed-in Google account email for masked UI display.
+    pub async fn fetch_user_email(&self, access_token: &str) -> Option<String> {
+        let resp = self
+            .http
+            .get("https://www.googleapis.com/oauth2/v2/userinfo")
+            .bearer_auth(access_token)
+            .send()
+            .await
+            .ok()?;
+        if !resp.status().is_success() {
+            return None;
+        }
+        let body: Value = resp.json().await.ok()?;
+        body["email"].as_str().map(|s| s.to_string())
     }
 
     /// Refreshes Google Drive access token using the stored refresh token.

@@ -124,7 +124,8 @@ export const App: React.FC = () => {
         ev.type === "recommendations_updated" ||
         ev.type === "research_task_updated" ||
         ev.type === "research_report_submitted" ||
-        ev.type === "run_status_reported"
+        ev.type === "run_status_reported" ||
+        ev.type === "google_drive_connected"
       ) {
         void refreshAll();
       }

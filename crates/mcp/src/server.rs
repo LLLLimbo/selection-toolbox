@@ -1,6 +1,7 @@
 use crate::dispatcher::dispatch_tool;
 use crate::ipc::call_ipc_tool;
 use async_trait::async_trait;
+use ozon_sel_core::credentials::{SecretStore, KEY_MCP_TOKEN};
 use ozon_sel_core::service::AppService;
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
@@ -9,7 +10,7 @@ use rmcp::{tool, tool_handler, tool_router, ServerHandler};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 #[async_trait]
 pub trait ToolExecutor: Send + Sync {
@@ -17,22 +18,79 @@ pub trait ToolExecutor: Send + Sync {
 }
 
 /// Forwards every MCP tool call over authenticated local IPC to the running Tauri desktop app.
+/// Automatically refreshes the IPC access token from the OS keyring if the desktop app starts after the bridge.
 pub struct IpcToolExecutor {
     endpoint: String,
-    token: String,
+    token: RwLock<String>,
+    secret_store: Option<Arc<dyn SecretStore>>,
 }
 
 impl IpcToolExecutor {
     pub fn new(endpoint: String, token: String) -> Self {
-        Self { endpoint, token }
+        Self {
+            endpoint,
+            token: RwLock::new(token),
+            secret_store: None,
+        }
+    }
+
+    pub fn with_secret_store(
+        endpoint: String,
+        initial_token: String,
+        secret_store: Arc<dyn SecretStore>,
+    ) -> Self {
+        Self {
+            endpoint,
+            token: RwLock::new(initial_token),
+            secret_store: Some(secret_store),
+        }
+    }
+
+    fn current_token(&self) -> String {
+        let existing = self.token.read().map(|g| g.clone()).unwrap_or_default();
+        if !existing.is_empty() {
+            return existing;
+        }
+        self.refresh_token_from_store()
+    }
+
+    fn refresh_token_from_store(&self) -> String {
+        let Some(store) = &self.secret_store else {
+            return self.token.read().map(|g| g.clone()).unwrap_or_default();
+        };
+        if let Ok(Some(fresh)) = store.get_secret(KEY_MCP_TOKEN) {
+            if !fresh.is_empty() {
+                if let Ok(mut g) = self.token.write() {
+                    *g = fresh.clone();
+                }
+                return fresh;
+            }
+        }
+        self.token.read().map(|g| g.clone()).unwrap_or_default()
     }
 }
 
 #[async_trait]
 impl ToolExecutor for IpcToolExecutor {
     async fn execute(&self, tool_name: &str, args: Value) -> Value {
-        match call_ipc_tool(&self.endpoint, &self.token, tool_name, args).await {
-            Ok(val) => val,
+        let tok = self.current_token();
+        match call_ipc_tool(&self.endpoint, &tok, tool_name, args.clone()).await {
+            Ok(val) => {
+                // If desktop app rotated/initialized the keyring token after bridge startup, reload once and retry
+                if val["error"]["code"].as_str() == Some("UNAUTHORIZED")
+                    && self.secret_store.is_some()
+                {
+                    let fresh = self.refresh_token_from_store();
+                    if !fresh.is_empty() && fresh != tok {
+                        if let Ok(retry_val) =
+                            call_ipc_tool(&self.endpoint, &fresh, tool_name, args).await
+                        {
+                            return retry_val;
+                        }
+                    }
+                }
+                val
+            }
             Err(e) => serde_json::to_value(e.to_envelope()).unwrap_or_else(|_| {
                 json!({
                     "error": { "code": "INTERNAL", "message": e.to_string() }
