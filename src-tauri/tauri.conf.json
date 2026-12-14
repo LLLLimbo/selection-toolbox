@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Ozon选品",
+  "productName": "OzonSelection",
   "version": "0.1.0",
   "identifier": "com.ozon-selection.toolbox",
   "build": {

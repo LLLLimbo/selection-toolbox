@@ -237,10 +237,10 @@ fn resolve_bridge_binary_path() -> PathBuf {
     }
     #[cfg(windows)]
     {
-        PathBuf::from(r"C:\Program Files\Ozon选品\ozon-sel-mcp.exe")
+        PathBuf::from(r"C:\Program Files\OzonSelection\ozon-sel-mcp.exe")
     }
     #[cfg(not(windows))]
     {
-        PathBuf::from("/Applications/Ozon选品.app/Contents/MacOS/ozon-sel-mcp")
+        PathBuf::from("/Applications/OzonSelection.app/Contents/MacOS/ozon-sel-mcp")
     }
 }
