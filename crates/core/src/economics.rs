@@ -21,11 +21,11 @@ pub fn compute_packed_weight_g(raw_weight_g: f64) -> f64 {
 }
 
 /// Selects matching logistics group by packed weight and price.
-pub fn select_logistics_group<'a>(
-    groups: &'a [LogisticsGroup],
+pub fn select_logistics_group(
+    groups: &[LogisticsGroup],
     packed_weight_g: f64,
     price_rub: f64,
-) -> Option<&'a LogisticsGroup> {
+) -> Option<&LogisticsGroup> {
     groups
         .iter()
         .find(|g| {
@@ -69,12 +69,10 @@ pub fn lookup_commission_pct(
     15.0
 }
 
-/// Computes purchase price ceiling (CNY) per selection-strategy.md §4.1 & research-method.md §5:
-/// ceiling_cny = [
-///   price_rub * (1 - commission - ads - payout_fx - target_margin - return_rate * return_loss_factor)
-///   - logistics_rub * (1 + return_rate)
-///   - platform_logistics_fee_rub
-/// ] / fx_rub_per_cny
+/// Computes purchase price ceiling (CNY) per selection-strategy.md §4.1 & research-method.md §5.
+///
+/// Formula:
+/// `ceiling_cny = (price_rub * (1 - commission - ads - payout_fx - target_margin - return_rate * return_loss_factor) - logistics_rub * (1 + return_rate) - platform_logistics_fee_rub) / fx_rub_per_cny`
 pub fn calculate_purchase_ceiling(
     config: &EconomicsConfig,
     calibration: Option<&CalibrationData>,

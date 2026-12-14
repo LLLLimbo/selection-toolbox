@@ -1734,6 +1734,7 @@ impl AppService {
     // MCP Tool 12: search_inventory (Dianxiaomi mirror search)
     // ============================================================
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn search_inventory(
         &self,
         query_zh: Option<&str>,
@@ -2012,7 +2013,8 @@ impl AppService {
 
         // Aggregate hit rates by tier, category, price band
         let mut tier_map: HashMap<String, (i64, i64)> = HashMap::new();
-        let mut cat_map: HashMap<String, (i64, i64, Vec<f64>, Vec<i64>)> = HashMap::new();
+        type CategoryBucket = (i64, i64, Vec<f64>, Vec<i64>);
+        let mut cat_map: HashMap<String, CategoryBucket> = HashMap::new();
         let mut band_map: HashMap<(i64, i64), (i64, i64)> = HashMap::new();
 
         // Lookup category, tier, predicted_price_rub from developed_products
@@ -2021,8 +2023,8 @@ impl AppService {
         )
         .fetch_all(self.db.pool())
         .await?;
-        let mut meta_by_key: HashMap<String, (Option<String>, Option<String>, Option<f64>)> =
-            HashMap::new();
+        type DevelopedMeta = (Option<String>, Option<String>, Option<f64>);
+        let mut meta_by_key: HashMap<String, DevelopedMeta> = HashMap::new();
         for r in meta_rows {
             meta_by_key.insert(
                 r.get("product_key"),
@@ -3203,6 +3205,7 @@ impl AppService {
     // Internal helpers
     // ============================================================
 
+    #[allow(clippy::type_complexity)]
     async fn fetch_latest_active_decisions(
         &self,
     ) -> CoreResult<Vec<(String, String, Option<String>, String, Option<i64>)>> {
@@ -3235,6 +3238,7 @@ impl AppService {
             .collect())
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn build_explore_card(
         &self,
         product_key: &str,

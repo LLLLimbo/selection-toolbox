@@ -1115,7 +1115,7 @@ impl DianxiaomiClient {
                         .unwrap_or_default();
                     let date = row["reportDate"]
                         .as_i64()
-                        .and_then(|ms| chrono::DateTime::from_timestamp_millis(ms))
+                        .and_then(chrono::DateTime::from_timestamp_millis)
                         .map(|dt| dt.format("%Y-%m-%d").to_string())
                         .unwrap_or_else(|| ad_end.clone());
                     if cid.is_empty() {

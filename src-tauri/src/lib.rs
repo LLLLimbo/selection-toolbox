@@ -211,7 +211,7 @@ fn setup_tray(app: &tauri::AppHandle, state: Arc<AppState>) -> tauri::Result<()>
     Ok(())
 }
 
-fn load_or_create_device_id(data_dir: &PathBuf) -> String {
+fn load_or_create_device_id(data_dir: &std::path::Path) -> String {
     let id_file = data_dir.join("device_id");
     if let Ok(existing) = std::fs::read_to_string(&id_file) {
         let trimmed = existing.trim();
