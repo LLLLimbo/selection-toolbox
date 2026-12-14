@@ -14,7 +14,7 @@ pub fn spawn_background_services(app: AppHandle, state: Arc<AppState>) {
     // 1. Start local authenticated MCP IPC server (Unix socket 0600 / Windows Named Pipe)
     {
         let svc = state.service.clone();
-        tokio::spawn(async move {
+        tauri::async_runtime::spawn(async move {
             let token = match get_or_create_mcp_token(svc.secrets().as_ref()) {
                 Ok(t) => t,
                 Err(e) => {
@@ -34,7 +34,7 @@ pub fn spawn_background_services(app: AppHandle, state: Arc<AppState>) {
         let mut rx = state.service.subscribe();
         let app_ev = app.clone();
         let state_ev = state.clone();
-        tokio::spawn(async move {
+        tauri::async_runtime::spawn(async move {
             while let Ok(ev) = rx.recv().await {
                 let _ = app_ev.emit("ozon-event", &ev);
                 match &ev {
@@ -69,7 +69,7 @@ pub fn spawn_background_services(app: AppHandle, state: Arc<AppState>) {
                         let st = state_ev.clone();
                         let pk = product_key.clone();
                         let ver = *version;
-                        tokio::spawn(async move {
+                        tauri::async_runtime::spawn(async move {
                             let _ = upload_report_to_drive_if_configured(&st, &pk, ver).await;
                         });
                     }
@@ -82,7 +82,7 @@ pub fn spawn_background_services(app: AppHandle, state: Arc<AppState>) {
     // 3. Expired research lease & session lock reaper (every 30s)
     {
         let svc = state.service.clone();
-        tokio::spawn(async move {
+        tauri::async_runtime::spawn(async move {
             let mut interval = tokio::time::interval(std::time::Duration::from_secs(30));
             loop {
                 interval.tick().await;
@@ -97,7 +97,7 @@ pub fn spawn_background_services(app: AppHandle, state: Arc<AppState>) {
     {
         let st = state.clone();
         let app_drive = app.clone();
-        tokio::spawn(async move {
+        tauri::async_runtime::spawn(async move {
             // Initial device lock check on startup
             if let Ok(Some(cred)) = ensure_fresh_drive_cred(&st.service, &st.drive).await {
                 match st
@@ -178,7 +178,7 @@ pub fn spawn_background_services(app: AppHandle, state: Arc<AppState>) {
     // 5. Periodic Dianxiaomi token refresh check (3 days before expiry) & daily incremental sync
     {
         let st = state.clone();
-        tokio::spawn(async move {
+        tauri::async_runtime::spawn(async move {
             let mut interval = tokio::time::interval(std::time::Duration::from_secs(3600 * 6));
             // Wait 20s after boot before initial check
             tokio::time::sleep(std::time::Duration::from_secs(20)).await;

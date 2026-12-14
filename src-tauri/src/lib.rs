@@ -20,19 +20,32 @@ use tauri_plugin_autostart::MacosLauncher;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let data_dir = resolve_data_dir();
-    let _log_guard = init_rolling_logging(&data_dir.join("logs"));
+    let logs_dir = data_dir.join("logs");
+    let _log_guard = init_rolling_logging(&logs_dir);
+
+    // Record any unexpected panic to logs/panic.log (critical on Windows GUI subsystem builds)
+    let panic_log_path = logs_dir.join("panic.log");
+    std::panic::set_hook(Box::new(move |info| {
+        let msg = format!("[{}] PANIC: {}\n", chrono::Utc::now().to_rfc3339(), info);
+        tracing::error!("{}", msg.trim());
+        let _ = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&panic_log_path)
+            .and_then(|mut f| std::io::Write::write_all(&mut f, msg.as_bytes()));
+    }));
+
+    tracing::info!("Starting OzonSelection desktop client, data_dir={}", data_dir.display());
 
     let db_path = data_dir.join("ozon_selection.db");
     let images_dir = data_dir.join("images");
 
-    let rt = tokio::runtime::Runtime::new().expect("Failed to initialize Tokio runtime");
-    let db = rt
-        .block_on(Database::open(&db_path))
+    // Open SQLite pool on Tauri's managed Tokio runtime so background pool tasks stay alive
+    let db = tauri::async_runtime::block_on(Database::open(&db_path))
         .expect("Failed to open SQLite database");
     let image_cache = ImageCache::new(&images_dir).ok();
     let secrets = Arc::new(OsKeyringStore::new());
     let service = AppService::new(db, secrets, image_cache);
-    drop(rt);
 
     let device_id = load_or_create_device_id(&data_dir);
     let hostname = std::env::var("COMPUTERNAME")

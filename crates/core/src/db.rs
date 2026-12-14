@@ -36,7 +36,8 @@ impl Database {
             }
         }
 
-        let opts = SqliteConnectOptions::from_str(&format!("sqlite://{}", path.to_string_lossy()))?
+        let opts = SqliteConnectOptions::new()
+            .filename(&path)
             .create_if_missing(true)
             .journal_mode(SqliteJournalMode::Wal)
             .synchronous(SqliteSynchronous::Normal)
