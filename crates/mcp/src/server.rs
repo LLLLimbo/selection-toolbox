@@ -190,6 +190,7 @@ pub struct ReportRunStatusParams {
 #[derive(Clone)]
 pub struct OzonSelectionMcpServer {
     executor: Arc<dyn ToolExecutor>,
+    #[allow(dead_code)]
     tool_router: ToolRouter<Self>,
 }
 

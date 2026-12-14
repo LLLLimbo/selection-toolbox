@@ -3,6 +3,7 @@ use ozon_sel_core::error::{CoreError, CoreResult};
 use ozon_sel_core::service::AppService;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+#[cfg(unix)]
 use std::path::PathBuf;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 

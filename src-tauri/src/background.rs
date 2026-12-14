@@ -141,7 +141,7 @@ pub fn spawn_background_services(app: AppHandle, state: Arc<AppState>) {
                         .await;
 
                     // Every 6 hours (72 * 5min) run compressed SQLite snapshot backup
-                    if ticks % 72 == 0 {
+                    if ticks.is_multiple_of(72) {
                         let kind = if Utc::now().weekday() == chrono::Weekday::Sun {
                             "weekly"
                         } else {
