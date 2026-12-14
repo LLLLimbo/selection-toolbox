@@ -29,7 +29,13 @@
       "csp": "default-src 'self' asset: http://asset.localhost https://asset.localhost; img-src 'self' data: blob: asset: http://asset.localhost https://asset.localhost https:; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost",
       "assetProtocol": {
         "enable": true,
-        "scope": ["$APPDATA/images/**", "$APPLOCALDATA/images/**"]
+        "scope": [
+          "$APPDATA/**",
+          "$APPLOCALDATA/**",
+          "$LOCALDATA/OzonSelection/**",
+          "$DATA/OzonSelection/**",
+          "$DATA/toolbox/**"
+        ]
       }
     }
   },
