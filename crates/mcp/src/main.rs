@@ -1,7 +1,7 @@
 use ozon_sel_core::credentials::{OsKeyringStore, SecretStore, KEY_MCP_TOKEN};
 use ozon_sel_mcp::ipc::default_ipc_endpoint;
 use ozon_sel_mcp::server::{IpcToolExecutor, OzonSelectionMcpServer};
-use rmcp::ServiceExt;
+use ozon_sel_mcp::stdio_compat::serve_stdio_compat;
 use std::sync::Arc;
 
 #[tokio::main]
@@ -27,9 +27,7 @@ async fn main() -> anyhow::Result<()> {
     let executor = Arc::new(IpcToolExecutor::new(endpoint, token));
     let server = OzonSelectionMcpServer::new(executor);
 
-    let transport = (tokio::io::stdin(), tokio::io::stdout());
-    let running = server.serve(transport).await?;
-    running.waiting().await?;
+    serve_stdio_compat(server, tokio::io::stdin(), tokio::io::stdout()).await?;
 
     Ok(())
 }
