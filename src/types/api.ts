@@ -350,6 +350,8 @@ export interface AntigravityTemplates {
   daily_prompt: string;
   research_schedule: string;
   research_prompt: string;
+  model: string;
+  model_label: string;
 }
 
 export interface DriveSnapshotEntry {

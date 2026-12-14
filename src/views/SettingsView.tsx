@@ -820,6 +820,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               {wizardStep === 4 && (
                 <>
                   <h3 className="text-[16px] font-semibold">第 4 步：在 Antigravity 创建两个定时任务</h3>
+                  <p className="text-[12.5px]" style={{ color: "var(--text-secondary)" }}>
+                    两个定时任务统一指定模型：{" "}
+                    <strong>{templates?.model_label || "Gemini 4 neon HIGH"}</strong>（
+                    <code className="num text-[11.5px]">
+                      --model={templates?.model || "gemini-4-neon-high"}
+                    </code>
+                    ）
+                  </p>
                   {[
                     ["每日选品", templates?.daily_schedule || "30 7 * * *", templates?.daily_prompt || ""],
                     ["深度调研轮询", templates?.research_schedule || "*/10 * * * *", templates?.research_prompt || ""],
@@ -831,7 +839,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     >
                       <div className="flex items-center justify-between mb-1.5">
                         <span className="text-[13px] font-semibold">
-                          {title} · <code className="num text-[11.5px]">{cron}</code>
+                          {title} · <code className="num text-[11.5px]">{cron}</code> ·{" "}
+                          <code className="num text-[11.5px]">
+                            {templates?.model_label || "Gemini 4 neon HIGH"}
+                          </code>
                         </span>
                         <button
                           type="button"

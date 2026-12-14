@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 
 pub const DAILY_CRON_SCHEDULE: &str = "30 7 * * *";
 pub const RESEARCH_CRON_SCHEDULE: &str = "*/10 * * * *";
+pub const DEFAULT_AUTOMATION_MODEL: &str = "gemini-4-neon-high";
+pub const DEFAULT_AUTOMATION_MODEL_LABEL: &str = "Gemini 4 neon HIGH";
 
 pub const DAILY_PROMPT_TEMPLATE: &str = r#"使用 seerfar-ozon-product-selection Skill，按其中的步骤完成今天的 Ozon 每日选品。
 要点：
@@ -47,6 +49,8 @@ pub struct AntigravityTemplates {
     pub daily_prompt: String,
     pub research_schedule: String,
     pub research_prompt: String,
+    pub model: String,
+    pub model_label: String,
 }
 
 pub fn default_antigravity_config_dir() -> PathBuf {
@@ -85,6 +89,8 @@ pub fn build_templates(bridge_binary_path: &Path) -> AntigravityTemplates {
         daily_prompt: DAILY_PROMPT_TEMPLATE.to_string(),
         research_schedule: RESEARCH_CRON_SCHEDULE.to_string(),
         research_prompt: RESEARCH_PROMPT_TEMPLATE.to_string(),
+        model: DEFAULT_AUTOMATION_MODEL.to_string(),
+        model_label: DEFAULT_AUTOMATION_MODEL_LABEL.to_string(),
     }
 }
 
