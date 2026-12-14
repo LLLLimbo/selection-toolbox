@@ -45,8 +45,8 @@ interface ExploreQueueViewProps {
   onLoadSample: () => Promise<void>;
   onJumpToPools: () => void;
   onJumpToResearch: (productKey?: string) => void;
-  onJumpToHistory: () => void;
-  onJumpToMarket: () => void;
+  onJumpToHistory?: () => void;
+  onJumpToMarket?: () => void;
 }
 
 type ViewMode = "card" | "list";
@@ -1111,7 +1111,7 @@ export const ExploreQueueView: React.FC<ExploreQueueViewProps> = ({
                         color: "#fff",
                       }}
                     >
-                      观察第 {current.watch_days ?? 0} 天
+                      已持续观察 {current.watch_days ?? 0} 天
                     </span>
                   )}
                   {current.has_research_report && (
@@ -1430,7 +1430,7 @@ export const ExploreQueueView: React.FC<ExploreQueueViewProps> = ({
                             type="text"
                             value={otherNote}
                             onChange={(e) => setOtherNote(e.target.value)}
-                            placeholder="输入具体原因..."
+                            placeholder="请填写具体原因..."
                             autoFocus
                             onKeyDown={(e) => {
                               if (e.key === "Enter") void handleOtherSubmit();
@@ -1444,11 +1444,12 @@ export const ExploreQueueView: React.FC<ExploreQueueViewProps> = ({
                           />
                           <button
                             type="button"
+                            disabled={!otherNote.trim()}
                             onClick={() => void handleOtherSubmit()}
-                            className="px-3 py-1 rounded-lg text-[12px] font-semibold text-white border-0 cursor-pointer"
+                            className="px-3 py-1 rounded-lg text-[12px] font-semibold text-white border-0 cursor-pointer disabled:opacity-40"
                             style={{ background: "var(--accent-red)" }}
                           >
-                            确认
+                            提交
                           </button>
                         </div>
                       )}
