@@ -59,13 +59,21 @@ mkdir -p "$DMG_DIR"
 DMG_PATH="$DMG_DIR/OzonSelection_${VERSION}_${DMG_ARCH}.dmg"
 rm -f "$DMG_PATH"
 
-STAGE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/ozon-dmg-stage.XXXXXX")"
-VERIFY_MOUNT="$(mktemp -d "${TMPDIR:-/tmp}/ozon-dmg-verify.XXXXXX")"
+TMP_BASE="${TMPDIR:-/tmp}"
+TMP_BASE="${TMP_BASE%/}"
+STAGE_DIR="$(mktemp -d "$TMP_BASE/ozon-dmg-stage.XXXXXX")"
+VERIFY_MOUNT="$(mktemp -d "$TMP_BASE/ozon-dmg-verify.XXXXXX")"
+DMG_ATTACHED=0
+
+detach_verify_mount() {
+  if [[ "$DMG_ATTACHED" -eq 1 ]]; then
+    hdiutil detach "$VERIFY_MOUNT" -quiet || hdiutil detach "$VERIFY_MOUNT" -force -quiet || true
+    DMG_ATTACHED=0
+  fi
+}
 
 cleanup() {
-  if mount | grep -Fq "on $VERIFY_MOUNT "; then
-    hdiutil detach "$VERIFY_MOUNT" -quiet || hdiutil detach "$VERIFY_MOUNT" -force -quiet || true
-  fi
+  detach_verify_mount
   rm -rf "$STAGE_DIR" "$VERIFY_MOUNT"
 }
 trap cleanup EXIT
@@ -117,7 +125,9 @@ fi
 
 echo "==> Mounting DMG to verify packaged bundle signature and contents"
 hdiutil attach -nobrowse -readonly -mountpoint "$VERIFY_MOUNT" "$DMG_PATH"
+DMG_ATTACHED=1
 test -L "$VERIFY_MOUNT/Applications"
 test -x "$VERIFY_MOUNT/OzonSelection.app/Contents/MacOS/ozon-sel-mcp"
 codesign --verify --deep --strict --verbose=2 "$VERIFY_MOUNT/OzonSelection.app"
+detach_verify_mount
 echo "==> macOS DMG verification passed: $DMG_PATH"
