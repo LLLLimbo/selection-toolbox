@@ -8,6 +8,10 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "check:contracts": "node scripts/check-contracts.mjs",
+    "pack:skills": "node scripts/pack-skills.mjs",
+    "harness:fast": "node scripts/harness.mjs fast",
+    "harness:full": "node scripts/harness.mjs full",
     "tauri": "tauri"
   },
   "dependencies": {

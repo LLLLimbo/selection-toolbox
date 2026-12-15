@@ -21,6 +21,8 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install
+      - name: Check contracts & architectural guardrails
+        run: npm run check:contracts
       - name: TypeScript typecheck
         run: npm run typecheck
       - name: Run Vitest unit tests

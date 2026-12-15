@@ -1,0 +1,19 @@
+{
+  "maxLinesDefault": 600,
+  "note": "New production source files (*.rs, *.ts, *.tsx outside src/test) must stay <= maxLinesDefault. Legacy mega-files are capped below to prevent further uncontrolled growth; tighten ceilings as files are refactored.",
+  "overrides": {
+    "crates/core/src/service.rs": 4300,
+    "src/views/ExploreQueueView.tsx": 1700,
+    "src/views/DeepResearchView.tsx": 1700,
+    "src/views/SettingsView.tsx": 1350,
+    "crates/core/src/dianxiaomi.rs": 1350,
+    "src-tauri/src/commands.rs": 1050,
+    "crates/core/src/antigravity.rs": 900,
+    "crates/core/src/models.rs": 900,
+    "src/views/HistoryReportsView.tsx": 800,
+    "src/views/SelectionPoolsView.tsx": 750,
+    "crates/core/src/html_export.rs": 700,
+    "crates/core/src/drive.rs": 700,
+    "src/components/ProductDetailDrawer.tsx": 650
+  }
+}
