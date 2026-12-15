@@ -1,4 +1,4 @@
-use crate::credentials::DianxiaomiCredential;
+use crate::credentials::{sanitize_credential_token, DianxiaomiCredential};
 use crate::db::Database;
 use crate::error::{CoreError, CoreResult};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::Sha256;
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
 use tokio::sync::{Mutex, RwLock};
 use tokio::time::{sleep, Instant};
@@ -53,9 +54,11 @@ pub fn compute_dxm_sign(
     path: &str,
     random_key: &str,
 ) -> CoreResult<String> {
+    let clean_key = sanitize_credential_token(app_key);
+    let clean_secret = sanitize_credential_token(app_secret);
     let clean_path = path.split('?').next().unwrap_or(path);
-    let message = format!("{app_key}&{timestamp_ms}&{clean_path}");
-    let hmac_key = format!("{app_secret}{random_key}");
+    let message = format!("{clean_key}&{timestamp_ms}&{clean_path}");
+    let hmac_key = format!("{clean_secret}{random_key}");
 
     let mut mac = HmacSha256::new_from_slice(hmac_key.as_bytes())
         .map_err(|e| CoreError::Internal(format!("HMAC init failed: {e}")))?;
@@ -124,6 +127,7 @@ pub struct DianxiaomiClient {
     cred: Arc<RwLock<DianxiaomiCredential>>,
     rate_gate: Arc<Mutex<Instant>>,
     min_interval_ms: u64,
+    clock_offset_ms: Arc<AtomicI64>,
 }
 
 impl DianxiaomiClient {
@@ -136,11 +140,12 @@ impl DianxiaomiClient {
             http,
             api_base: DXM_API_BASE.to_string(),
             oauth_base: DXM_OAUTH_BASE.to_string(),
-            cred: Arc::new(RwLock::new(cred)),
+            cred: Arc::new(RwLock::new(cred.sanitized())),
             rate_gate: Arc::new(Mutex::new(
                 Instant::now() - std::time::Duration::from_secs(1),
             )),
             min_interval_ms: 250,
+            clock_offset_ms: Arc::new(AtomicI64::new(0)),
         }
     }
 
@@ -154,11 +159,12 @@ impl DianxiaomiClient {
             http: Client::new(),
             api_base,
             oauth_base,
-            cred: Arc::new(RwLock::new(cred)),
+            cred: Arc::new(RwLock::new(cred.sanitized())),
             rate_gate: Arc::new(Mutex::new(
                 Instant::now() - std::time::Duration::from_secs(1),
             )),
             min_interval_ms,
+            clock_offset_ms: Arc::new(AtomicI64::new(0)),
         }
     }
 
@@ -218,8 +224,8 @@ impl DianxiaomiClient {
         let new_expires_at = (Utc::now() + Duration::seconds(expires_in_secs)).to_rfc3339();
 
         let mut guard = self.cred.write().await;
-        guard.access_token = new_access;
-        guard.refresh_token = new_refresh;
+        guard.access_token = sanitize_credential_token(&new_access);
+        guard.refresh_token = sanitize_credential_token(&new_refresh);
         guard.access_token_expires_at = Some(new_expires_at);
         Ok(guard.clone())
     }
@@ -228,6 +234,7 @@ impl DianxiaomiClient {
     /// and automatic single-retry token refresh on `token_expired`.
     pub async fn post_json(&self, path: &str, payload: &Value) -> CoreResult<Value> {
         let mut refreshed_once = false;
+        let mut clock_synced_once = false;
         let max_attempts = 4u32;
 
         for attempt in 0..max_attempts {
@@ -242,8 +249,9 @@ impl DianxiaomiClient {
                 *gate = Instant::now();
             }
 
-            let cred = self.cred.read().await.clone();
-            let ts = Utc::now().timestamp_millis().to_string();
+            let cred = self.cred.read().await.clone().sanitized();
+            let now_ms = Utc::now().timestamp_millis() + self.clock_offset_ms.load(Ordering::Relaxed);
+            let ts = now_ms.to_string();
             let random_key = generate_random_key_5();
             let sign = compute_dxm_sign(&cred.app_id, &cred.app_secret, &ts, path, &random_key)?;
 
@@ -286,6 +294,12 @@ impl DianxiaomiClient {
                 });
             }
 
+            let server_date = resp
+                .headers()
+                .get(reqwest::header::DATE)
+                .and_then(|v| v.to_str().ok())
+                .map(|s| s.to_string());
+
             let env: DxmApiEnvelope = resp.json().await.map_err(|e| CoreError::ExternalApi {
                 code: "DXM_PARSE".to_string(),
                 message: e.to_string(),
@@ -297,6 +311,27 @@ impl DianxiaomiClient {
 
             let msg_code = env.msg_code.unwrap_or_else(|| "unknown_error".to_string());
             let msg = env.msg.unwrap_or_else(|| "Dianxiaomi API error".to_string());
+
+            let clock_resync_offset = if !clock_synced_once
+                && (msg_code == "sign_error"
+                    || msg_code.contains("timestamp")
+                    || msg_code.contains("time"))
+            {
+                server_date
+                    .as_deref()
+                    .and_then(|d| chrono::DateTime::parse_from_rfc2822(d).ok())
+                    .map(|dt| dt.timestamp_millis() - Utc::now().timestamp_millis())
+                    .filter(|offset| {
+                        (*offset - self.clock_offset_ms.load(Ordering::Relaxed)).abs() >= 30_000
+                    })
+            } else {
+                None
+            };
+            if let Some(new_offset) = clock_resync_offset {
+                self.clock_offset_ms.store(new_offset, Ordering::Relaxed);
+                clock_synced_once = true;
+                continue;
+            }
 
             if msg_code == "token_expired" && !refreshed_once {
                 refreshed_once = true;

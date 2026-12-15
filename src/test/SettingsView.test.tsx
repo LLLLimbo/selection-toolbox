@@ -5,12 +5,16 @@ import type { AntigravitySetupStatus, AppSettings } from "../types/api";
 const mockInspect = vi.fn();
 const mockTemplates = vi.fn();
 const mockOneClick = vi.fn();
+const mockSaveDxm = vi.fn();
+const mockTestDxm = vi.fn();
 
 vi.mock("../lib/tauri", () => ({
   api: {
     inspectAntigravitySetup: (...args: unknown[]) => mockInspect(...args),
     getAntigravityTemplates: (...args: unknown[]) => mockTemplates(...args),
     runAntigravityOneClickSetup: (...args: unknown[]) => mockOneClick(...args),
+    saveDianxiaomiCredential: (...args: unknown[]) => mockSaveDxm(...args),
+    testDianxiaomiConnection: (...args: unknown[]) => mockTestDxm(...args),
     openLocalPath: vi.fn().mockResolvedValue(undefined),
     applyAntigravityMcpConfig: vi.fn(),
     exportAntigravitySkills: vi.fn(),
@@ -152,5 +156,54 @@ describe("SettingsView One-Click Antigravity Auto-Setup", () => {
       expect(screen.getByText(/全部自动配置已写入成功/)).toBeInTheDocument();
     });
     expect(onRefreshAll).toHaveBeenCalled();
+  });
+
+  it("trims Dianxiaomi credentials on save and refreshes status after connection test", async () => {
+    mockSaveDxm.mockResolvedValue(undefined);
+    mockTestDxm.mockResolvedValue(2);
+    const onRefreshAll = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <SettingsView
+        initialSection="credentials"
+        settings={defaultSettings}
+        credentials={[]}
+        lastMcpEvent={null}
+        onSaveSettings={vi.fn().mockResolvedValue(undefined)}
+        onRefreshAll={onRefreshAll}
+      />
+    );
+
+    fireEvent.change(screen.getByPlaceholderText("APP ID (clientId)"), {
+      target: { value: " f2abc987d43 " },
+    });
+    fireEvent.change(screen.getByPlaceholderText("APP Secret"), {
+      target: { value: " secret123\n" },
+    });
+    fireEvent.change(screen.getByPlaceholderText("ACCESS_TOKEN"), {
+      target: { value: " acc_token " },
+    });
+    fireEvent.change(screen.getByPlaceholderText("REFRESH_TOKEN"), {
+      target: { value: " ref_token " },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "保存密钥" }));
+
+    await waitFor(() => {
+      expect(mockSaveDxm).toHaveBeenCalledWith(
+        "f2abc987d43",
+        "secret123",
+        "acc_token",
+        "ref_token"
+      );
+    });
+    expect(onRefreshAll).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "测试连通性" }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/检测到 2 个已授权 Ozon 店铺/)).toBeInTheDocument();
+    });
+    expect(onRefreshAll).toHaveBeenCalledTimes(2);
   });
 });

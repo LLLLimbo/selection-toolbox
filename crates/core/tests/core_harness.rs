@@ -1,5 +1,8 @@
-use ozon_sel_core::credentials::{MemorySecretStore, SeerfarCredential};
+use ozon_sel_core::credentials::{
+    DianxiaomiCredential, MemorySecretStore, SecretStore, SeerfarCredential, KEY_DIANXIAOMI,
+};
 use ozon_sel_core::db::Database;
+use ozon_sel_core::dianxiaomi::{compute_dxm_sign, DianxiaomiClient};
 use ozon_sel_core::economics::{
     calculate_margin_at_cost, calculate_purchase_ceiling, compute_packed_weight_g,
 };
@@ -175,4 +178,152 @@ async fn test_read_only_device_lock_blocks_writes() {
         })
         .await
         .expect("Write should succeed once read-only lock is cleared");
+}
+
+#[tokio::test]
+async fn test_dianxiaomi_credential_sanitizes_copy_paste_whitespace_on_save_and_load() {
+    let db = Database::open_in_memory().await.unwrap();
+    let secrets = Arc::new(MemorySecretStore::new());
+    let service = AppService::new(db, secrets.clone(), None);
+
+    // 1. Saving credentials with spaces, newlines, BOM, and zero-width chars sanitizes both keyring and masked_hint
+    service
+        .save_dianxiaomi_credential(DianxiaomiCredential {
+            app_id: " f2abc987d43\r\n".to_string(),
+            app_secret: "\u{FEFF}sec_123\u{200B} ".to_string(),
+            access_token: "\tacc_tok\u{00A0}".to_string(),
+            refresh_token: " ref_tok\n".to_string(),
+            access_token_expires_at: None,
+            refresh_token_expires_at: None,
+        })
+        .await
+        .unwrap();
+
+    let loaded = service.load_dianxiaomi_credential().unwrap().unwrap();
+    assert_eq!(loaded.app_id, "f2abc987d43");
+    assert_eq!(loaded.app_secret, "sec_123");
+    assert_eq!(loaded.access_token, "acc_tok");
+    assert_eq!(loaded.refresh_token, "ref_tok");
+
+    let statuses = service.list_credential_statuses().await.unwrap();
+    let dxm = statuses.iter().find(|s| s.system == "dianxiaomi").unwrap();
+    assert_eq!(dxm.masked_hint.as_deref(), Some("f2a••••d43"));
+
+    // 2. Legacy dirty JSON already stored in OS keyring before upgrade is sanitized on load
+    secrets
+        .set_secret(
+            KEY_DIANXIAOMI,
+            r#"{"app_id":" f2legacy9d43","app_secret":" sec_legacy ","access_token":" tok_legacy\n","refresh_token":" ref_legacy ","access_token_expires_at":null,"refresh_token_expires_at":null}"#,
+        )
+        .unwrap();
+    let healed = service.load_dianxiaomi_credential().unwrap().unwrap();
+    assert_eq!(healed.app_id, "f2legacy9d43");
+    assert_eq!(healed.app_secret, "sec_legacy");
+    assert_eq!(healed.access_token, "tok_legacy");
+    assert_eq!(healed.refresh_token, "ref_legacy");
+}
+
+#[tokio::test]
+async fn test_dianxiaomi_sign_sanitization_and_clock_skew_retry() {
+    use chrono::{Duration, Utc};
+    use serde_json::json;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use wiremock::matchers::{header, method, path};
+    use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
+
+    // Signature ignores copy-paste whitespace and zero-width characters
+    let clean = compute_dxm_sign("f2abc987d43", "secret123", "1700000000000", "/v1/shop/all", "a1B2c")
+        .unwrap();
+    let dirty = compute_dxm_sign(
+        " f2abc987d43\n",
+        "\u{FEFF}secret123\u{200B} ",
+        "1700000000000",
+        "/v1/shop/all",
+        "a1B2c",
+    )
+    .unwrap();
+    assert_eq!(clean, dirty);
+
+    // Mock server enforces clean headers, valid signature, and server clock within 60s of +10min shifted time
+    struct SkewedServerResponder {
+        server_time: chrono::DateTime<Utc>,
+        calls: Arc<AtomicUsize>,
+    }
+
+    impl Respond for SkewedServerResponder {
+        fn respond(&self, request: &Request) -> ResponseTemplate {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            let date_hdr = self.server_time.format("%a, %d %b %Y %H:%M:%S GMT").to_string();
+            let ts_str = request
+                .headers
+                .get("timestamp")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("0");
+            let sign = request
+                .headers
+                .get("sign")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("");
+            let ts_ms: i64 = ts_str.parse().unwrap_or(0);
+
+            let random_key = &sign[..5.min(sign.len())];
+            let expected_sign = compute_dxm_sign(
+                "f2abc987d43",
+                "secret123",
+                ts_str,
+                "/v1/shop/all",
+                random_key,
+            )
+            .unwrap();
+
+            let diff_ms = (self.server_time.timestamp_millis() - ts_ms).abs();
+            if sign != expected_sign || diff_ms > 60_000 {
+                return ResponseTemplate::new(200)
+                    .insert_header("Date", date_hdr)
+                    .set_body_json(json!({
+                        "code": -1,
+                        "data": null,
+                        "msg": "签名错误",
+                        "msgCode": "sign_error"
+                    }));
+            }
+
+            ResponseTemplate::new(200)
+                .insert_header("Date", date_hdr)
+                .set_body_json(json!({
+                    "code": 0,
+                    "data": [{"dxmShopId": "1", "dxmShopName": "Ozon Shop", "platform": "OZON", "authStatus": 1}],
+                    "msg": "Successful",
+                    "msgCode": null
+                }))
+        }
+    }
+
+    let server = MockServer::start().await;
+    let calls = Arc::new(AtomicUsize::new(0));
+    let shifted_server_time = Utc::now() + Duration::minutes(10);
+
+    Mock::given(method("POST"))
+        .and(path("/v1/shop/all"))
+        .and(header("clientId", "f2abc987d43"))
+        .and(header("accessToken", "acc_tok"))
+        .respond_with(SkewedServerResponder {
+            server_time: shifted_server_time,
+            calls: calls.clone(),
+        })
+        .mount(&server)
+        .await;
+
+    let dirty_cred = DianxiaomiCredential {
+        app_id: " f2abc987d43 ".to_string(),
+        app_secret: "\tsecret123\r\n".to_string(),
+        access_token: "\u{200B}acc_tok ".to_string(),
+        refresh_token: " ref_tok ".to_string(),
+        access_token_expires_at: None,
+        refresh_token_expires_at: None,
+    };
+    let client = DianxiaomiClient::with_endpoints(dirty_cred, server.uri(), server.uri(), 0);
+    let shops = client.list_shops(Some("OZON"), Some(1)).await.unwrap();
+    assert_eq!(shops.len(), 1);
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
 }

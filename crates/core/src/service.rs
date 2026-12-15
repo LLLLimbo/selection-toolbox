@@ -261,9 +261,10 @@ impl AppService {
     // Credentials (F7) - Plaintext ONLY in SecretStore, never in SQLite
     // ============================================================
 
-    pub async fn save_seerfar_credential(&self, cred: SeerfarCredential) -> CoreResult<()> {
+    pub async fn save_seerfar_credential(&self, mut cred: SeerfarCredential) -> CoreResult<()> {
         self.ensure_writable()?;
-        if cred.username.trim().is_empty() || cred.password.trim().is_empty() {
+        cred.sanitize();
+        if cred.username.is_empty() || cred.password.trim().is_empty() {
             return Err(CoreError::Validation(
                 "Seerfar username and password are required".to_string(),
             ));
@@ -291,9 +292,10 @@ impl AppService {
 
     pub async fn save_dianxiaomi_credential(&self, mut cred: DianxiaomiCredential) -> CoreResult<()> {
         self.ensure_writable()?;
-        if cred.app_id.trim().is_empty()
-            || cred.app_secret.trim().is_empty()
-            || cred.access_token.trim().is_empty()
+        cred.sanitize();
+        if cred.app_id.is_empty()
+            || cred.app_secret.is_empty()
+            || cred.access_token.is_empty()
         {
             return Err(CoreError::Validation(
                 "Dianxiaomi appId, appSecret, and accessToken are required".to_string(),
@@ -358,7 +360,9 @@ impl AppService {
 
     pub fn load_dianxiaomi_credential(&self) -> CoreResult<Option<DianxiaomiCredential>> {
         match self.secrets.get_secret(KEY_DIANXIAOMI)? {
-            Some(raw) => Ok(Some(serde_json::from_str(&raw)?)),
+            Some(raw) => Ok(Some(
+                serde_json::from_str::<DianxiaomiCredential>(&raw)?.sanitized(),
+            )),
             None => Ok(None),
         }
     }

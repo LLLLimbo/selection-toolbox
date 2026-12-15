@@ -537,7 +537,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 type="button"
                 onClick={async () => {
                   try {
-                    await api.saveSeerfarCredential(sfUser, sfPass);
+                    await api.saveSeerfarCredential(sfUser.trim(), sfPass);
                     setSfUser("");
                     setSfPass("");
                     await onRefreshAll();
@@ -606,10 +606,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   onClick={async () => {
                     try {
                       await api.saveDianxiaomiCredential(
-                        dxmAppId,
-                        dxmSecret,
-                        dxmAccess,
-                        dxmRefresh
+                        dxmAppId.trim(),
+                        dxmSecret.trim(),
+                        dxmAccess.trim(),
+                        dxmRefresh.trim()
                       );
                       setDxmAppId("");
                       setDxmSecret("");
@@ -631,6 +631,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   onClick={async () => {
                     try {
                       const shops = await api.testDianxiaomiConnection();
+                      await onRefreshAll();
                       flash(`店小秘连通成功！检测到 ${shops} 个已授权 Ozon 店铺。`);
                     } catch (e) {
                       flash(`连通测试失败：${String(e)}`);

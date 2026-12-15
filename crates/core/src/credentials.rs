@@ -18,6 +18,17 @@ pub struct SeerfarCredential {
     pub password: String,
 }
 
+impl SeerfarCredential {
+    pub fn sanitize(&mut self) {
+        self.username = sanitize_credential_token(&self.username);
+    }
+
+    pub fn sanitized(mut self) -> Self {
+        self.sanitize();
+        self
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DianxiaomiCredential {
     pub app_id: String,
@@ -26,6 +37,35 @@ pub struct DianxiaomiCredential {
     pub refresh_token: String,
     pub access_token_expires_at: Option<String>,
     pub refresh_token_expires_at: Option<String>,
+}
+
+impl DianxiaomiCredential {
+    pub fn sanitize(&mut self) {
+        self.app_id = sanitize_credential_token(&self.app_id);
+        self.app_secret = sanitize_credential_token(&self.app_secret);
+        self.access_token = sanitize_credential_token(&self.access_token);
+        self.refresh_token = sanitize_credential_token(&self.refresh_token);
+    }
+
+    pub fn sanitized(mut self) -> Self {
+        self.sanitize();
+        self
+    }
+}
+
+/// Strips whitespace, control characters, and invisible copy-paste characters
+/// (BOM, zero-width spaces, NBSP, full-width spaces) from API keys, tokens, and IDs.
+pub fn sanitize_credential_token(s: &str) -> String {
+    s.chars()
+        .filter(|c| {
+            !c.is_whitespace()
+                && !c.is_control()
+                && !matches!(
+                    *c,
+                    '\u{200B}' | '\u{200C}' | '\u{200D}' | '\u{2060}' | '\u{FEFF}'
+                )
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
