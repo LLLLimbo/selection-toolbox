@@ -151,8 +151,23 @@ pub fn run() {
             commands::run_antigravity_one_click_setup,
             commands::load_sample_preview_data,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Ozon Selection desktop application");
+        .build(tauri::generate_context!())
+        .expect("error while building Ozon Selection desktop application")
+        .run(|app_handle, event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen {
+                has_visible_windows: false,
+                ..
+            } = event
+            {
+                if let Some(w) = app_handle.get_webview_window("main") {
+                    let _ = w.show();
+                    let _ = w.set_focus();
+                }
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (app_handle, event);
+        });
 }
 
 fn apply_platform_vibrancy(window: &tauri::WebviewWindow) -> String {

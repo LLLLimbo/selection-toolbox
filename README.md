@@ -26,3 +26,14 @@
 - **Frontend**: TypeScript 类型检查 + Vitest 单元测试 + Vite 生产打包
 - **Rust Core & MCP**: Ubuntu / Windows / macOS 三平台 `cargo clippy -D warnings` + `cargo test`
 - **Tauri 2 Desktop**: Windows / macOS 跨平台桌面端与 `ozon-sel-mcp` 桥接程序打包
+
+## macOS 安装、签名与公证说明
+
+- **双模式自动签名（CI & Release）**：
+  - 若仓库已配置 Apple Developer ID Secrets（`APPLE_CERTIFICATE`、`APPLE_CERTIFICATE_PASSWORD`、`APPLE_SIGNING_IDENTITY`，以及可选的公证密钥 `APPLE_ID` / `APPLE_PASSWORD` / `APPLE_TEAM_ID` 或 App Store Connect API 密钥 `APPLE_API_KEY` / `APPLE_API_ISSUER` / `APPLE_API_KEY_PATH`），CI 会自动使用 Developer ID 签名、启用 Hardened Runtime 并向 Apple 提交公证（Notarization），双击即可直接打开。
+  - 若未配置 Apple Developer ID Secrets，CI 会自动对 `ozon-sel-mcp` sidecar 与 `OzonSelection.app` 完整应用包执行 ad-hoc 签名与 `codesign --verify --deep --strict` 校验，并生成包含安装说明的 DMG。
+- **未公证测试版在 Apple Silicon macOS 首次打开**：
+  - 通过微信 / 浏览器下载的未公证安装包会被 macOS 附加 `com.apple.quarantine` 隔离标记，首次双击可能提示 `“OzonSelection” 已损坏，无法打开`。请先将 `OzonSelection.app` 拖入 `应用程序 (Applications)`，然后在终端执行一次：
+    ```bash
+    xattr -cr /Applications/OzonSelection.app && open /Applications/OzonSelection.app
+    ```

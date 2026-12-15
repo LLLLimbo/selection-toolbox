@@ -34,6 +34,7 @@
           "$APPLOCALDATA/**",
           "$LOCALDATA/OzonSelection/**",
           "$DATA/OzonSelection/**",
+          "$DATA/com.OzonSelection.Toolbox/**",
           "$DATA/toolbox/**"
         ]
       }
@@ -54,6 +55,10 @@
     ],
     "resources": [
       "resources/skills/**/*"
-    ]
+    ],
+    "macOS": {
+      "minimumSystemVersion": "11.0",
+      "hardenedRuntime": true
+    }
   }
 }
