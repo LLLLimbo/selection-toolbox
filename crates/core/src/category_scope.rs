@@ -142,26 +142,28 @@ mod tests {
     async fn settings_category_scope_roundtrips_into_run_context() {
         let db = Database::open_in_memory().await.expect("db");
         let svc = AppService::new(db, Arc::new(MemorySecretStore::default()), None);
-        let mut settings = AppSettings::default();
-        settings.category_scope_enabled = true;
-        settings.target_categories = vec![
-            TargetCategoryRule {
-                id: "construction-and-renovation/household-lighting".to_string(),
-                name_zh: "家用照明".to_string(),
-                path_zh: "建筑和装修 / 家用照明".to_string(),
-                name_en: "Household Lighting".to_string(),
-                name_ru: "".to_string(),
-                quota: 3,
-            },
-            TargetCategoryRule {
-                id: "car-products/car-electronics".to_string(),
-                name_zh: "汽车电子产品".to_string(),
-                path_zh: "汽车用品 / 汽车电子产品".to_string(),
-                name_en: "Car Electronics".to_string(),
-                name_ru: "".to_string(),
-                quota: 2,
-            },
-        ];
+        let settings = AppSettings {
+            category_scope_enabled: true,
+            target_categories: vec![
+                TargetCategoryRule {
+                    id: "construction-and-renovation/household-lighting".to_string(),
+                    name_zh: "家用照明".to_string(),
+                    path_zh: "建筑和装修 / 家用照明".to_string(),
+                    name_en: "Household Lighting".to_string(),
+                    name_ru: "".to_string(),
+                    quota: 3,
+                },
+                TargetCategoryRule {
+                    id: "car-products/car-electronics".to_string(),
+                    name_zh: "汽车电子产品".to_string(),
+                    path_zh: "汽车用品 / 汽车电子产品".to_string(),
+                    name_en: "Car Electronics".to_string(),
+                    name_ru: "".to_string(),
+                    quota: 2,
+                },
+            ],
+            ..AppSettings::default()
+        };
 
         let saved = svc.update_settings(settings).await.expect("save settings");
         assert!(saved.category_scope_enabled);
