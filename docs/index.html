@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ozon Selection Toolbox — Smart Product Selection Desktop App</title>
+    <meta
+      name="description"
+      content="Ozon Selection Toolbox is a local-first cross-platform desktop application for Ozon cross-border e-commerce product research, profitability modeling, and optional Google Drive backup."
+    />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="index.html">
+          <span class="brand-dot" aria-hidden="true"></span>
+          <span>Ozon Selection Toolbox</span>
+        </a>
+        <nav class="nav" aria-label="Primary">
+          <a class="active" href="index.html">Home / 首页</a>
+          <a href="privacy.html">Privacy Policy / 隐私政策</a>
+          <a href="terms.html">Terms of Service / 服务条款</a>
+          <a href="https://github.com/LLLLimbo/selection-toolbox" target="_blank" rel="noreferrer">GitHub</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="container">
+      <section class="hero">
+        <span class="badge">Local-First Desktop App · Windows &amp; macOS</span>
+        <h1>Ozon Selection Toolbox</h1>
+        <p class="subtitle">
+          A cross-platform desktop workspace built with Tauri 2, Rust, and React for Ozon cross-border e-commerce
+          product selection, unit-economics calculation, deep product research reports, and optional user-owned
+          Google Drive cloud backup.
+        </p>
+        <p class="subtitle">
+          面向 Ozon 跨境电商卖家的本地优先跨平台桌面选品客户端，内置选品决策流、跨境物流与毛利测算模型、深度调研报告管理，以及可选的个人 Google Drive 云端加密快照备份。
+        </p>
+        <div class="actions">
+          <a
+            class="btn btn-primary"
+            href="https://github.com/LLLLimbo/selection-toolbox/releases"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Download Releases / 下载客户端
+          </a>
+          <a class="btn" href="privacy.html">Privacy Policy / 隐私政策</a>
+          <a class="btn" href="terms.html">Terms of Service / 服务条款</a>
+        </div>
+      </section>
+
+      <div class="grid">
+        <div class="card">
+          <h2>Local-First Storage</h2>
+          <p>
+            All product snapshots, candidate pools, economics parameters, and research reports are stored locally in an
+            on-device SQLite database. Credentials are stored exclusively in the operating system keyring (Windows
+            Credential Manager or macOS Keychain).
+          </p>
+        </div>
+        <div class="card">
+          <h2>Economics &amp; Research</h2>
+          <p>
+            Automatically calculates Ozon cross-border logistics tiers, exchange rates, commission fees, target net
+            margins, and maximum sourcing prices, alongside structured deep-research reports and local MCP integration.
+          </p>
+        </div>
+        <div class="card">
+          <h2>Optional Google Drive Sync</h2>
+          <p>
+            Users may optionally connect their own Google Drive account to back up compressed database snapshots, sync
+            a lightweight multi-device lock, and archive research reports strictly inside app-managed storage.
+          </p>
+        </div>
+      </div>
+
+      <section class="card">
+        <h2>How Ozon Selection Toolbox Uses Google Drive</h2>
+        <p>
+          Google Drive integration is completely optional and initiated directly by the user from the desktop app's
+          <strong>Settings → Credentials</strong> page via Google OAuth 2.0 with PKCE. The application only requests
+          non-sensitive, least-privilege scopes:
+        </p>
+        <table>
+          <thead>
+            <tr>
+              <th>OAuth Scope</th>
+              <th>Purpose</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>https://www.googleapis.com/auth/drive.appdata</code></td>
+              <td>
+                Stores compressed local SQLite backup snapshots (<code>ozon_snapshot_*.db.zst</code>) and a multi-device
+                lock file (<code>device_lock.json</code>) in the hidden app-specific <code>appDataFolder</code>. The
+                app cannot view or modify any other files in your Google Drive.
+              </td>
+            </tr>
+            <tr>
+              <td><code>https://www.googleapis.com/auth/drive.file</code></td>
+              <td>
+                Allows archiving Markdown and JSON deep-research reports created exclusively by Ozon Selection Toolbox.
+              </td>
+            </tr>
+            <tr>
+              <td><code>https://www.googleapis.com/auth/userinfo.email</code></td>
+              <td>
+                Displays a masked account indicator in the desktop app settings so you know which Google account is
+                currently connected.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <p>
+          Ozon Selection Toolbox operates without a developer-hosted backend server. All Google Drive API requests are
+          sent directly from your desktop application to Google APIs. Read our full
+          <a href="privacy.html">Privacy Policy</a> for details on data handling and Google API Limited Use compliance.
+        </p>
+      </section>
+
+      <section class="card">
+        <h2>Support &amp; Contact / 技术支持与联系</h2>
+        <p>
+          For questions, bug reports, or privacy inquiries, please open an issue on
+          <a href="https://github.com/LLLLimbo/selection-toolbox/issues" target="_blank" rel="noreferrer">GitHub Issues</a>
+          or email the developer at <a href="mailto:llllimbo979@gmail.com">llllimbo979@gmail.com</a>.
+        </p>
+      </section>
+
+      <footer>
+        <span>&copy; 2026 Ozon Selection Toolbox</span>
+        <span>
+          <a href="privacy.html">Privacy Policy</a> · <a href="terms.html">Terms of Service</a> ·
+          <a href="https://github.com/LLLLimbo/selection-toolbox" target="_blank" rel="noreferrer">Source Code</a>
+        </span>
+      </footer>
+    </main>
+  </body>
+</html>
