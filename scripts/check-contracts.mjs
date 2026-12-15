@@ -4,7 +4,8 @@
  * Zero external dependencies — runs on Node 22+ across Windows, macOS, and Linux.
  *
  * Flags:
- *   --allow-skill-drift   Warn (instead of fail) when root *.skill archives drift from src-tauri/resources/skills/
+ *   --allow-skill-drift     Warn (instead of fail) when root *.skill archives drift from src-tauri/resources/skills/
+ *   --expect-tag <vX.Y.Z>   Verify the unified manifest version matches the given release tag
  */
 
 import fs from "node:fs";
@@ -16,8 +17,31 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, "..");
 
-const args = new Set(process.argv.slice(2));
+const rawArgs = process.argv.slice(2);
+const args = new Set(rawArgs);
 const ALLOW_SKILL_DRIFT = args.has("--allow-skill-drift");
+
+function resolveExpectTag() {
+  for (let i = 0; i < rawArgs.length; i++) {
+    const a = rawArgs[i];
+    if (a.startsWith("--expect-tag=")) {
+      return a.slice("--expect-tag=".length).trim();
+    }
+    if (a === "--expect-tag" && i + 1 < rawArgs.length) {
+      return rawArgs[i + 1].trim();
+    }
+  }
+  if (process.env.GITHUB_REF_TYPE === "tag" && process.env.GITHUB_REF_NAME) {
+    return process.env.GITHUB_REF_NAME.trim();
+  }
+  if (process.env.GITHUB_REF && process.env.GITHUB_REF.startsWith("refs/tags/")) {
+    return process.env.GITHUB_REF.slice("refs/tags/".length).trim();
+  }
+  return null;
+}
+
+const EXPECT_TAG = resolveExpectTag();
+const SEMVER_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(alpha|beta|rc)\.(0|[1-9]\d*))?$/;
 
 const failures = [];
 const warnings = [];
@@ -438,6 +462,150 @@ function checkFileSizes() {
 }
 
 // ============================================================
+// 7. Version Policy & Cross-Manifest Synchronization
+// ============================================================
+function extractTomlSection(tomlText, sectionHeader) {
+  const lines = tomlText.split(/\r?\n/);
+  const captured = [];
+  let inSection = false;
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (/^\[[^\]]+\]$/.test(trimmed)) {
+      if (inSection) break;
+      if (trimmed === sectionHeader) {
+        inSection = true;
+      }
+      continue;
+    }
+    if (inSection) {
+      captured.push(line);
+    }
+  }
+  return inSection ? captured.join("\n") : null;
+}
+
+function escapeRegex(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function checkVersionSync() {
+  const check = "version-sync";
+  let ok = true;
+
+  const pkg = JSON.parse(readText("package.json"));
+  const tauriConf = JSON.parse(readText("src-tauri/tauri.conf.json"));
+  const rootCargo = readText("Cargo.toml");
+
+  const pkgVersion = typeof pkg.version === "string" ? pkg.version.trim() : "";
+  const tauriVersion = typeof tauriConf.version === "string" ? tauriConf.version.trim() : "";
+
+  const wsPkgSection = extractTomlSection(rootCargo, "[workspace.package]");
+  const cargoVersionMatch = wsPkgSection?.match(/^\s*version\s*=\s*"([^"]+)"/m);
+  const cargoVersion = cargoVersionMatch ? cargoVersionMatch[1].trim() : "";
+
+  const manifests = [
+    ["package.json", pkgVersion],
+    ["Cargo.toml ([workspace.package])", cargoVersion],
+    ["src-tauri/tauri.conf.json", tauriVersion],
+  ];
+
+  for (const [label, ver] of manifests) {
+    if (!ver) {
+      ok = false;
+      fail(check, `Missing version in ${label}.`);
+    } else if (!SEMVER_RE.test(ver)) {
+      ok = false;
+      fail(
+        check,
+        `Invalid SemVer "${ver}" in ${label}. Expected MAJOR.MINOR.PATCH[-alpha|beta|rc.N] (see VERSIONING.md).`
+      );
+    }
+  }
+
+  const distinct = new Set(manifests.map(([, v]) => v).filter(Boolean));
+  if (distinct.size > 1) {
+    ok = false;
+    fail(
+      check,
+      `Version mismatch across manifests: package.json=${pkgVersion || "(missing)"}, Cargo.toml=${cargoVersion || "(missing)"}, src-tauri/tauri.conf.json=${tauriVersion || "(missing)"}. Run \`npm run version:bump -- <version>\` to keep them in sync.`
+    );
+  }
+
+  // Ensure every Rust workspace member inherits version.workspace = true
+  const workspaceMembers = ["crates/core", "crates/mcp", "src-tauri"];
+  for (const member of workspaceMembers) {
+    const memberCargoPath = `${member}/Cargo.toml`;
+    const memberPkg = extractTomlSection(readText(memberCargoPath), "[package]");
+    if (!memberPkg) {
+      ok = false;
+      fail(check, `Could not locate [package] section in ${memberCargoPath}.`);
+      continue;
+    }
+    if (!/^\s*version\.workspace\s*=\s*true\b/m.test(memberPkg)) {
+      ok = false;
+      fail(check, `${memberCargoPath} must inherit workspace version via \`version.workspace = true\`.`);
+    }
+    if (/^\s*version\s*=\s*"[^"]+"/m.test(memberPkg)) {
+      ok = false;
+      fail(check, `${memberCargoPath} must not hardcode \`version = "..."\`; inherit from root Cargo.toml.`);
+    }
+  }
+
+  // Ensure Vite injects __APP_VERSION__ so frontend never hardcodes version strings
+  const viteConfig = readText("vite.config.ts");
+  if (!viteConfig.includes("__APP_VERSION__")) {
+    ok = false;
+    fail(check, "vite.config.ts must define `__APP_VERSION__` from package.json so the UI displays the canonical version.");
+  }
+
+  // Ensure CHANGELOG.md documents [Unreleased] and the current version
+  const changelogFull = path.join(ROOT, "CHANGELOG.md");
+  if (!fs.existsSync(changelogFull)) {
+    ok = false;
+    fail(check, "CHANGELOG.md is missing at repository root (required by VERSIONING.md).");
+  } else {
+    const changelog = readText("CHANGELOG.md");
+    if (!/^## \[Unreleased\]\s*$/m.test(changelog)) {
+      ok = false;
+      fail(check, "CHANGELOG.md must include a `## [Unreleased]` section.");
+    }
+    if (pkgVersion && SEMVER_RE.test(pkgVersion)) {
+      const versionHeadingRe = new RegExp(
+        `^## \\[${escapeRegex(pkgVersion)}\\](?:\\s*-\\s*\\d{4}-\\d{2}-\\d{2})?\\s*$`,
+        "m"
+      );
+      if (!versionHeadingRe.test(changelog)) {
+        ok = false;
+        fail(
+          check,
+          `CHANGELOG.md is missing a section heading for current version \`## [${pkgVersion}] - YYYY-MM-DD\`.`
+        );
+      }
+    }
+  }
+
+  // When building a release tag (or --expect-tag), require exact v<version> match
+  if (EXPECT_TAG) {
+    const expected = `v${pkgVersion}`;
+    if (EXPECT_TAG !== expected) {
+      ok = false;
+      fail(
+        check,
+        `Git release tag "${EXPECT_TAG}" does not match synchronized manifest version "${expected}".`
+      );
+    }
+  }
+
+  if (ok) {
+    const tagNote = EXPECT_TAG ? ` and matches release tag ${EXPECT_TAG}` : "";
+    pass(
+      check,
+      `Version v${pkgVersion} is valid SemVer, synchronized across package.json/Cargo.toml/tauri.conf.json, inherited by all 3 crates, injected into Vite, and documented in CHANGELOG.md${tagNote}.`
+    );
+  }
+}
+
+// ============================================================
 // Main
 // ============================================================
 try {
@@ -447,6 +615,7 @@ try {
   checkSkillArchiveSync();
   checkInvariants();
   checkFileSizes();
+  checkVersionSync();
 } catch (err) {
   fail("runtime", err instanceof Error ? err.message : String(err));
 }

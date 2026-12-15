@@ -11,7 +11,8 @@ Cross-platform Ozon smart product selection desktop app & MCP bridge built with 
 | `src-tauri` (`ozon-selection-app`) | Tauri 2 desktop shell, system tray, vibrancy/Mica, background loops, IPC commands, bundled sidecar & skills | `src/lib.rs`, `src/commands.rs`, `src/background.rs`, `tauri.conf.json` |
 | `src/` | React 19 + TypeScript UI, single IPC facade, Vitest unit tests | `lib/tauri.ts`, `types/api.ts`, `views/*.tsx`, `components/*.tsx`, `test/*.test.tsx` |
 | `src-tauri/resources/skills/` | Canonical source for bundled v2.1 skills (`seerfar-ozon-product-selection`, `ozon-deep-research`) | `*/SKILL.md`, `*/references/mcp-contract.md`, `*/references/report-schema.md` |
-| `scripts/` | Harness verification & contract guardrail scripts (shared by local dev and CI) | `check-contracts.mjs`, `harness.mjs`, `harness-check.ps1`, `harness-check.sh`, `file-size-baseline.json` |
+| `scripts/` | Harness verification, version sync & contract guardrail scripts (shared by local dev and CI) | `check-contracts.mjs`, `bump-version.mjs`, `harness.mjs`, `harness-check.ps1`, `harness-check.sh`, `file-size-baseline.json` |
+| Root docs | Versioning specification & release history | `VERSIONING.md`, `CHANGELOG.md` |
 
 ## 2. Verification Harness (Run Before Finishing Any Task)
 
@@ -40,6 +41,7 @@ Do **not** violate these invariants (each comes from real production regressions
 5. **Single Frontend IPC Facade**: All frontend Tauri calls MUST go through `src/lib/tauri.ts`. Do not import `invoke` from `@tauri-apps/api/core` inside `src/views/**` or `src/components/**`.
 6. **Credentials & Secrets**: Never log, persist in SQLite/reports, or commit Seerfar/Dianxiaomi/Google credentials or OAuth secrets. Use `ozon_sel_core::credentials::SecretStore` (OS-native keyring).
 7. **Forward-Only SQLite Migrations**: Never edit already-shipped files in `crates/core/migrations/`; add a new numbered migration (`0003_*.sql`, etc.).
+8. **Synchronized SemVer Version**: `package.json`, root `Cargo.toml` (`[workspace.package].version`), and `src-tauri/tauri.conf.json` MUST always share the exact same valid SemVer version (see `VERSIONING.md`); all Rust workspace crates MUST inherit `version.workspace = true`, and the frontend MUST read `__APP_VERSION__` (never hardcode version strings).
 
 ## 4. Cross-Boundary Change Checklists
 
@@ -57,6 +59,10 @@ Do **not** violate these invariants (each comes from real production regressions
   1. Treat `src-tauri/resources/skills/` as the source of truth bundled into the Tauri desktop app.
   2. Keep both `mcp-contract.md` files byte-for-byte identical.
   3. Run `npm run pack:skills` to regenerate the standalone root `*.skill` archives, then verify with `npm run check:contracts`.
+- **Bumping the application version**:
+  1. Follow `VERSIONING.md` (SemVer `MAJOR.MINOR.PATCH[-alpha|beta|rc.N]`, no `+build` suffix).
+  2. Run `npm run version:bump -- <patch|minor|major|X.Y.Z>` to update `package.json`, `Cargo.toml`, `src-tauri/tauri.conf.json`, and `CHANGELOG.md` atomically.
+  3. Fill in release notes under `CHANGELOG.md`, run `npm run harness:full`, and tag releases as `v<version>`.
 
 ## 5. File-Size & Refactoring Guardrails
 

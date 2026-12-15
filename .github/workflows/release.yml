@@ -6,8 +6,20 @@ on:
       - "v*"
 
 jobs:
+  verify-release:
+    name: Verify Version, Tag & Contracts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check contracts & verify release tag matches manifest version
+        run: node scripts/check-contracts.mjs --expect-tag "${GITHUB_REF_NAME}"
+
   release-build:
     name: Release (${{ matrix.os }})
+    needs: [verify-release]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false

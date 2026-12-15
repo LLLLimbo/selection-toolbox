@@ -1,3 +1,4 @@
+import { getVersion } from "@tauri-apps/api/app";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -30,6 +31,18 @@ import type {
 
 export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+export async function getAppVersion(fallback: string): Promise<string> {
+  if (!isTauriRuntime()) {
+    return fallback;
+  }
+  try {
+    const version = await getVersion();
+    return version || fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 export function resolveImageSrc(cachedPath?: string, remoteUrl?: string): string | null {

@@ -7,7 +7,13 @@ import { DeepResearchView } from "./views/DeepResearchView";
 import { HistoryReportsView } from "./views/HistoryReportsView";
 import { SelectionPoolsView } from "./views/SelectionPoolsView";
 import { SettingsView } from "./views/SettingsView";
-import { api, isTauriRuntime, subscribeAppEvents } from "./lib/tauri";
+import {
+  api,
+  getAppVersion,
+  isTauriRuntime,
+  subscribeAppEvents,
+} from "./lib/tauri";
+import { APP_VERSION } from "./lib/version";
 import type {
   AntigravitySetupStatus,
   AppSettings,
@@ -81,6 +87,7 @@ export const App: React.FC = () => {
   const [feedback, setFeedback] = useState<FeedbackSummary | null>(null);
   const [credentials, setCredentials] = useState<CredentialStatusItem[]>([]);
   const [health, setHealth] = useState<SystemHealthStatus | null>(null);
+  const [appVersion, setAppVersion] = useState<string>(APP_VERSION);
   const [agSetupStatus, setAgSetupStatus] = useState<AntigravitySetupStatus | null>(null);
   const [setupBannerDismissed, setSetupBannerDismissed] = useState(false);
   const [lastMcpEvent, setLastMcpEvent] = useState<{
@@ -129,6 +136,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     void refreshAll();
+    void getAppVersion(APP_VERSION).then((ver) => setAppVersion(ver));
     if (isTauriRuntime()) {
       api
         .getPlatformVibrancyMode()
@@ -328,6 +336,7 @@ export const App: React.FC = () => {
               (developedSummary?.items.length ?? 0),
           }}
           health={health}
+          appVersion={appVersion}
           onTriggerDxmSync={async () => {
             await api.triggerDxmSync();
             await refreshAll();

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import {
   TrendingUp,
@@ -15,6 +15,7 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import type { SystemHealthStatus } from "../types/api";
+import { APP_VERSION, formatVersionLabel } from "../lib/version";
 
 export type NavTab =
   | "market"
@@ -34,6 +35,7 @@ interface SidebarProps {
     pools: number;
   };
   health: SystemHealthStatus | null;
+  appVersion?: string;
   onTriggerDxmSync: () => Promise<void>;
   onTriggerDriveBackup: () => Promise<void>;
   onOpenWizard: () => void;
@@ -44,6 +46,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectTab,
   counts,
   health,
+  appVersion = APP_VERSION,
   onTriggerDxmSync,
   onTriggerDriveBackup,
   onOpenWizard,
@@ -51,6 +54,33 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [collapsed, setCollapsed] = useState(false);
   const [syncingDxm, setSyncingDxm] = useState(false);
   const [backingUp, setBackingUp] = useState(false);
+  const [copiedVersion, setCopiedVersion] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  const versionLabel = formatVersionLabel(appVersion);
+
+  const handleCopyVersion = async () => {
+    try {
+      await navigator.clipboard?.writeText(versionLabel);
+      setCopiedVersion(true);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopiedVersion(false);
+      }, 1500);
+    } catch {
+      // Clipboard may be unavailable in restricted contexts
+    }
+  };
 
   const isWarn = health?.overall === "warn";
 
@@ -390,6 +420,38 @@ export const Sidebar: React.FC<SidebarProps> = ({
         >
           <Settings size={15} strokeWidth={1.5} />
           {!collapsed && <span>系统设置</span>}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => void handleCopyVersion()}
+          title={`当前版本 ${versionLabel}（点击复制）`}
+          aria-label={`当前版本 ${versionLabel}，点击复制版本号`}
+          className={`flex items-center rounded-[8px] px-2.5 py-1 text-[11px] transition-colors cursor-pointer border-0 bg-transparent w-full ${
+            collapsed ? "justify-center" : "justify-between"
+          }`}
+          style={{
+            color: copiedVersion ? "var(--accent-emerald)" : "var(--text-muted)",
+          }}
+        >
+          {collapsed ? (
+            <span
+              data-testid="app-version"
+              className="num font-mono text-[10px] truncate"
+            >
+              {copiedVersion ? "已复制" : versionLabel}
+            </span>
+          ) : (
+            <>
+              <span>{copiedVersion ? "已复制版本" : "当前版本"}</span>
+              <span
+                data-testid="app-version"
+                className="num font-mono tracking-tight"
+              >
+                {versionLabel}
+              </span>
+            </>
+          )}
         </button>
       </div>
     </aside>
