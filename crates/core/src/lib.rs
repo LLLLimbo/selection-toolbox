@@ -1,4 +1,5 @@
 pub mod antigravity;
+pub mod antigravity_skills;
 pub mod credentials;
 pub mod db;
 pub mod dianxiaomi;

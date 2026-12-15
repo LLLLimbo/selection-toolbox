@@ -1,3 +1,7 @@
+pub use crate::antigravity_skills::{
+    export_skills_from_source, inspect_skills_against_source, BundledSkillsSource,
+    EmbeddedSkillFile,
+};
 use crate::error::{CoreError, CoreResult};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -218,10 +222,11 @@ pub fn write_mcp_config(
         fs::copy(config_path, &bak)?;
         backup_path = Some(bak.to_string_lossy().to_string());
 
-        if raw.trim().is_empty() {
+        let raw_trimmed = raw.trim_start_matches('\u{feff}').trim();
+        if raw_trimmed.is_empty() {
             json!({})
         } else {
-            serde_json::from_str(&raw).map_err(|e| {
+            serde_json::from_str(raw_trimmed).map_err(|e| {
                 CoreError::Validation(format!(
                     "Existing mcp_config.json is invalid JSON (backed up to {}): {e}",
                     bak.display()
@@ -268,38 +273,10 @@ pub fn export_bundled_skills(
     bundled_skills_root: &Path,
     target_skills_dir: &Path,
 ) -> CoreResult<SkillExportResult> {
-    if !bundled_skills_root.exists() {
-        return Err(CoreError::NotFound(format!(
-            "Bundled skills directory not found: {}",
-            bundled_skills_root.display()
-        )));
-    }
-    fs::create_dir_all(target_skills_dir)?;
-
-    let mut exported = Vec::new();
-    let mut files_copied = 0usize;
-
-    for name in SKILL_NAMES {
-        let src = bundled_skills_root.join(name);
-        if !src.exists() {
-            continue;
-        }
-        let dst = target_skills_dir.join(name);
-        files_copied += copy_dir_recursive(&src, &dst)?;
-        exported.push(name.to_string());
-    }
-
-    if exported.is_empty() {
-        return Err(CoreError::NotFound(
-            "No bundled Ozon skills found to export".to_string(),
-        ));
-    }
-
-    Ok(SkillExportResult {
-        target_dir: target_skills_dir.to_string_lossy().to_string(),
-        exported_skills: exported,
-        files_copied,
-    })
+    export_skills_from_source(
+        BundledSkillsSource::Directory(bundled_skills_root),
+        target_skills_dir,
+    )
 }
 
 fn validate_schedule_config(cfg: &AutomationScheduleConfig) -> CoreResult<AutomationScheduleConfig> {
@@ -526,10 +503,10 @@ fn parse_research_interval_from_schedule(schedule: &str) -> (Option<String>, Opt
 
 /// Inspects local Antigravity configuration (`mcp_config.json`, `skills/`, and `sidecars/`)
 /// without modifying any files, returning plain-language health status for the UI.
-pub fn inspect_antigravity_setup_in(
+pub fn inspect_antigravity_setup_with_source(
     config_dir: &Path,
     bridge_binary_path: &Path,
-    bundled_skills_root: &Path,
+    skills_source: BundledSkillsSource<'_>,
 ) -> AntigravitySetupStatus {
     let expected_bridge = bridge_binary_path.to_string_lossy().to_string();
     let config_dir_exists = config_dir.exists()
@@ -542,7 +519,7 @@ pub fn inspect_antigravity_setup_in(
     let mcp_path = config_dir.join("mcp_config.json");
     let mcp_configured_command = fs::read_to_string(&mcp_path)
         .ok()
-        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+        .and_then(|raw| serde_json::from_str::<Value>(raw.trim_start_matches('\u{feff}')).ok())
         .and_then(|v| {
             v.get("mcpServers")?
                 .get("ozon-selection")?
@@ -558,30 +535,8 @@ pub fn inspect_antigravity_setup_in(
 
     // 2. Inspect installed skills vs bundled skills
     let skills_dir = config_dir.join("skills");
-    let mut installed_skills = Vec::new();
-    let mut all_skills_match_bundled = true;
-    for name in SKILL_NAMES {
-        let installed_md = skills_dir.join(name).join("SKILL.md");
-        if installed_md.exists() {
-            installed_skills.push(name.to_string());
-            let bundled_md = bundled_skills_root.join(name).join("SKILL.md");
-            if bundled_md.exists() {
-                let a = fs::read_to_string(&installed_md)
-                    .unwrap_or_default()
-                    .replace("\r\n", "\n");
-                let b = fs::read_to_string(&bundled_md)
-                    .unwrap_or_default()
-                    .replace("\r\n", "\n");
-                if a != b {
-                    all_skills_match_bundled = false;
-                }
-            }
-        } else {
-            all_skills_match_bundled = false;
-        }
-    }
-    let skills_installed = installed_skills.len() == SKILL_NAMES.len();
-    let skills_up_to_date = skills_installed && all_skills_match_bundled;
+    let (installed_skills, skills_installed, skills_up_to_date) =
+        inspect_skills_against_source(&skills_dir, skills_source);
 
     // 3. Inspect scheduled automations (sidecars)
     let sidecars_dir = config_dir.join("sidecars");
@@ -667,6 +622,18 @@ pub fn inspect_antigravity_setup_in(
     }
 }
 
+pub fn inspect_antigravity_setup_in(
+    config_dir: &Path,
+    bridge_binary_path: &Path,
+    bundled_skills_root: &Path,
+) -> AntigravitySetupStatus {
+    inspect_antigravity_setup_with_source(
+        config_dir,
+        bridge_binary_path,
+        BundledSkillsSource::Directory(bundled_skills_root),
+    )
+}
+
 pub fn inspect_antigravity_setup(
     bridge_binary_path: &Path,
     bundled_skills_root: &Path,
@@ -678,18 +645,29 @@ pub fn inspect_antigravity_setup(
     )
 }
 
+pub fn inspect_antigravity_setup_from_source(
+    bridge_binary_path: &Path,
+    skills_source: BundledSkillsSource<'_>,
+) -> AntigravitySetupStatus {
+    inspect_antigravity_setup_with_source(
+        &default_antigravity_config_dir(),
+        bridge_binary_path,
+        skills_source,
+    )
+}
+
 /// Runs the complete one-click setup: writes MCP config, exports bundled skills, writes
 /// both scheduled automations, and returns a refreshed live inspection status.
-pub fn run_one_click_setup_in(
+pub fn run_one_click_setup_with_source(
     config_dir: &Path,
     bridge_binary_path: &Path,
-    bundled_skills_root: &Path,
+    skills_source: BundledSkillsSource<'_>,
     cfg: &AutomationScheduleConfig,
 ) -> CoreResult<OneClickSetupResult> {
     let mcp = write_mcp_config(&config_dir.join("mcp_config.json"), bridge_binary_path)?;
-    let skills = export_bundled_skills(bundled_skills_root, &config_dir.join("skills"))?;
+    let skills = export_skills_from_source(skills_source, &config_dir.join("skills"))?;
     let automations = write_antigravity_automations_in(&config_dir.join("sidecars"), cfg)?;
-    let status = inspect_antigravity_setup_in(config_dir, bridge_binary_path, bundled_skills_root);
+    let status = inspect_antigravity_setup_with_source(config_dir, bridge_binary_path, skills_source);
 
     Ok(OneClickSetupResult {
         mcp,
@@ -697,6 +675,20 @@ pub fn run_one_click_setup_in(
         automations,
         status,
     })
+}
+
+pub fn run_one_click_setup_in(
+    config_dir: &Path,
+    bridge_binary_path: &Path,
+    bundled_skills_root: &Path,
+    cfg: &AutomationScheduleConfig,
+) -> CoreResult<OneClickSetupResult> {
+    run_one_click_setup_with_source(
+        config_dir,
+        bridge_binary_path,
+        BundledSkillsSource::Directory(bundled_skills_root),
+        cfg,
+    )
 }
 
 pub fn run_one_click_setup(
@@ -712,22 +704,17 @@ pub fn run_one_click_setup(
     )
 }
 
-fn copy_dir_recursive(src: &Path, dst: &Path) -> CoreResult<usize> {
-    fs::create_dir_all(dst)?;
-    let mut count = 0usize;
-    for entry in fs::read_dir(src)? {
-        let entry = entry?;
-        let file_type = entry.file_type()?;
-        let src_path = entry.path();
-        let dst_path = dst.join(entry.file_name());
-        if file_type.is_dir() {
-            count += copy_dir_recursive(&src_path, &dst_path)?;
-        } else if file_type.is_file() {
-            fs::copy(&src_path, &dst_path)?;
-            count += 1;
-        }
-    }
-    Ok(count)
+pub fn run_one_click_setup_from_source(
+    bridge_binary_path: &Path,
+    skills_source: BundledSkillsSource<'_>,
+    cfg: &AutomationScheduleConfig,
+) -> CoreResult<OneClickSetupResult> {
+    run_one_click_setup_with_source(
+        &default_antigravity_config_dir(),
+        bridge_binary_path,
+        skills_source,
+        cfg,
+    )
 }
 
 #[cfg(test)]

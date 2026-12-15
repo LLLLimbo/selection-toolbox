@@ -128,7 +128,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const flash = (msg: string) => {
     setNotice(msg);
-    window.setTimeout(() => setNotice(null), 4000);
+    const duration = msg.includes("失败") ? 8000 : 4000;
+    window.setTimeout(() => setNotice((prev) => (prev === msg ? null : prev)), duration);
   };
 
   const handleSaveSettings = async () => {
@@ -195,11 +196,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         {notice && (
           <div
             className="max-w-[660px] mx-auto mb-4 rounded-xl px-4 py-2.5 text-[12.5px] font-medium"
-            style={{
-              background: "rgba(16, 185, 129, 0.14)",
-              border: "1px solid rgba(16, 185, 129, 0.26)",
-              color: "var(--text-primary)",
-            }}
+            style={
+              notice.includes("失败")
+                ? {
+                    background: "rgba(239, 68, 68, 0.12)",
+                    border: "1px solid rgba(239, 68, 68, 0.3)",
+                    color: "var(--text-primary)",
+                  }
+                : {
+                    background: "rgba(16, 185, 129, 0.14)",
+                    border: "1px solid rgba(16, 185, 129, 0.26)",
+                    color: "var(--text-primary)",
+                  }
+            }
           >
             {notice}
           </div>
@@ -999,6 +1008,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         `一键配置完成！已同步连接、${res.skills.exported_skills.length} 套选品方案与 ${res.automations.automations.length} 个定时任务。`
                       );
                     } catch (e) {
+                      await refreshAntigravityStatus(false);
                       flash(`一键配置失败：${String(e)}`);
                     } finally {
                       setSetupBusy(false);

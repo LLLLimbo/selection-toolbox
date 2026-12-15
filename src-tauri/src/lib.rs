@@ -1,4 +1,5 @@
 mod background;
+mod bundled_skills;
 mod commands;
 mod state;
 
@@ -256,6 +257,12 @@ fn resolve_bundled_skills_dir(resource_dir: Option<PathBuf>) -> PathBuf {
             candidates.push(dir.join("skills"));
         }
     }
+    #[cfg(debug_assertions)]
+    candidates.push(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("resources")
+            .join("skills"),
+    );
     candidates.push(PathBuf::from("src-tauri/resources/skills"));
 
     for path in &candidates {
