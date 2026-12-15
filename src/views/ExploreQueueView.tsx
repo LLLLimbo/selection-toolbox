@@ -42,7 +42,6 @@ interface ExploreQueueViewProps {
   onToggleTheme: () => void;
   onDecide: (input: DecisionInput) => Promise<void>;
   onUndo: () => Promise<void>;
-  onLoadSample: () => Promise<void>;
   onJumpToPools: () => void;
   onJumpToResearch: (productKey?: string) => void;
   onJumpToHistory?: () => void;
@@ -60,7 +59,6 @@ export const ExploreQueueView: React.FC<ExploreQueueViewProps> = ({
   onToggleTheme,
   onDecide,
   onUndo,
-  onLoadSample,
   onJumpToPools,
   onJumpToResearch,
   onJumpToHistory,
@@ -606,19 +604,11 @@ export const ExploreQueueView: React.FC<ExploreQueueViewProps> = ({
           />
           <h2 className="text-[18px] font-semibold mb-1.5">等待今日选品推荐</h2>
           <p
-            className="text-[13px] mb-5 leading-relaxed"
+            className="text-[13px] leading-relaxed"
             style={{ color: "var(--text-secondary)" }}
           >
-            每天早上 07:30 自动选品任务会为您筛出当日 Ozon 跨境标杆新品；也可以先载入演示样本体验操作流程。
+            每天早上 07:30 自动选品任务会为您筛出当日 Ozon 跨境标杆新品，推送后将自动显示在此处。
           </p>
-          <button
-            type="button"
-            onClick={() => void onLoadSample()}
-            className="px-5 py-2.5 rounded-xl text-[13px] font-semibold text-white border-0 cursor-pointer"
-            style={{ background: "var(--accent-blue)" }}
-          >
-            载入演示样本体验
-          </button>
         </div>
       ) : viewMode === "list" ? (
         /* ==================== MODE B: FULL 30-PRODUCT LIST TABLE ==================== */

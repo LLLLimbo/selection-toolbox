@@ -149,7 +149,6 @@ pub fn run() {
             commands::inspect_antigravity_setup,
             commands::write_antigravity_automations,
             commands::run_antigravity_one_click_setup,
-            commands::load_sample_preview_data,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Ozon Selection desktop application")

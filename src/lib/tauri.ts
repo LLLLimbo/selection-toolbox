@@ -66,7 +66,6 @@ export const api = {
   submitDecision: (input: DecisionInput) =>
     invoke<DecisionRecord>("submit_decision", { input }),
   undoLastDecision: () => invoke<DecisionRecord | null>("undo_last_decision"),
-  loadSamplePreviewData: () => invoke<number>("load_sample_preview_data"),
 
   listRecRuns: (limit?: number) =>
     invoke<RecRunSummary[]>("list_rec_runs", { limit: limit ?? 60 }),

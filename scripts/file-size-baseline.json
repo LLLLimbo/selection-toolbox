@@ -7,7 +7,7 @@
     "src/views/DeepResearchView.tsx": 1700,
     "src/views/SettingsView.tsx": 1350,
     "crates/core/src/dianxiaomi.rs": 1350,
-    "src-tauri/src/commands.rs": 1050,
+    "src-tauri/src/commands.rs": 820,
     "crates/core/src/antigravity.rs": 900,
     "crates/core/src/models.rs": 900,
     "src/views/HistoryReportsView.tsx": 800,

@@ -87,7 +87,6 @@ describe("ExploreQueueView", () => {
         onToggleTheme={vi.fn()}
         onDecide={onDecide}
         onUndo={vi.fn().mockResolvedValue(undefined)}
-        onLoadSample={vi.fn().mockResolvedValue(undefined)}
         onJumpToPools={vi.fn()}
         onJumpToResearch={vi.fn()}
       />
@@ -119,7 +118,6 @@ describe("ExploreQueueView", () => {
         onToggleTheme={vi.fn()}
         onDecide={onDecide}
         onUndo={vi.fn().mockResolvedValue(undefined)}
-        onLoadSample={vi.fn().mockResolvedValue(undefined)}
         onJumpToPools={vi.fn()}
         onJumpToResearch={vi.fn()}
       />
@@ -153,7 +151,6 @@ describe("ExploreQueueView", () => {
         onToggleTheme={vi.fn()}
         onDecide={onDecide}
         onUndo={vi.fn().mockResolvedValue(undefined)}
-        onLoadSample={vi.fn().mockResolvedValue(undefined)}
         onJumpToPools={vi.fn()}
         onJumpToResearch={vi.fn()}
       />

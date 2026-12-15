@@ -365,10 +365,6 @@ export const App: React.FC = () => {
               onToggleTheme={() => void handleToggleTheme()}
               onDecide={handleDecide}
               onUndo={handleUndo}
-              onLoadSample={async () => {
-                await api.loadSamplePreviewData();
-                await refreshAll();
-              }}
               onJumpToPools={() => setActiveTab("pools")}
               onJumpToResearch={(pk) => handleJumpToResearchReport(pk)}
               onJumpToHistory={() => setActiveTab("history")}
