@@ -8,7 +8,7 @@ use crate::error::{CoreError, CoreResult};
 use crate::html_export::write_run_html_report;
 use crate::images::ImageCache;
 use crate::models::*;
-use chrono::{Datelike, Duration, NaiveDate, Utc};
+use chrono::{Duration, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::{Row, Sqlite};
@@ -241,6 +241,7 @@ impl AppService {
         settings.rec_count = settings.rec_count.clamp(5, 100);
         settings.pass_cooldown_days = settings.pass_cooldown_days.clamp(1, 365);
         settings.watch_remind_days = settings.watch_remind_days.clamp(1, 90);
+        settings.insight_interval_days = settings.insight_interval_days.clamp(1, 90);
         settings.max_running = settings.max_running.clamp(1, 5);
         settings.target_categories =
             crate::category_scope::sanitize_target_categories(settings.target_categories);
@@ -626,14 +627,22 @@ impl AppService {
         let calibration = self.get_calibration().await?;
         let feedback = self.get_feedback_summary().await?;
 
-        // Monday insight check: due if today is Monday and no insight saved in last 5 days
-        let recent_insight: (i64,) = sqlx::query_as(
-            "SELECT COUNT(*) FROM rec_runs WHERE insight_json IS NOT NULL AND run_date >= ?",
+        // Configurable market insight cycle: due if no previous insight exists or
+        // elapsed days since last saved insight >= configured insight_interval_days.
+        let insight_interval_days = settings.insight_interval_days.clamp(1, 90);
+        let last_insight_date: (Option<String>,) = sqlx::query_as(
+            "SELECT MAX(run_date) FROM rec_runs WHERE insight_json IS NOT NULL AND run_date <= ?",
         )
-        .bind((today - Duration::days(5)).format("%Y-%m-%d").to_string())
+        .bind(&run_date)
         .fetch_one(self.db.pool())
         .await?;
-        let insight_due = today.weekday() == chrono::Weekday::Mon && recent_insight.0 == 0;
+        let insight_due = match last_insight_date.0.as_deref() {
+            None => true,
+            Some(last_str) => match NaiveDate::parse_from_str(last_str, "%Y-%m-%d") {
+                Ok(last_date) => (today - last_date).num_days() >= insight_interval_days,
+                Err(_) => true,
+            },
+        };
 
         let _ = self
             .log_audit(caller, "get_run_context", Some(purpose), "ok", None)
@@ -647,6 +656,7 @@ impl AppService {
                 pass_cooldown_days: settings.pass_cooldown_days,
                 resurface_sales_growth_pct: settings.resurface_sales_growth_pct,
                 watch_remind_days: settings.watch_remind_days,
+                insight_interval_days,
                 max_running: settings.max_running,
                 category_scope_enabled: settings.category_scope_enabled,
                 target_categories: settings.target_categories,

@@ -31,12 +31,10 @@ const defaultSettings: AppSettings = {
   pass_cooldown_days: 90,
   resurface_sales_growth_pct: 50,
   watch_remind_days: 14,
+  insight_interval_days: 7,
   max_running: 1,
   timezone: "Asia/Shanghai",
   confirm_credential_dispatch: false,
-  theme: "light",
-  reduced_transparency: false,
-  reduced_motion: false,
   autostart: true,
   category_scope_enabled: false,
   target_categories: [],
@@ -207,5 +205,56 @@ describe("SettingsView One-Click Antigravity Auto-Setup", () => {
       expect(screen.getByText(/检测到 2 个已授权 Ozon 店铺/)).toBeInTheDocument();
     });
     expect(onRefreshAll).toHaveBeenCalledTimes(2);
+  });
+
+  it("places configurable insight cycle and disabled-by-default advanced selection mode in General, and removes glass/motion toggles", async () => {
+    const onSaveSettings = vi.fn().mockResolvedValue(undefined);
+    render(
+      <SettingsView
+        initialSection="general"
+        settings={defaultSettings}
+        credentials={[]}
+        lastMcpEvent={null}
+        onSaveSettings={onSaveSettings}
+        onRefreshAll={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+
+    // Removed toggles must not exist
+    expect(screen.queryByText(/降低毛玻璃透明度/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/减弱界面动效/)).not.toBeInTheDocument();
+
+    // Advanced selection mode is now in General, collapsed and disabled by default
+    const advBtn = screen.getByRole("button", { name: /高级选品模式/ });
+    expect(advBtn).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByText(/未开启 · 全类目自动选品/)).toBeInTheDocument();
+    fireEvent.click(advBtn);
+    expect(screen.getByLabelText("启用限定类目选品")).not.toBeChecked();
+
+    // Insight interval cycle defaults to 7 days and supports presets + custom values
+    const cycleInput = screen.getByLabelText("市场大盘分析报告周期（天）") as HTMLInputElement;
+    expect(cycleInput.value).toBe("7");
+
+    fireEvent.click(screen.getByRole("button", { name: "每 3 天" }));
+    expect(cycleInput.value).toBe("3");
+
+    fireEvent.change(cycleInput, { target: { value: "10" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存设置" }));
+
+    await waitFor(() => {
+      expect(onSaveSettings).toHaveBeenCalledWith(
+        expect.objectContaining({
+          insight_interval_days: 10,
+          category_scope_enabled: false,
+        })
+      );
+    });
+
+    // Switch to wizard ("自动选品任务"): Advanced selection mode must NOT appear there
+    fireEvent.click(screen.getByRole("button", { name: "自动选品任务" }));
+    await waitFor(() => {
+      expect(screen.getByText("自动选品环境一键配置")).toBeInTheDocument();
+    });
+    expect(screen.queryByRole("button", { name: /高级选品模式/ })).not.toBeInTheDocument();
   });
 });

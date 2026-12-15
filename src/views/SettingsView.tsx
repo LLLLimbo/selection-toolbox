@@ -26,7 +26,7 @@ import type {
   DriveSnapshotEntry,
 } from "../types/api";
 import { api } from "../lib/tauri";
-import { TargetCategoryPanel } from "../components/TargetCategoryPanel";
+import { GeneralSettingsSection } from "../components/GeneralSettingsSection";
 
 type SettingsSection =
   | "general"
@@ -224,113 +224,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         {/* Section 1: General & Recommendation Settings */}
         {section === "general" && (
-          <div className="max-w-[640px] mx-auto flex flex-col gap-5">
-            <h2 className="text-[18px] font-semibold">常规与推荐参数</h2>
-            <div className="glass-l2 rounded-2xl p-5 flex flex-col gap-4">
-              <div className="grid grid-cols-2 gap-4">
-                <label className="flex flex-col gap-1.5 text-[12.5px]">
-                  <span style={{ color: "var(--text-secondary)" }}>每日推荐条数 N（5–100）</span>
-                  <input
-                    type="number"
-                    min={5}
-                    max={100}
-                    value={draft.rec_count}
-                    onChange={(e) => setDraft({ ...draft, rec_count: Number(e.target.value) })}
-                    className="opaque-input rounded-xl px-3 py-2 num"
-                  />
-                </label>
-
-                <label className="flex flex-col gap-1.5 text-[12.5px]">
-                  <span style={{ color: "var(--text-secondary)" }}>不感兴趣去重窗口（天）</span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={365}
-                    value={draft.pass_cooldown_days}
-                    onChange={(e) =>
-                      setDraft({ ...draft, pass_cooldown_days: Number(e.target.value) })
-                    }
-                    className="opaque-input rounded-xl px-3 py-2 num"
-                  />
-                </label>
-
-                <label className="flex flex-col gap-1.5 text-[12.5px]">
-                  <span style={{ color: "var(--text-secondary)" }}>数据显著变化复苏阈值（%）</span>
-                  <input
-                    type="number"
-                    min={10}
-                    max={500}
-                    value={draft.resurface_sales_growth_pct}
-                    onChange={(e) =>
-                      setDraft({
-                        ...draft,
-                        resurface_sales_growth_pct: Number(e.target.value),
-                      })
-                    }
-                    className="opaque-input rounded-xl px-3 py-2 num"
-                  />
-                </label>
-
-                <label className="flex flex-col gap-1.5 text-[12.5px]">
-                  <span style={{ color: "var(--text-secondary)" }}>观察池超时提醒（天）</span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={90}
-                    value={draft.watch_remind_days}
-                    onChange={(e) =>
-                      setDraft({ ...draft, watch_remind_days: Number(e.target.value) })
-                    }
-                    className="opaque-input rounded-xl px-3 py-2 num"
-                  />
-                </label>
-              </div>
-
-              <div
-                className="flex flex-col gap-2.5 pt-3"
-                style={{ borderTop: "1px solid var(--border-subtle)" }}
-              >
-                <label className="flex items-center justify-between text-[13px] cursor-pointer">
-                  <span>降低毛玻璃透明度（无障碍高对比纯色）</span>
-                  <input
-                    type="checkbox"
-                    checked={draft.reduced_transparency}
-                    onChange={(e) =>
-                      setDraft({ ...draft, reduced_transparency: e.target.checked })
-                    }
-                  />
-                </label>
-                <label className="flex items-center justify-between text-[13px] cursor-pointer">
-                  <span>减弱界面动效</span>
-                  <input
-                    type="checkbox"
-                    checked={draft.reduced_motion}
-                    onChange={(e) => setDraft({ ...draft, reduced_motion: e.target.checked })}
-                  />
-                </label>
-                <label className="flex items-center justify-between text-[13px] cursor-pointer">
-                  <span>自动选品登录 Seerfar 前弹窗确认（无人值守请保持关闭）</span>
-                  <input
-                    type="checkbox"
-                    checked={draft.confirm_credential_dispatch}
-                    onChange={(e) =>
-                      setDraft({ ...draft, confirm_credential_dispatch: e.target.checked })
-                    }
-                  />
-                </label>
-              </div>
-
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => void handleSaveSettings()}
-                className="self-start px-5 py-2 rounded-xl text-[13px] font-semibold text-white border-0 cursor-pointer"
-                style={{ background: "var(--accent-blue)" }}
-              >
-                {saving ? "保存中..." : "保存设置"}
-              </button>
-            </div>
-          </div>
+          <GeneralSettingsSection
+            draft={draft}
+            saving={saving}
+            categoryScopeDirty={categoryScopeDirty}
+            onChangeDraft={setDraft}
+            onSave={handleSaveSettings}
+          />
         )}
 
         {/* Section 2: Economics & Fee Tables */}
@@ -1007,17 +907,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 )}
               </div>
             </div>
-
-            {/* Advanced Mode: Category-Scoped Selection (Collapsed by Default) */}
-            <TargetCategoryPanel
-              enabled={draft.category_scope_enabled}
-              categories={draft.target_categories}
-              defaultRecCount={draft.rec_count}
-              saving={saving}
-              dirty={categoryScopeDirty}
-              onChange={(next) => setDraft({ ...draft, ...next })}
-              onSave={handleSaveSettings}
-            />
 
             {/* Plain-Language Final Step Reminder */}
             {(setupJustCompleted || setupStatus?.all_ready) && (

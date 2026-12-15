@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Download, FolderOpen, FileText, Sun, Moon } from "lucide-react";
+import { Download, FolderOpen, FileText } from "lucide-react";
 import { MarketInsightPanel } from "../components/MarketInsightPanel";
 import type {
   ExploreCardItem,
@@ -7,14 +7,14 @@ import type {
   InsightHistoryEntry,
 } from "../types/api";
 import { api } from "../lib/tauri";
+import { formatInsightCycleLabel } from "../lib/systemTheme";
 
 interface MarketDashboardViewProps {
   insights: InsightHistoryEntry[];
   fallbackInsight?: Record<string, any> | null;
   fallbackRunDate?: string | null;
   products: ExploreCardItem[];
-  theme: "light" | "dark";
-  onToggleTheme: () => void;
+  insightIntervalDays?: number;
   onJumpToProduct: (productKey: string) => void;
   onJumpToQueue: () => void;
 }
@@ -24,8 +24,7 @@ export const MarketDashboardView: React.FC<MarketDashboardViewProps> = ({
   fallbackInsight,
   fallbackRunDate,
   products,
-  theme,
-  onToggleTheme,
+  insightIntervalDays = 7,
   onJumpToProduct,
   onJumpToQueue,
 }) => {
@@ -69,7 +68,7 @@ export const MarketDashboardView: React.FC<MarketDashboardViewProps> = ({
         <div>
           <h1 className="text-[17px] font-bold">市场大盘洞察</h1>
           <p className="text-[12px]" style={{ color: "var(--text-muted)" }}>
-            每周一更新俄语区核心大盘数据、高增类目、4 个月消费日历与税费汇率预警
+            {formatInsightCycleLabel(insightIntervalDays)}更新俄语区核心大盘数据、高增类目、4 个月消费日历与税费汇率预警
           </p>
         </div>
 
@@ -113,20 +112,6 @@ export const MarketDashboardView: React.FC<MarketDashboardViewProps> = ({
               <span>{exporting ? "导出中..." : "导出网页版报告"}</span>
             </button>
           )}
-
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            title={theme === "light" ? "切换深色模式" : "切换浅色模式"}
-            className="p-2 rounded-xl cursor-pointer"
-            style={{
-              background: "var(--pill-bg)",
-              border: "1px solid var(--border-subtle)",
-              color: "var(--text-secondary)",
-            }}
-          >
-            {theme === "light" ? <Moon size={14} /> : <Sun size={14} />}
-          </button>
         </div>
       </header>
 
@@ -184,6 +169,7 @@ export const MarketDashboardView: React.FC<MarketDashboardViewProps> = ({
             insight={effectiveInsight}
             runDate={effectiveDate}
             products={products}
+            insightIntervalDays={insightIntervalDays}
             onJumpToProduct={onJumpToProduct}
             onJumpToQueue={onJumpToQueue}
           />

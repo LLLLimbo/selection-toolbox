@@ -1,6 +1,7 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type {
   AntigravitySetupStatus,
@@ -72,6 +73,35 @@ export async function subscribeAppEvents(
   return listen<Record<string, any>>("ozon-event", (event) => {
     handler(event.payload);
   });
+}
+
+export async function getNativeWindowTheme(): Promise<"light" | "dark" | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  try {
+    const t = await getCurrentWindow().theme();
+    return t === "dark" || t === "light" ? t : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function subscribeNativeThemeChanged(
+  handler: (theme: "light" | "dark") => void
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  try {
+    return await getCurrentWindow().onThemeChanged(({ payload }) => {
+      if (payload === "dark" || payload === "light") {
+        handler(payload);
+      }
+    });
+  } catch {
+    return () => {};
+  }
 }
 
 export const api = {

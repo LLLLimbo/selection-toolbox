@@ -11,12 +11,14 @@ import {
   Building2,
 } from "lucide-react";
 import { openExternalUrl } from "../lib/tauri";
+import { formatInsightCycleLabel } from "../lib/systemTheme";
 import type { ExploreCardItem } from "../types/api";
 
 interface MarketInsightPanelProps {
   insight: Record<string, any> | null | undefined;
   runDate?: string | null;
   products?: ExploreCardItem[];
+  insightIntervalDays?: number;
   onJumpToProduct?: (productKey: string) => void;
   onJumpToQueue?: () => void;
 }
@@ -25,6 +27,7 @@ export const MarketInsightPanel: React.FC<MarketInsightPanelProps> = ({
   insight,
   runDate,
   products = [],
+  insightIntervalDays = 7,
   onJumpToProduct,
   onJumpToQueue,
 }) => {
@@ -39,7 +42,7 @@ export const MarketInsightPanel: React.FC<MarketInsightPanelProps> = ({
         />
         <h3 className="text-[16px] font-semibold mb-1.5">暂无市场大盘洞察</h3>
         <p className="text-[13px]" style={{ color: "var(--text-secondary)" }}>
-          每周一自动选品会生成最新一期完整俄语区市场大盘（含高增跨境类目、未来 4 个月消费日历、税费与汇率预警）。
+          自动选品将按设定周期（当前：{formatInsightCycleLabel(insightIntervalDays)}）生成最新一期完整俄语区市场大盘（含高增跨境类目、未来 4 个月消费日历、税费与汇率预警）。
         </p>
       </div>
     );

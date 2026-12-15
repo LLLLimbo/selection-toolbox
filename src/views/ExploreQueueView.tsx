@@ -5,8 +5,6 @@ import {
   ImageOff,
   Star,
   Sparkles,
-  Sun,
-  Moon,
   Filter,
   TrendingUp,
   X,
@@ -36,10 +34,8 @@ import { ProductDetailDrawer } from "../components/ProductDetailDrawer";
 
 interface ExploreQueueViewProps {
   queue: TodayQueueResponse | null;
-  theme: "light" | "dark";
   focusProductKey?: string | null;
   onClearFocus?: () => void;
-  onToggleTheme: () => void;
   onDecide: (input: DecisionInput) => Promise<void>;
   onUndo: () => Promise<void>;
   onJumpToPools: () => void;
@@ -53,10 +49,8 @@ type ListSort = "rank" | "score" | "ceiling" | "sales" | "price";
 
 export const ExploreQueueView: React.FC<ExploreQueueViewProps> = ({
   queue,
-  theme,
   focusProductKey,
   onClearFocus,
-  onToggleTheme,
   onDecide,
   onUndo,
   onJumpToPools,
@@ -576,20 +570,6 @@ export const ExploreQueueView: React.FC<ExploreQueueViewProps> = ({
               <span>{exporting ? "导出中..." : "导出网页版"}</span>
             </button>
           )}
-
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            title={theme === "light" ? "切换深色模式" : "切换浅色模式"}
-            className="p-2 rounded-full cursor-pointer"
-            style={{
-              background: "var(--pill-bg)",
-              border: "1px solid var(--border-subtle)",
-              color: "var(--text-secondary)",
-            }}
-          >
-            {theme === "light" ? <Moon size={14} /> : <Sun size={14} />}
-          </button>
         </div>
       </header>
 

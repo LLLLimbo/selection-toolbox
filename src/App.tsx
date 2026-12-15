@@ -14,6 +14,10 @@ import {
   subscribeAppEvents,
 } from "./lib/tauri";
 import { APP_VERSION } from "./lib/version";
+import {
+  subscribeSystemAccessibilityPrefs,
+  subscribeSystemTheme,
+} from "./lib/systemTheme";
 import type {
   AntigravitySetupStatus,
   AppSettings,
@@ -37,12 +41,10 @@ const DEFAULT_SETTINGS: AppSettings = {
   pass_cooldown_days: 90,
   resurface_sales_growth_pct: 50,
   watch_remind_days: 14,
+  insight_interval_days: 7,
   max_running: 1,
   timezone: "Asia/Shanghai",
   confirm_credential_dispatch: false,
-  theme: "light",
-  reduced_transparency: false,
-  reduced_motion: false,
   autostart: true,
   category_scope_enabled: false,
   target_categories: [],
@@ -178,40 +180,15 @@ export const App: React.FC = () => {
     };
   }, [refreshAll]);
 
-  // Apply theme & accessibility tokens to document root
+  // Automatically follow OS light/dark theme and system accessibility preferences
   useEffect(() => {
-    const root = document.documentElement;
-    root.setAttribute("data-theme", settings.theme);
-
-    const sysReduceMotion =
-      typeof window !== "undefined" &&
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const sysReduceTransparency =
-      typeof window !== "undefined" &&
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(prefers-reduced-transparency: reduce)").matches;
-
-    root.setAttribute(
-      "data-reduced-transparency",
-      String(settings.reduced_transparency || sysReduceTransparency)
-    );
-    root.setAttribute(
-      "data-reduced-motion",
-      String(settings.reduced_motion || sysReduceMotion)
-    );
-  }, [settings.theme, settings.reduced_transparency, settings.reduced_motion]);
-
-  const handleToggleTheme = async () => {
-    const next: AppSettings = {
-      ...settings,
-      theme: settings.theme === "light" ? "dark" : "light",
+    const unsubTheme = subscribeSystemTheme(() => {});
+    const unsubA11y = subscribeSystemAccessibilityPrefs();
+    return () => {
+      unsubTheme();
+      unsubA11y();
     };
-    setSettings(next);
-    if (isTauriRuntime()) {
-      await api.updateSettings(next).catch(() => {});
-    }
-  };
+  }, []);
 
   const handleSaveSettings = async (next: AppSettings) => {
     const saved = isTauriRuntime() ? await api.updateSettings(next) : next;
@@ -360,8 +337,7 @@ export const App: React.FC = () => {
               fallbackInsight={queue?.insight}
               fallbackRunDate={queue?.run_date}
               products={allTodayProducts}
-              theme={settings.theme}
-              onToggleTheme={() => void handleToggleTheme()}
+              insightIntervalDays={settings.insight_interval_days}
               onJumpToProduct={handleJumpToProduct}
               onJumpToQueue={() => setActiveTab("explore")}
             />
@@ -370,10 +346,8 @@ export const App: React.FC = () => {
           {activeTab === "explore" && (
             <ExploreQueueView
               queue={queue}
-              theme={settings.theme}
               focusProductKey={focusExploreKey}
               onClearFocus={() => setFocusExploreKey(null)}
-              onToggleTheme={() => void handleToggleTheme()}
               onDecide={handleDecide}
               onUndo={handleUndo}
               onJumpToPools={() => setActiveTab("pools")}

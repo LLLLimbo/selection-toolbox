@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 :root {
+  color-scheme: light;
   --bg-canvas: radial-gradient(circle at 18% 20%, rgba(167, 210, 255, 0.34), transparent 45%),
                radial-gradient(circle at 84% 78%, rgba(186, 230, 214, 0.30), transparent 46%),
                linear-gradient(135deg, #edf2f8 0%, #f5f7fa 52%, #e9eef5 100%);
@@ -32,6 +33,7 @@
 }
 
 [data-theme="dark"] {
+  color-scheme: dark;
   --bg-canvas: radial-gradient(circle at 18% 20%, rgba(56, 114, 180, 0.24), transparent 46%),
                radial-gradient(circle at 82% 78%, rgba(16, 120, 96, 0.18), transparent 46%),
                linear-gradient(135deg, #0d121b 0%, #111824 55%, #0c1018 100%);

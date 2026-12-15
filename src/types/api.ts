@@ -44,12 +44,10 @@ export interface AppSettings {
   pass_cooldown_days: number;
   resurface_sales_growth_pct: number;
   watch_remind_days: number;
+  insight_interval_days: number;
   max_running: number;
   timezone: string;
   confirm_credential_dispatch: boolean;
-  theme: "light" | "dark";
-  reduced_transparency: boolean;
-  reduced_motion: boolean;
   autostart: boolean;
   category_scope_enabled: boolean;
   target_categories: TargetCategoryRule[];

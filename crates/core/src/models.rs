@@ -17,18 +17,23 @@ pub const PASS_REASON_CODES: &[(&str, &str)] = &[
     ("other", "其他（必须填写说明）"),
 ];
 
+pub const DEFAULT_INSIGHT_INTERVAL_DAYS: i64 = 7;
+
+fn default_insight_interval_days() -> i64 {
+    DEFAULT_INSIGHT_INTERVAL_DAYS
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppSettings {
     pub rec_count: i64,
     pub pass_cooldown_days: i64,
     pub resurface_sales_growth_pct: f64,
     pub watch_remind_days: i64,
+    #[serde(default = "default_insight_interval_days")]
+    pub insight_interval_days: i64,
     pub max_running: i64,
     pub timezone: String,
     pub confirm_credential_dispatch: bool,
-    pub theme: String,
-    pub reduced_transparency: bool,
-    pub reduced_motion: bool,
     pub autostart: bool,
     #[serde(default)]
     pub category_scope_enabled: bool,
@@ -44,12 +49,10 @@ impl Default for AppSettings {
             pass_cooldown_days: 90,
             resurface_sales_growth_pct: 50.0,
             watch_remind_days: 14,
+            insight_interval_days: DEFAULT_INSIGHT_INTERVAL_DAYS,
             max_running: 1,
             timezone: "Asia/Shanghai".to_string(),
             confirm_credential_dispatch: false,
-            theme: "light".to_string(),
-            reduced_transparency: false,
-            reduced_motion: false,
             autostart: true,
             category_scope_enabled: false,
             target_categories: Vec::new(),
@@ -171,6 +174,8 @@ pub struct ContextSettings {
     pub pass_cooldown_days: i64,
     pub resurface_sales_growth_pct: f64,
     pub watch_remind_days: i64,
+    #[serde(default = "default_insight_interval_days")]
+    pub insight_interval_days: i64,
     pub max_running: i64,
     #[serde(default)]
     pub category_scope_enabled: bool,

@@ -327,3 +327,90 @@ async fn test_dianxiaomi_sign_sanitization_and_clock_skew_retry() {
     assert_eq!(shops.len(), 1);
     assert_eq!(calls.load(Ordering::SeqCst), 2);
 }
+
+#[tokio::test]
+async fn test_configurable_insight_interval_days_and_due_calculation() {
+    use chrono::{Duration, Utc};
+    use ozon_sel_core::models::AppSettings;
+
+    let db = Database::open_in_memory().await.unwrap();
+    let pool = db.pool().clone();
+    let secrets = Arc::new(MemorySecretStore::new());
+    let service = AppService::new(db, secrets, None);
+
+    // 1. Default settings: insight_interval_days = 7, category_scope_enabled = false
+    let defaults = service.get_settings().await.unwrap();
+    assert_eq!(defaults.insight_interval_days, 7);
+    assert!(!defaults.category_scope_enabled);
+
+    // 2. With no prior insight, insight_due is true immediately
+    let ctx_empty = service.get_run_context("daily", "test").await.unwrap();
+    assert!(ctx_empty.insight_due);
+    assert_eq!(ctx_empty.settings.insight_interval_days, 7);
+
+    // 3. Clamping bounds (0 -> 1, 200 -> 90)
+    let mut low = defaults.clone();
+    low.insight_interval_days = 0;
+    assert_eq!(service.update_settings(low).await.unwrap().insight_interval_days, 1);
+
+    let mut high = defaults.clone();
+    high.insight_interval_days = 200;
+    assert_eq!(service.update_settings(high).await.unwrap().insight_interval_days, 90);
+
+    // 4. Insert an insight saved 3 days ago
+    let today = Utc::now().date_naive();
+    let three_days_ago = (today - Duration::days(3)).format("%Y-%m-%d").to_string();
+    let now_ts = Utc::now().to_rfc3339();
+    sqlx::query(
+        r#"INSERT INTO rec_runs (run_id, run_date, requested, actual_count, skill_version, status, insight_json, created_at, updated_at)
+           VALUES ('run_3d_ago', ?, 30, 10, '2.1', 'ok', '{"headline":"test"}', ?, ?)"#,
+    )
+    .bind(&three_days_ago)
+    .bind(&now_ts)
+    .bind(&now_ts)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // With interval = 7 days: 3 < 7 -> NOT due
+    let weekly = AppSettings {
+        insight_interval_days: 7,
+        ..AppSettings::default()
+    };
+    service.update_settings(weekly).await.unwrap();
+    let ctx_weekly = service.get_run_context("daily", "test").await.unwrap();
+    assert!(!ctx_weekly.insight_due);
+    assert_eq!(ctx_weekly.settings.insight_interval_days, 7);
+
+    // With interval = 3 days: 3 >= 3 -> DUE
+    let three_day = AppSettings {
+        insight_interval_days: 3,
+        ..AppSettings::default()
+    };
+    service.update_settings(three_day).await.unwrap();
+    let ctx_3d = service.get_run_context("daily", "test").await.unwrap();
+    assert!(ctx_3d.insight_due);
+    assert_eq!(ctx_3d.settings.insight_interval_days, 3);
+
+    // 5. After saving today's insight, even interval = 1 day is NOT due again on the same day
+    let today_str = today.format("%Y-%m-%d").to_string();
+    sqlx::query(
+        r#"INSERT INTO rec_runs (run_id, run_date, requested, actual_count, skill_version, status, insight_json, created_at, updated_at)
+           VALUES ('run_today', ?, 30, 10, '2.1', 'ok', '{"headline":"today"}', ?, ?)"#,
+    )
+    .bind(&today_str)
+    .bind(&now_ts)
+    .bind(&now_ts)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let daily = AppSettings {
+        insight_interval_days: 1,
+        ..AppSettings::default()
+    };
+    service.update_settings(daily).await.unwrap();
+    let ctx_daily_same_day = service.get_run_context("daily", "test").await.unwrap();
+    assert!(!ctx_daily_same_day.insight_due);
+    assert_eq!(ctx_daily_same_day.settings.insight_interval_days, 1);
+}

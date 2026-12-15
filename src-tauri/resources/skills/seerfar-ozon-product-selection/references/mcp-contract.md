@@ -37,6 +37,7 @@ Ozon 选品客户端通过 MCP 服务 `ozon-selection` 暴露下列工具。Skil
     "pass_cooldown_days": 90,
     "resurface_sales_growth_pct": 50,
     "watch_remind_days": 14,
+    "insight_interval_days": 7,
     "max_running": 1,
     "category_scope_enabled": false,
     "target_categories": [
@@ -95,7 +96,7 @@ Ozon 选品客户端通过 MCP 服务 `ozon-selection` 暴露下列工具。Skil
 - `exclude.reason`：`passed`（不感兴趣）、`candidate`（候选池）、`developed`（已开发）、`in_research`（调研中）。
 - `pass_reasons_30d.code`：`low_margin` 利润不够、`logistics` 物流不划算、`ip_risk` 侵权或品牌风险、`certification` 需要认证、`competition` 竞争太激烈、`season` 季节不对、`duplicate` 与货盘或在售重复、`other` 其他。
 - `hit` 的定义由客户端计算：上架 60 天内月销达到选品时预测值的 70% 以上，且实际毛利率不低于预测值 5 个百分点以上。
-- `insight_due`：为 `true` 时（默认每周一），每日选品需要附带市场洞察。
+- `insight_due`：由客户端按用户配置的 `settings.insight_interval_days`（默认 7 天）自动计算，为 `true` 时每日选品需要附带市场洞察。
 
 ### `acquire_session_lock({system, holder, ttl_seconds})` / `release_session_lock({system, holder})`
 `system` 固定为 `"seerfar"`。返回 `{acquired, holder, until}`。同一 `holder` 再次调用即为续期。保证同一时间只有一个 Agent 登录 Seerfar，避免互相顶号。拿到锁的任务结束前**必须**释放，出错时也要释放。

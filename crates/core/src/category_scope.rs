@@ -135,6 +135,7 @@ mod tests {
         assert!(!parsed.category_scope_enabled);
         assert!(parsed.target_categories.is_empty());
         assert_eq!(parsed.rec_count, 25);
+        assert_eq!(parsed.insight_interval_days, 7);
     }
 
     #[tokio::test]

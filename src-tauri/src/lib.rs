@@ -100,6 +100,12 @@ pub fn run() {
                 let _ = window.hide();
                 api.prevent_close();
             }
+            #[cfg(target_os = "windows")]
+            if let WindowEvent::ThemeChanged(theme) = event {
+                use window_vibrancy::apply_mica;
+                let is_dark = matches!(theme, tauri::Theme::Dark);
+                let _ = apply_mica(window, Some(is_dark));
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_today_queue,
@@ -182,7 +188,11 @@ fn apply_platform_vibrancy(window: &tauri::WebviewWindow) -> String {
         use window_vibrancy::apply_mica;
         // On Windows 11 apply_mica succeeds; on Windows 10 it returns Err and we gracefully
         // fall back to CSS backdrop-filter over L0 ambient canvas (never Acrylic).
-        if apply_mica(window, None).is_ok() {
+        let is_dark = window
+            .theme()
+            .ok()
+            .map(|t| matches!(t, tauri::Theme::Dark));
+        if apply_mica(window, is_dark).is_ok() {
             return "windows-mica".to_string();
         }
     }

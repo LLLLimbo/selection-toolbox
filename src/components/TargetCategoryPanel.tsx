@@ -197,7 +197,7 @@ export const TargetCategoryPanel: React.FC<TargetCategoryPanelProps> = ({
           >
             {activeScope
               ? `已限定 ${categories.length} 个类目 · 目标共 ${totalQuota} 款`
-              : `全类目自动选品（默认每日 ${defaultRecCount} 款）`}
+              : `未开启 · 全类目自动选品（默认每日 ${defaultRecCount} 款）`}
           </span>
           <ChevronDown
             size={15}

@@ -83,8 +83,6 @@ describe("ExploreQueueView", () => {
     render(
       <ExploreQueueView
         queue={sampleQueue}
-        theme="light"
-        onToggleTheme={vi.fn()}
         onDecide={onDecide}
         onUndo={vi.fn().mockResolvedValue(undefined)}
         onJumpToPools={vi.fn()}
@@ -114,8 +112,6 @@ describe("ExploreQueueView", () => {
     render(
       <ExploreQueueView
         queue={sampleQueue}
-        theme="light"
-        onToggleTheme={vi.fn()}
         onDecide={onDecide}
         onUndo={vi.fn().mockResolvedValue(undefined)}
         onJumpToPools={vi.fn()}
@@ -147,8 +143,6 @@ describe("ExploreQueueView", () => {
     render(
       <ExploreQueueView
         queue={sampleQueue}
-        theme="light"
-        onToggleTheme={vi.fn()}
         onDecide={onDecide}
         onUndo={vi.fn().mockResolvedValue(undefined)}
         onJumpToPools={vi.fn()}
