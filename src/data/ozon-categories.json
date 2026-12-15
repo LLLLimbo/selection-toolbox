@@ -1,0 +1,3820 @@
+[
+  {
+    "id": "clothing",
+    "name_zh": "服装",
+    "name_en": "Clothing",
+    "name_ru": "Одежда",
+    "children": [
+      {
+        "id": "clothing/clothing",
+        "name_zh": "服装",
+        "name_en": "Clothing",
+        "name_ru": ""
+      },
+      {
+        "id": "clothing/erotic-clothing-and-accessories",
+        "name_zh": "情趣服装和配饰",
+        "name_en": "Erotic Clothing and Accessories",
+        "name_ru": ""
+      },
+      {
+        "id": "clothing/underwear",
+        "name_zh": "内衣",
+        "name_en": "Underwear",
+        "name_ru": ""
+      },
+      {
+        "id": "clothing/baby-underwear",
+        "name_zh": "婴儿内衣",
+        "name_en": "Baby Underwear",
+        "name_ru": ""
+      },
+      {
+        "id": "clothing/babies-clothing",
+        "name_zh": "婴儿服装",
+        "name_en": "Babies' clothing",
+        "name_ru": ""
+      },
+      {
+        "id": "clothing/sports-clothing",
+        "name_zh": "运动服",
+        "name_en": "Sports Clothing",
+        "name_ru": ""
+      },
+      {
+        "id": "clothing/work-clothing",
+        "name_zh": "工作服",
+        "name_en": "Work Clothing",
+        "name_ru": ""
+      },
+      {
+        "id": "clothing/accessories",
+        "name_zh": "配饰",
+        "name_en": "Accessories",
+        "name_ru": ""
+      }
+    ]
+  },
+  {
+    "id": "footwear",
+    "name_zh": "鞋类",
+    "name_en": "Footwear",
+    "name_ru": "Обувь",
+    "children": [
+      {
+        "id": "footwear/casual-footwear",
+        "name_zh": "休闲鞋",
+        "name_en": "Casual Footwear",
+        "name_ru": ""
+      },
+      {
+        "id": "footwear/sports-and-work-footwear",
+        "name_zh": "运动鞋和工作鞋",
+        "name_en": "Sports and Work Footwear",
+        "name_ru": ""
+      }
+    ]
+  },
+  {
+    "id": "electronics",
+    "name_zh": "电子产品",
+    "name_en": "Electronics",
+    "name_ru": "Электроника",
+    "children": [
+      {
+        "id": "electronics/smartphones-tablets-mobile-phones",
+        "name_zh": "智能手机、平板电脑、手机",
+        "name_en": "Smartphones, Tablets, Mobile Phones",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/lenses",
+        "name_zh": "镜头",
+        "name_en": "Lenses",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/pc-power-supply-units",
+        "name_zh": "电脑电源",
+        "name_en": "PC Power Supply Units",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/computer-cases",
+        "name_zh": "计算机机箱",
+        "name_en": "Computer Cases",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/ram",
+        "name_zh": "内存",
+        "name_en": "RAM",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/processors",
+        "name_zh": "处理器",
+        "name_en": "Processors",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/motherboards",
+        "name_zh": "主板",
+        "name_en": "Motherboards",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/e-books-translators-and-dictionaries",
+        "name_zh": "电子书、翻译软件和词典",
+        "name_en": "E-books, Translators, and Dictionaries",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/computers",
+        "name_zh": "计算机",
+        "name_en": "Computers",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/record-players",
+        "name_zh": "播放设备",
+        "name_en": "Record Players",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/graphics-tablets",
+        "name_zh": "图形输入板",
+        "name_en": "Graphics Tablets",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/hard-drives-ssds-and-nas-devices",
+        "name_zh": "硬盘、固态硬盘和网络驱动器",
+        "name_en": "Hard Drives, SSDs & NAS Devices",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/chargers-and-docking-stations",
+        "name_zh": "充电器和扩展坞",
+        "name_en": "Chargers & Docking Stations",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/protective-films-and-glass-films",
+        "name_zh": "保护膜和保护玻璃",
+        "name_en": "Protective Films & Glass Films",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/sound-cards",
+        "name_zh": "声卡",
+        "name_en": "Sound Cards",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/ups",
+        "name_zh": "不间断电源",
+        "name_en": "UPS",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/video-game-consoles",
+        "name_zh": "游戏机",
+        "name_en": "Video Game Consoles",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/video-game-console-accessories",
+        "name_zh": "游戏机配件",
+        "name_en": "Video Game Console Accessories",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/cables-and-adapters",
+        "name_zh": "电缆和适配器",
+        "name_en": "Cables & Adapters",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/network-equipment",
+        "name_zh": "网络设备",
+        "name_en": "Network Equipment",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/sim-cards",
+        "name_zh": "SIM卡",
+        "name_en": "SIM Cards",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/tvs",
+        "name_zh": "电视",
+        "name_en": "TVs",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/telescopes-and-microscopes",
+        "name_zh": "望远镜和显微镜",
+        "name_en": "Telescopes and Microscopes",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/wired-and-dect-phones",
+        "name_zh": "有线和 DECT 电话",
+        "name_en": "Wired & DECT Phones",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/surge-protectors-extension-cords-and-splitters",
+        "name_zh": "电源线、分线器和延长线",
+        "name_en": "Surge Protectors, Extension Cords & Splitters",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/smart-watch",
+        "name_zh": "智能手表",
+        "name_en": "Smart Watch",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/audio-amplifiers-and-dacs",
+        "name_zh": "音频放大器和数模转换器",
+        "name_en": "Audio Amplifiers and DACs",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/manual-input-devices",
+        "name_zh": "手动输入设备",
+        "name_en": "Manual Input Devices",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/photo-and-video-equipment-accessories",
+        "name_zh": "摄影和摄像设备配件",
+        "name_en": "Photo & Video Equipment Accessories",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/video-cameras",
+        "name_zh": "摄像机",
+        "name_en": "Video Cameras",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/cameras",
+        "name_zh": "相机",
+        "name_en": "Cameras",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/cases",
+        "name_zh": "保护套",
+        "name_en": "Cases",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/stands-and-stabilizers",
+        "name_zh": "三脚架与稳定器",
+        "name_en": "Stands and Stabilizers",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/speaker-systems-and-speakers",
+        "name_zh": "音响和扬声器",
+        "name_en": "Speaker Systems & Speakers",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/antennas-and-accessories",
+        "name_zh": "天线及配件",
+        "name_en": "Antennas & Accessories",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/batteries",
+        "name_zh": "电池和蓄电池",
+        "name_en": "Batteries",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/video-cards-and-graphics-accelerators",
+        "name_zh": "显卡和图形加速器",
+        "name_en": "Video Cards & Graphics Accelerators",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/cctv",
+        "name_zh": "视频监控",
+        "name_en": "CCTV",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/vr-devices-and-accessories",
+        "name_zh": "VR设备及配件",
+        "name_en": "VR devices and accessories",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/vinyl-record-players-and-accessories",
+        "name_zh": "黑胶唱片播放器及配件",
+        "name_en": "Vinyl Record Players & Accessories",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/gadgets-and-accessories",
+        "name_zh": "电子设备和配件",
+        "name_en": "Gadgets and Accessories",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/computer-cooling-systems",
+        "name_zh": "计算机冷却系统",
+        "name_en": "Computer Cooling Systems",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/brackets-holders-stands",
+        "name_zh": "支架、固定架、底座",
+        "name_en": "Brackets, Holders, Stands",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/tv-converter-boxes",
+        "name_zh": "电视盒子",
+        "name_en": "TV Converter Boxes",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/microphones-and-accessories",
+        "name_zh": "麦克风和配件",
+        "name_en": "Microphones & Accessories",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/monitors-and-replacement-parts",
+        "name_zh": "显示器和零件",
+        "name_en": "Monitors & Replacement Parts",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/navigation",
+        "name_zh": "导航",
+        "name_en": "Navigation",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/headphones-and-headsets",
+        "name_zh": "耳机和耳麦",
+        "name_en": "Headphones & Headsets",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/memory-cards-and-usb-flash-drives",
+        "name_zh": "U盘与存储卡",
+        "name_en": "Memory Cards & USB Flash Drives",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/security-and-access-control-systems",
+        "name_zh": "安防系统与门禁控制系统",
+        "name_en": "Security and Access Control Systems",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/printers-scanners-and-mfps",
+        "name_zh": "打印机、扫描仪及多功能一体机",
+        "name_en": "Printers, Scanners, and MFPs",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/projectors",
+        "name_zh": "投影机",
+        "name_en": "Projectors",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/printing-consumables",
+        "name_zh": "打印耗材",
+        "name_en": "Printing Consumables",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/electronics-cleaning-products-and-consumables",
+        "name_zh": "电子产品清洁产品和耗材",
+        "name_en": "Electronics Cleaning Products and Consumables",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/backpacks-cases-bags",
+        "name_zh": "背包、套包、包",
+        "name_en": "Backpacks, Cases, Bags",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/mouse-pads",
+        "name_zh": "鼠标垫",
+        "name_en": "Mouse Pads",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/memory-cards",
+        "name_zh": "存储卡",
+        "name_en": "Memory Cards",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/miners-and-cryptocurrency-wallets",
+        "name_zh": "加密货币矿工与加密货币钱包",
+        "name_en": "Miners & Cryptocurrency Wallets",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/photo-studio-equipment",
+        "name_zh": "摄影工作室设备",
+        "name_en": "Photo Studio Equipment",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/printing-equipment",
+        "name_zh": "印刷设备",
+        "name_en": "Printing Equipment",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/3d-printing-and-scanning",
+        "name_zh": "3D 打印和扫描",
+        "name_en": "3D Printing and Scanning",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/smart-home",
+        "name_zh": "智能家居",
+        "name_en": "Smart Home",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/electronic-components-and-modules",
+        "name_zh": "电子元件与模块",
+        "name_en": "Electronic Components and Modules",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/trade-electronic-equipment",
+        "name_zh": "电子设备",
+        "name_en": "Trade Electronic Equipment",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/quadcopters-drones-robots",
+        "name_zh": "四旋翼无人机、无人机及机器人",
+        "name_en": "Quadcopters, Drones, Robots",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/spare-parts-and-tools-to-repair-smartphones",
+        "name_zh": "智能手机维修零件和工具",
+        "name_en": "Spare Parts and Tools to Repair Smartphones",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/stage-equipment-and-lights",
+        "name_zh": "舞台设备和灯光",
+        "name_en": "Stage Equipment & Lights",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/laptop-replacement-parts",
+        "name_zh": "笔记本电脑更换部件",
+        "name_en": "Laptop Replacement Parts",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/office-equipment",
+        "name_zh": "办公设备",
+        "name_en": "Office Equipment",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/demonstration-equipment",
+        "name_zh": "演示设备",
+        "name_en": "Demonstration Equipment",
+        "name_ru": ""
+      },
+      {
+        "id": "electronics/spare-parts-and-accessories-for-audio-and-video-equipment",
+        "name_zh": "音视频设备零配件与附件",
+        "name_en": "Spare Parts and Accessories for Audio and Video Equipment",
+        "name_ru": ""
+      }
+    ]
+  },
+  {
+    "id": "construction-and-renovation",
+    "name_zh": "建筑和装修",
+    "name_en": "Construction & Renovation",
+    "name_ru": "Строительство и ремонт",
+    "children": [
+      {
+        "id": "construction-and-renovation/handles-locks-and-fittings",
+        "name_zh": "手柄、锁具及五金配件",
+        "name_en": "Handles, Locks and Fittings",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/ladders-and-stepladders",
+        "name_zh": "梯子和折梯",
+        "name_en": "Ladders & Stepladders",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/tooling-equipment",
+        "name_zh": "工具附属品",
+        "name_en": "Tooling Equipment",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/light-bulb",
+        "name_zh": "电灯泡",
+        "name_en": "Light Bulb",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/measuring-instrument",
+        "name_zh": "测量工具",
+        "name_en": "Measuring Instrument",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/repair-and-construction-tool",
+        "name_zh": "建筑和装修工具",
+        "name_en": "Repair and Construction Tool",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/electrical-installation-products",
+        "name_zh": "电气安装产品",
+        "name_en": "Electrical Installation Products",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/ready-made-houses-sauna-and-garages",
+        "name_zh": "建成的房屋、浴室和车库",
+        "name_en": "Ready-Made Houses, Sauna and Garages",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/welding-equipment",
+        "name_zh": "焊接设备",
+        "name_en": "Welding Equipment",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/power-machinery-and-equipment",
+        "name_zh": "动力机械设备",
+        "name_en": "Power Machinery & Equipment",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/industrial-hot-air-guns",
+        "name_zh": "建筑用吹风机",
+        "name_en": "Industrial Hot Air Guns",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/front-doors",
+        "name_zh": "前门",
+        "name_en": "Front Doors",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/showers-and-shower-stalls",
+        "name_zh": "淋浴和淋浴房",
+        "name_en": "Showers and Shower Stalls",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/cables-and-wires",
+        "name_zh": "电缆和电线",
+        "name_en": "Cables & Wires",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/chimneys-and-components",
+        "name_zh": "烟囱和配套件",
+        "name_en": "Chimneys and Components",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/plumbing-fittings",
+        "name_zh": "水暖配件",
+        "name_en": "Plumbing_Fittings",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/tool-consumables",
+        "name_zh": "工具耗材",
+        "name_en": "Tool Consumables",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/bathroom-equipment",
+        "name_zh": "卫浴设备",
+        "name_en": "Bathroom Equipment",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/bathroom-ceramics-and-bathtubs",
+        "name_zh": "洁具和浴缸",
+        "name_en": "Bathroom Ceramics & Bathtubs",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/floor-heating",
+        "name_zh": "地暖",
+        "name_en": "Floor Heating",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/household-lighting",
+        "name_zh": "家用照明",
+        "name_en": "Household Lighting",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/machine-tool",
+        "name_zh": "机床",
+        "name_en": "Machine Tool",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/power-drill",
+        "name_zh": "电钻",
+        "name_en": "Power Drill",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/chain-saws",
+        "name_zh": "电锯",
+        "name_en": "Chain Saws",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/electric-planer",
+        "name_zh": "电刨",
+        "name_en": "Electric Planer",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/grinding-machines",
+        "name_zh": "研磨机",
+        "name_en": "Grinding Machines",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/compressor-and-pump-equipment",
+        "name_zh": "压缩与泵送设备",
+        "name_en": "Compressor & Pump Equipment",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/tile-and-porcelain-stoneware",
+        "name_zh": "瓷砖和瓷片",
+        "name_en": "Tile and Porcelain Stoneware",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/paint-and-varnish-products",
+        "name_zh": "建筑化学品",
+        "name_en": "Paint & Varnish Products",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/interior-doors-and-arches",
+        "name_zh": "房间门和拱门",
+        "name_en": "Interior Doors & Arches",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/wallpaper-and-wall-coatings",
+        "name_zh": "壁纸和涂料",
+        "name_en": "Wallpaper & Wall Coatings",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/radiators-convectors",
+        "name_zh": "散热器、对流器",
+        "name_en": "Radiators, Convectors",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/plumbing-fittings-and-accessories",
+        "name_zh": "水暖器材和配件",
+        "name_en": "Plumbing Fittings and Accessories",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/ventilation-system",
+        "name_zh": "通风系统",
+        "name_en": "Ventilation System",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/construction-mixes",
+        "name_zh": "建筑混合料",
+        "name_en": "Construction Mixes",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/soldering-equipment",
+        "name_zh": "焊锡设备",
+        "name_en": "Soldering Equipment",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/floor-coverings",
+        "name_zh": "地布",
+        "name_en": "Floor Coverings",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/structural-materials",
+        "name_zh": "结构材料",
+        "name_en": "Structural Materials",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/well-elements",
+        "name_zh": "井元素",
+        "name_en": "Well Elements",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/technical-lighting",
+        "name_zh": "便携式照明灯",
+        "name_en": "Technical Lighting",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/accessories-components-for-household-lighting",
+        "name_zh": "家居照明配饰和配件",
+        "name_en": "Accessories, Components for Household Lighting",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/pipe-pile-shape",
+        "name_zh": "管材、桩材、型材",
+        "name_en": "Pipe, Pile, Shape",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/magnets",
+        "name_zh": "磁铁",
+        "name_en": "Magnets",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/interior-partitions",
+        "name_zh": "室内间壁",
+        "name_en": "Interior Partitions",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/warehouse-equipment",
+        "name_zh": "仓库设备",
+        "name_en": "Warehouse Equipment",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/industrial-equipment-and-components",
+        "name_zh": "工业设备和组件",
+        "name_en": "Industrial Equipment and Components",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/roof",
+        "name_zh": "屋面",
+        "name_en": "Roof",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/wall-panels",
+        "name_zh": "墙板",
+        "name_en": "Wall Panels",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/temporary-fencing",
+        "name_zh": "临时围栏",
+        "name_en": "Temporary Fencing",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/mixers-and-shower-systems",
+        "name_zh": "水龙头和淋浴系统",
+        "name_en": "Mixers & Shower Systems",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/protection-and-fire-extinguishing-products",
+        "name_zh": "防护和消防设备",
+        "name_en": "Protection and Fire Extinguishing Products",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/solar-power-plant-wind-farm",
+        "name_zh": "太阳能、风能电站",
+        "name_en": "Solar Power Plant, Wind Farm",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/construction-blocks",
+        "name_zh": "建筑砌块",
+        "name_en": "Construction Blocks",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/insulating-materials",
+        "name_zh": "绝缘材料",
+        "name_en": "Insulating Materials",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/downspout-systems",
+        "name_zh": "排水系统",
+        "name_en": "Downspout Systems",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/water-drainage-and-sewerage",
+        "name_zh": "排水和下水管道",
+        "name_en": "Water Drainage and Sewerage",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/timber",
+        "name_zh": "锯材",
+        "name_en": "Timber",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/decor-and-stucco",
+        "name_zh": "装饰和雕塑",
+        "name_en": "Decor and Stucco",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/windows-and-window-components",
+        "name_zh": "窗户和窗户配套件",
+        "name_en": "Windows & Window Components",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/access-panel",
+        "name_zh": "检修门",
+        "name_en": "Access Panel",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/lifting-equipment",
+        "name_zh": "起重设备",
+        "name_en": "Lifting Equipment",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/batteries",
+        "name_zh": "电池",
+        "name_en": "Batteries",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/cleaning-equipment",
+        "name_zh": "清洁设备",
+        "name_en": "Cleaning Equipment",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/mounting-and-adhesive-tapes",
+        "name_zh": "安装胶带",
+        "name_en": "Mounting & Adhesive Tapes",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/household-and-construction-glue",
+        "name_zh": "家用胶水和施工用胶水",
+        "name_en": "Household & Construction Glue",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/fixed-ladders",
+        "name_zh": "固定式梯子",
+        "name_en": "Fixed Ladders",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/airbrushes-spray-guns",
+        "name_zh": "喷漆枪、喷枪",
+        "name_en": "Airbrushes, Spray Guns",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/polycarbonate-and-plexiglass",
+        "name_zh": "聚碳酸酯和有机玻璃",
+        "name_en": "Polycarbonate & Plexiglass",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/water-supply-and-engineering",
+        "name_zh": "供水与工程管道",
+        "name_en": "Water Supply & Engineering",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/fasteners-and-accessories",
+        "name_zh": "紧固件和配件",
+        "name_en": "Fasteners and Accessories",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/electrics",
+        "name_zh": "电气",
+        "name_en": "Electrics",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/pipe-welding-machines",
+        "name_zh": "管道焊接机",
+        "name_en": "Pipe Welding Machines",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/pneumatic-tools",
+        "name_zh": "气动工具",
+        "name_en": "Pneumatic Tools",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/rigging",
+        "name_zh": "索具",
+        "name_en": "Rigging",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/workplace-storage-and-organization",
+        "name_zh": "工位存储和归纳用品",
+        "name_en": "Workplace Storage & Organization",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/wood-and-board-materials",
+        "name_zh": "木材和板材",
+        "name_en": "Wood and Board Materials",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/drywall-and-sheet-materials",
+        "name_zh": "干墙和板材",
+        "name_en": "Drywall and Sheet Materials",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/accessories-for-repair-and-tools",
+        "name_zh": "维修配件及工具",
+        "name_en": "Accessories for Repair and Tools",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/heating",
+        "name_zh": "供暖设备",
+        "name_en": "Heating",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/rolled-metal-products-and-metal-structures",
+        "name_zh": "轧制金属产品和钢构品",
+        "name_en": "Rolled Metal Products & Metal Structures",
+        "name_ru": ""
+      },
+      {
+        "id": "construction-and-renovation/ceiling-systems",
+        "name_zh": "天花板系统",
+        "name_en": "Ceiling Systems",
+        "name_ru": ""
+      }
+    ]
+  },
+  {
+    "id": "adult-products",
+    "name_zh": "成人用品",
+    "name_en": "Adult Products",
+    "name_ru": "Товары для взрослых",
+    "children": [
+      {
+        "id": "adult-products/sex-toys",
+        "name_zh": "情趣玩具",
+        "name_en": "Sex Toys",
+        "name_ru": ""
+      },
+      {
+        "id": "adult-products/sexual-wellness-cosmetics",
+        "name_zh": "私处护理用品",
+        "name_en": "Sexual Wellness Cosmetics",
+        "name_ru": ""
+      },
+      {
+        "id": "adult-products/bdsm",
+        "name_zh": "性虐",
+        "name_en": "BDSM",
+        "name_ru": ""
+      },
+      {
+        "id": "adult-products/18-confectionery-products",
+        "name_zh": "成人的糖果点心",
+        "name_en": "18+ Confectionery Products",
+        "name_ru": ""
+      },
+      {
+        "id": "adult-products/sex-furniture-and-textiles",
+        "name_zh": "性爱家具和纺织品",
+        "name_en": "Sex Furniture & Textiles",
+        "name_ru": ""
+      },
+      {
+        "id": "adult-products/sex-toys-care-storage",
+        "name_zh": "性爱玩具护理和储存",
+        "name_en": "Sex Toys Care, Storage",
+        "name_ru": ""
+      },
+      {
+        "id": "adult-products/erotic-souvenirs-and-games",
+        "name_zh": "情趣纪念品和游戏",
+        "name_en": "Erotic Souvenirs and Games",
+        "name_ru": ""
+      },
+      {
+        "id": "adult-products/pheromone-perfumery",
+        "name_zh": "费洛蒙香水",
+        "name_en": "Pheromone Perfumery",
+        "name_ru": ""
+      }
+    ]
+  },
+  {
+    "id": "hobbies-and-creative-activities",
+    "name_zh": "爱好和创作",
+    "name_en": "Hobbies & Creative Activities",
+    "name_ru": "Хобби и творчество",
+    "children": [
+      {
+        "id": "hobbies-and-creative-activities/kids-creative-activities-and-development",
+        "name_zh": "儿童创意活动与发展",
+        "name_en": "Kids Creative Activities & Development",
+        "name_ru": ""
+      },
+      {
+        "id": "hobbies-and-creative-activities/puzzles-assembly-models",
+        "name_zh": "拼图，模型",
+        "name_en": "Puzzles, Assembly Models",
+        "name_ru": ""
+      },
+      {
+        "id": "hobbies-and-creative-activities/mannequins",
+        "name_zh": "模特",
+        "name_en": "Mannequins",
+        "name_ru": ""
+      },
+      {
+        "id": "hobbies-and-creative-activities/canvases-and-stretchers",
+        "name_zh": "画布和画架",
+        "name_en": "Canvases and Stretchers",
+        "name_ru": ""
+      },
+      {
+        "id": "hobbies-and-creative-activities/arts-and-crafts-accessories",
+        "name_zh": "手工用品",
+        "name_en": "Arts & Crafts Accessories",
+        "name_ru": ""
+      },
+      {
+        "id": "hobbies-and-creative-activities/craft-tools",
+        "name_zh": "针线活工具",
+        "name_en": "Craft Tools",
+        "name_ru": ""
+      },
+      {
+        "id": "hobbies-and-creative-activities/handicraft-material",
+        "name_zh": "手工艺品材料",
+        "name_en": "Handicraft Material",
+        "name_ru": ""
+      },
+      {
+        "id": "hobbies-and-creative-activities/handicraft-kit",
+        "name_zh": "手工制作套件",
+        "name_en": "Handicraft Kit",
+        "name_ru": ""
+      },
+      {
+        "id": "hobbies-and-creative-activities/threads-yarn",
+        "name_zh": "线，纱线",
+        "name_en": "Threads, Yarn",
+        "name_ru": ""
+      },
+      {
+        "id": "hobbies-and-creative-activities/easels-and-sketchbooks",
+        "name_zh": "画架和素描本",
+        "name_en": "Easels and Sketchbooks",
+        "name_ru": ""
+      },
+      {
+        "id": "hobbies-and-creative-activities/jewelry-equipment",
+        "name_zh": "珠宝制造设备",
+        "name_en": "Jewelry Equipment",
+        "name_ru": ""
+      },
+      {
+        "id": "hobbies-and-creative-activities/colour-palette-analysis-products",
+        "name_zh": "配色产品",
+        "name_en": "Colour Palette Analysis Products",
+        "name_ru": ""
+      },
+      {
+        "id": "hobbies-and-creative-activities/entomology",
+        "name_zh": "昆虫学",
+        "name_en": "Entomology",
+        "name_ru": ""
+      },
+      {
+        "id": "hobbies-and-creative-activities/forensic-science",
+        "name_zh": "法证科学",
+        "name_en": "Forensic Science",
+        "name_ru": ""
+      },
+      {
+        "id": "hobbies-and-creative-activities/pottery",
+        "name_zh": "制陶",
+        "name_en": "Pottery",
+        "name_ru": ""
+      },
+      {
+        "id": "hobbies-and-creative-activities/arts-and-crafts-chemicals",
+        "name_zh": "创作用化学品",
+        "name_en": "Arts & Crafts Chemicals",
+        "name_ru": ""
+      },
+      {
+        "id": "hobbies-and-creative-activities/blank-accessories-for-needlework",
+        "name_zh": "手工艺毛坯、配件",
+        "name_en": "Blank, accessories for needlework",
+        "name_ru": ""
+      },
+      {
+        "id": "hobbies-and-creative-activities/arts-and-crafts-tools",
+        "name_zh": "手工创作工具",
+        "name_en": "Arts & Crafts Tools",
+        "name_ru": ""
+      },
+      {
+        "id": "hobbies-and-creative-activities/character-figures",
+        "name_zh": "角色手办",
+        "name_en": "Character Figures",
+        "name_ru": ""
+      },
+      {
+        "id": "hobbies-and-creative-activities/divination-and-esotericism",
+        "name_zh": "占卜和神秘学用品",
+        "name_en": "Divination and Esotericism",
+        "name_ru": ""
+      },
+      {
+        "id": "hobbies-and-creative-activities/board-and-card-games",
+        "name_zh": "棋盘和纸牌游戏",
+        "name_en": "Board and Card Games",
+        "name_ru": ""
+      },
+      {
+        "id": "hobbies-and-creative-activities/arts-and-crafts-bags-organizers",
+        "name_zh": "创造收纳袋和包",
+        "name_en": "Arts & Crafts Bags, Organizers",
+        "name_ru": ""
+      },
+      {
+        "id": "hobbies-and-creative-activities/equipment-for-creative-activities",
+        "name_zh": "创作设备",
+        "name_en": "Equipment for Creative Activities",
+        "name_ru": ""
+      },
+      {
+        "id": "hobbies-and-creative-activities/restoration-and-gilding",
+        "name_zh": "修复和镀金",
+        "name_en": "Restoration & Gilding",
+        "name_ru": ""
+      }
+    ]
+  },
+  {
+    "id": "home-appliances",
+    "name_zh": "家用电器",
+    "name_en": "Home Appliances",
+    "name_ru": "Бытовая техника",
+    "children": [
+      {
+        "id": "home-appliances/scales",
+        "name_zh": "秤",
+        "name_en": "Scales",
+        "name_ru": ""
+      },
+      {
+        "id": "home-appliances/electric-toothbrushes",
+        "name_zh": "电动牙刷",
+        "name_en": "Electric Toothbrushes",
+        "name_ru": ""
+      },
+      {
+        "id": "home-appliances/air-conditioners-and-split-systems",
+        "name_zh": "空调和分体式系统",
+        "name_en": "Air Conditioners and Split Systems",
+        "name_ru": ""
+      },
+      {
+        "id": "home-appliances/vacuum-cleaners",
+        "name_zh": "吸尘器",
+        "name_en": "Vacuum Cleaners",
+        "name_ru": ""
+      },
+      {
+        "id": "home-appliances/hair-cutting-devices-and-accessories",
+        "name_zh": "理发设备和配件",
+        "name_en": "Hair Cutting Devices and Accessories",
+        "name_ru": ""
+      },
+      {
+        "id": "home-appliances/irons-and-steamers",
+        "name_zh": "熨斗和蒸笼",
+        "name_en": "Irons & Steamers",
+        "name_ru": ""
+      },
+      {
+        "id": "home-appliances/vegetables-and-fruit-drying-rack",
+        "name_zh": "果蔬烘干机",
+        "name_en": "Vegetables & Fruit Drying Rack",
+        "name_ru": ""
+      },
+      {
+        "id": "home-appliances/mixers-blenders-choppers",
+        "name_zh": "混合机、搅拌机、研磨机",
+        "name_en": "Mixers, Blenders, Choppers",
+        "name_ru": ""
+      },
+      {
+        "id": "home-appliances/coffee-makers-and-coffee-machines",
+        "name_zh": "咖啡壶和咖啡机",
+        "name_en": "Coffee Makers & Coffee Machines",
+        "name_ru": ""
+      },
+      {
+        "id": "home-appliances/multicookers-bread-makers-air-fryers",
+        "name_zh": "慢炖锅、面包机、空气烤架",
+        "name_en": "Multicookers, Bread Makers, Air Fryers",
+        "name_ru": ""
+      },
+      {
+        "id": "home-appliances/thermal-processing",
+        "name_zh": "热处理",
+        "name_en": "Thermal Processing",
+        "name_ru": ""
+      },
+      {
+        "id": "home-appliances/electric-kettles-and-thermopots",
+        "name_zh": "电热水壶和热水器",
+        "name_en": "Electric Kettles and Thermopots",
+        "name_ru": ""
+      },
+      {
+        "id": "home-appliances/cookers",
+        "name_zh": "炉灶",
+        "name_en": "Cookers",
+        "name_ru": ""
+      },
+      {
+        "id": "home-appliances/washing-machine",
+        "name_zh": "洗衣机",
+        "name_en": "Washing Machine",
+        "name_ru": ""
+      },
+      {
+        "id": "home-appliances/refrigerators",
+        "name_zh": "冰箱",
+        "name_en": "Refrigerators",
+        "name_ru": ""
+      },
+      {
+        "id": "home-appliances/climatic-equipment",
+        "name_zh": "空调设备",
+        "name_en": "Climatic Equipment",
+        "name_ru": ""
+      },
+      {
+        "id": "home-appliances/water-coolers",
+        "name_zh": "水冷却器",
+        "name_en": "Water Coolers",
+        "name_ru": ""
+      },
+      {
+        "id": "home-appliances/weather-stations-and-sensors",
+        "name_zh": "家用天气仪和温湿度计",
+        "name_en": "Weather Stations and Sensors",
+        "name_ru": ""
+      },
+      {
+        "id": "home-appliances/hair-dryers-and-hot-air-hair-brushes",
+        "name_zh": "吹风机和加热直发梳",
+        "name_en": "Hair Dryers & Hot-Air Hair Brushes",
+        "name_ru": ""
+      },
+      {
+        "id": "home-appliances/sewing-machines",
+        "name_zh": "缝纫机",
+        "name_en": "Sewing Machines",
+        "name_ru": ""
+      },
+      {
+        "id": "home-appliances/electric-knives-waste-shredders",
+        "name_zh": "电动刀、垃圾粉碎机",
+        "name_en": "Electric Knives, Waste Shredders",
+        "name_ru": ""
+      },
+      {
+        "id": "home-appliances/vacuum-sealer-machines",
+        "name_zh": "真空包装机",
+        "name_en": "Vacuum Sealer Machines",
+        "name_ru": ""
+      },
+      {
+        "id": "home-appliances/microwave-ovens",
+        "name_zh": "微波烤箱",
+        "name_en": "Microwave Ovens",
+        "name_ru": ""
+      },
+      {
+        "id": "home-appliances/juicer",
+        "name_zh": "榨汁机",
+        "name_en": "Juicer",
+        "name_ru": ""
+      },
+      {
+        "id": "home-appliances/cooktops",
+        "name_zh": "灶具面板",
+        "name_en": "Cooktops",
+        "name_ru": ""
+      },
+      {
+        "id": "home-appliances/kitchen-hood",
+        "name_zh": "抽油烟机",
+        "name_en": "Kitchen Hood",
+        "name_ru": ""
+      },
+      {
+        "id": "home-appliances/dishwashers",
+        "name_zh": "洗碗机",
+        "name_en": "Dishwashers",
+        "name_ru": ""
+      },
+      {
+        "id": "home-appliances/built-in-home-appliances",
+        "name_zh": "内置家用电器",
+        "name_en": "Built-In Home Appliances",
+        "name_ru": ""
+      },
+      {
+        "id": "home-appliances/water-heaters",
+        "name_zh": "热水器",
+        "name_en": "Water Heaters",
+        "name_ru": ""
+      },
+      {
+        "id": "home-appliances/additional-warranty",
+        "name_zh": "额外保修",
+        "name_en": "Additional Warranty",
+        "name_ru": ""
+      },
+      {
+        "id": "home-appliances/home-appliance-replacement-parts-and-accessories",
+        "name_zh": "家用电器配件和备件",
+        "name_en": "Home Appliance Replacement Parts and Accessories",
+        "name_ru": ""
+      },
+      {
+        "id": "home-appliances/commercial-equipment",
+        "name_zh": "餐饮业设备",
+        "name_en": "Commercial Equipment",
+        "name_ru": ""
+      },
+      {
+        "id": "home-appliances/other-home-appliances",
+        "name_zh": "其他家用电器",
+        "name_en": "Other Home Appliances",
+        "name_ru": ""
+      },
+      {
+        "id": "home-appliances/alcohol-making",
+        "name_zh": "酿酒",
+        "name_en": "Alcohol Making",
+        "name_ru": ""
+      },
+      {
+        "id": "home-appliances/technological-equipment",
+        "name_zh": "技术装备",
+        "name_en": "Technological Equipment",
+        "name_ru": ""
+      }
+    ]
+  },
+  {
+    "id": "pet-products",
+    "name_zh": "宠物用品",
+    "name_en": "Pet Products",
+    "name_ru": "Товары для животных",
+    "children": [
+      {
+        "id": "pet-products/walks-and-training-accessories",
+        "name_zh": "步行和训练配件",
+        "name_en": "Walks & Training Accessories",
+        "name_ru": ""
+      },
+      {
+        "id": "pet-products/vet-pharmacy-consumables",
+        "name_zh": "兽医药房（耗材）",
+        "name_en": "Vet pharmacy (consumables)",
+        "name_ru": ""
+      },
+      {
+        "id": "pet-products/food-and-treats-for-cats-and-dogs",
+        "name_zh": "猫和狗的饲料和零食",
+        "name_en": "Food and Treats for Cats and Dogs",
+        "name_ru": ""
+      },
+      {
+        "id": "pet-products/aquarium-and-terrarium-accessories",
+        "name_zh": "鱼缸和爬宠玻璃饲养缸配件",
+        "name_en": "Aquarium & Terrarium Accessories",
+        "name_ru": ""
+      },
+      {
+        "id": "pet-products/pet-bowls-and-dishes",
+        "name_zh": "宠物餐具",
+        "name_en": "Pet Bowls & Dishes",
+        "name_ru": ""
+      },
+      {
+        "id": "pet-products/carrying-and-sleeping-accessory",
+        "name_zh": "携带和睡眠配件",
+        "name_en": "Carrying & Sleeping Accessory",
+        "name_ru": ""
+      },
+      {
+        "id": "pet-products/pet-clothing-and-boots",
+        "name_zh": "宠物服装和靴子",
+        "name_en": "Pet Clothing & Boots",
+        "name_ru": ""
+      },
+      {
+        "id": "pet-products/pet-care-products",
+        "name_zh": "宠物护理用品",
+        "name_en": "Pet Care Products",
+        "name_ru": ""
+      },
+      {
+        "id": "pet-products/aquariums-and-terrariums",
+        "name_zh": "鱼缸和爬宠玻璃饲养缸",
+        "name_en": "Aquariums & Terrariums",
+        "name_ru": ""
+      },
+      {
+        "id": "pet-products/vet-pharmacy-medications",
+        "name_zh": "兽医药房（药品）",
+        "name_en": "Vet Pharmacy (Medications)",
+        "name_ru": ""
+      },
+      {
+        "id": "pet-products/vet-pharmacy-parapharmaceuticals",
+        "name_zh": "兽医药房（膳食补充剂）",
+        "name_en": "Vet Pharmacy (Parapharmaceuticals)",
+        "name_ru": ""
+      },
+      {
+        "id": "pet-products/food-and-treats-for-other-animals",
+        "name_zh": "其他动物的饲料和零食",
+        "name_en": "Food and treats for other animals",
+        "name_ru": ""
+      },
+      {
+        "id": "pet-products/animal-food-supplements",
+        "name_zh": "动物食品补充剂",
+        "name_en": "Animal Food Supplements",
+        "name_ru": ""
+      },
+      {
+        "id": "pet-products/aquarium-chemicals",
+        "name_zh": "水族养殖化学品",
+        "name_en": "Aquarium Chemicals",
+        "name_ru": ""
+      },
+      {
+        "id": "pet-products/ant-farm",
+        "name_zh": "蚂蚁农场",
+        "name_en": "Ant Farm",
+        "name_ru": ""
+      },
+      {
+        "id": "pet-products/pet-gadgets",
+        "name_zh": "宠物小工具",
+        "name_en": "Pet Gadgets",
+        "name_ru": ""
+      },
+      {
+        "id": "pet-products/insect-farm",
+        "name_zh": "昆虫养殖场",
+        "name_en": "Insect Farm",
+        "name_ru": ""
+      }
+    ]
+  },
+  {
+    "id": "kids-products",
+    "name_zh": "儿童用品",
+    "name_en": "Kids Products",
+    "name_ru": "Детские товары",
+    "children": [
+      {
+        "id": "kids-products/educational-play-mats-and-play-mats",
+        "name_zh": "教学和游戏垫",
+        "name_en": "Educational Play Mats & Play Mats",
+        "name_ru": ""
+      },
+      {
+        "id": "kids-products/kids-carriers",
+        "name_zh": "儿童背带",
+        "name_en": "Kids Carriers",
+        "name_ru": ""
+      },
+      {
+        "id": "kids-products/bottle-sterilizers-and-warmers",
+        "name_zh": "灭菌器和奶瓶加热器",
+        "name_en": "Bottle Sterilizers & Warmers",
+        "name_ru": ""
+      },
+      {
+        "id": "kids-products/highchairs",
+        "name_zh": "婴儿餐椅",
+        "name_en": "Highchairs",
+        "name_ru": ""
+      },
+      {
+        "id": "kids-products/playground-and-sports-complexes",
+        "name_zh": "游戏及体育设施",
+        "name_en": "Playground & Sports Complexes",
+        "name_ru": ""
+      },
+      {
+        "id": "kids-products/radio-and-video-baby-monitors",
+        "name_zh": "婴儿声画监视器",
+        "name_en": "Radio & Video Baby Monitors",
+        "name_ru": ""
+      },
+      {
+        "id": "kids-products/kids-pots-and-seats",
+        "name_zh": "儿童便盆和坐便器",
+        "name_en": "Kids Pots and Seats",
+        "name_ru": ""
+      },
+      {
+        "id": "kids-products/kids-electric-swings-and-chaise-lounge-chairs",
+        "name_zh": "儿童电动秋千和躺椅",
+        "name_en": "Kids Electric Swings & Chaise Lounge Chairs",
+        "name_ru": ""
+      },
+      {
+        "id": "kids-products/kids-musical-instruments",
+        "name_zh": "儿童乐器",
+        "name_en": "Kids Musical Instruments",
+        "name_ru": ""
+      },
+      {
+        "id": "kids-products/child-car-seats",
+        "name_zh": "儿童安全座椅",
+        "name_en": "Child Car Seats",
+        "name_ru": ""
+      },
+      {
+        "id": "kids-products/bottles-and-nipples",
+        "name_zh": "瓶子和奶嘴",
+        "name_en": "Bottles & Nipples",
+        "name_ru": ""
+      },
+      {
+        "id": "kids-products/railways",
+        "name_zh": "铁路",
+        "name_en": "Railways",
+        "name_ru": ""
+      },
+      {
+        "id": "kids-products/toys",
+        "name_zh": "玩具",
+        "name_en": "Toys",
+        "name_ru": ""
+      },
+      {
+        "id": "kids-products/educational-games",
+        "name_zh": "教学玩具",
+        "name_en": "Educational Games",
+        "name_ru": ""
+      },
+      {
+        "id": "kids-products/kids-vehicles",
+        "name_zh": "童车",
+        "name_en": "Kids Vehicles",
+        "name_ru": ""
+      },
+      {
+        "id": "kids-products/baby-bathing",
+        "name_zh": "儿童洗澡",
+        "name_en": "Baby Bathing",
+        "name_ru": ""
+      },
+      {
+        "id": "kids-products/playpen",
+        "name_zh": "婴儿围栏",
+        "name_en": "Playpen",
+        "name_ru": ""
+      },
+      {
+        "id": "kids-products/crib-mobiles-and-arches",
+        "name_zh": "婴儿床悬挂式摇铃",
+        "name_en": "Crib Mobiles & Arches",
+        "name_ru": ""
+      },
+      {
+        "id": "kids-products/breast-pumps",
+        "name_zh": "吸奶器",
+        "name_en": "Breast Pumps",
+        "name_ru": ""
+      },
+      {
+        "id": "kids-products/outdoor-games",
+        "name_zh": "户外游戏",
+        "name_en": "Outdoor Games",
+        "name_ru": ""
+      },
+      {
+        "id": "kids-products/radio-controlled-toys",
+        "name_zh": "无线电遥控玩具",
+        "name_en": "Radio Controlled Toys",
+        "name_ru": ""
+      },
+      {
+        "id": "kids-products/strollers-and-accessories",
+        "name_zh": "婴儿车及附属品",
+        "name_en": "Strollers & Accessories",
+        "name_ru": ""
+      },
+      {
+        "id": "kids-products/kids-room",
+        "name_zh": "儿童房",
+        "name_en": "Kids Room",
+        "name_ru": ""
+      },
+      {
+        "id": "kids-products/diapers-and-hygiene",
+        "name_zh": "尿布和卫生用品",
+        "name_en": "Diapers and Hygiene",
+        "name_ru": ""
+      },
+      {
+        "id": "kids-products/construction-kits",
+        "name_zh": "积木玩具套装",
+        "name_en": "Construction Kits",
+        "name_ru": ""
+      },
+      {
+        "id": "kids-products/kids-electric-cars",
+        "name_zh": "儿童电动车",
+        "name_en": "Kids Electric Cars",
+        "name_ru": ""
+      },
+      {
+        "id": "kids-products/bicycles-balance-bikes-and-scooters",
+        "name_zh": "自行车，滑步车，滑板车",
+        "name_en": "Bicycles, Balance Bikes & Scooters",
+        "name_ru": ""
+      },
+      {
+        "id": "kids-products/feeding-products",
+        "name_zh": "儿童喂食产品",
+        "name_en": "Feeding Products",
+        "name_ru": ""
+      },
+      {
+        "id": "kids-products/kids-scales",
+        "name_zh": "儿童秤",
+        "name_en": "Kids Scales",
+        "name_ru": ""
+      },
+      {
+        "id": "kids-products/kid-safety",
+        "name_zh": "儿童安全",
+        "name_en": "Kid Safety",
+        "name_ru": ""
+      }
+    ]
+  },
+  {
+    "id": "beauty-and-hygiene",
+    "name_zh": "美容和卫生",
+    "name_en": "Beauty & Hygiene",
+    "name_ru": "Красота и здоровье",
+    "children": [
+      {
+        "id": "beauty-and-hygiene/body-hygiene-products",
+        "name_zh": "身体卫生用品",
+        "name_en": "Body hygiene products",
+        "name_ru": ""
+      },
+      {
+        "id": "beauty-and-hygiene/make-up-manicure-bath-and-indoor-tanning-tools",
+        "name_zh": "化妆，美甲，澡堂，美黑的工具",
+        "name_en": "Make-Up, Manicure, Bath & Indoor Tanning Tools",
+        "name_ru": ""
+      },
+      {
+        "id": "beauty-and-hygiene/perfumery",
+        "name_zh": "香料",
+        "name_en": "Perfumery",
+        "name_ru": ""
+      },
+      {
+        "id": "beauty-and-hygiene/depilation-products",
+        "name_zh": "脱毛品",
+        "name_en": "Depilation Products",
+        "name_ru": ""
+      },
+      {
+        "id": "beauty-and-hygiene/decorative-cosmetics",
+        "name_zh": "彩妆",
+        "name_en": "Decorative Cosmetics",
+        "name_ru": ""
+      },
+      {
+        "id": "beauty-and-hygiene/care-cosmetics",
+        "name_zh": "护理化妆品",
+        "name_en": "Care Cosmetics",
+        "name_ru": ""
+      },
+      {
+        "id": "beauty-and-hygiene/hair-care-products",
+        "name_zh": "护发产品",
+        "name_en": "Hair Care Products",
+        "name_ru": ""
+      },
+      {
+        "id": "beauty-and-hygiene/shaving-and-grooming-products",
+        "name_zh": "剃须和梳毛用品",
+        "name_en": "Shaving & Grooming Products",
+        "name_ru": ""
+      },
+      {
+        "id": "beauty-and-hygiene/massage-table-accessories",
+        "name_zh": "按摩床配件",
+        "name_en": "Massage Table Accessories",
+        "name_ru": ""
+      },
+      {
+        "id": "beauty-and-hygiene/shaving-accessories",
+        "name_zh": "剃须用品",
+        "name_en": "Shaving Accessories",
+        "name_ru": ""
+      },
+      {
+        "id": "beauty-and-hygiene/oral-hygiene-products",
+        "name_zh": "口腔卫生用品",
+        "name_en": "Oral Hygiene Products",
+        "name_ru": ""
+      },
+      {
+        "id": "beauty-and-hygiene/oral-hygiene-accessories",
+        "name_zh": "口腔卫生配件",
+        "name_en": "Oral Hygiene Accessories",
+        "name_ru": ""
+      },
+      {
+        "id": "beauty-and-hygiene/cotton-and-paper-products",
+        "name_zh": "棉花和纸制品",
+        "name_en": "Cotton & Paper Products",
+        "name_ru": ""
+      },
+      {
+        "id": "beauty-and-hygiene/personal-hygiene-products",
+        "name_zh": "个人卫生用品",
+        "name_en": "Personal Hygiene Products",
+        "name_ru": ""
+      },
+      {
+        "id": "beauty-and-hygiene/wigs-and-hairpieces",
+        "name_zh": "假发和发饰",
+        "name_en": "Wigs and Hairpieces",
+        "name_ru": ""
+      },
+      {
+        "id": "beauty-and-hygiene/massage",
+        "name_zh": "按摩",
+        "name_en": "Massage",
+        "name_ru": ""
+      },
+      {
+        "id": "beauty-and-hygiene/beauty-salons-furniture-and-equipment",
+        "name_zh": "美容院家具和设备",
+        "name_en": "Beauty Salons Furniture and Equipment",
+        "name_ru": ""
+      },
+      {
+        "id": "beauty-and-hygiene/cosmetology-devices",
+        "name_zh": "美容设备",
+        "name_en": "Cosmetology Devices",
+        "name_ru": ""
+      },
+      {
+        "id": "beauty-and-hygiene/tattoo-salon-equipment-and-materials",
+        "name_zh": "纹身沙龙设备和材料",
+        "name_en": "Tattoo Salon Equipment & Materials",
+        "name_ru": ""
+      },
+      {
+        "id": "beauty-and-hygiene/eyebrow-and-eyelash-care-products",
+        "name_zh": "眉毛和睫毛护理产品",
+        "name_en": "Eyebrow & Eyelash Care Products",
+        "name_ru": ""
+      },
+      {
+        "id": "beauty-and-hygiene/false-eyelash-and-eyelash-extensions",
+        "name_zh": "假睫毛和嫁接睫毛",
+        "name_en": "False Eyelash & Eyelash Extensions",
+        "name_ru": ""
+      },
+      {
+        "id": "beauty-and-hygiene/cosmetic-mask",
+        "name_zh": "面膜",
+        "name_en": "Cosmetic Mask",
+        "name_ru": ""
+      },
+      {
+        "id": "beauty-and-hygiene/hair-curlers",
+        "name_zh": "卷发器",
+        "name_en": "Hair Curlers",
+        "name_ru": ""
+      },
+      {
+        "id": "beauty-and-hygiene/epilators",
+        "name_zh": "脱毛器",
+        "name_en": "Epilators",
+        "name_ru": ""
+      },
+      {
+        "id": "beauty-and-hygiene/shower-puffs-and-sponges",
+        "name_zh": "搓澡巾和海绵",
+        "name_en": "Shower Puffs and Sponges",
+        "name_ru": ""
+      },
+      {
+        "id": "beauty-and-hygiene/hardware-manicure-nozzles",
+        "name_zh": "美甲打磨头",
+        "name_en": "Hardware Manicure Nozzles",
+        "name_ru": ""
+      },
+      {
+        "id": "beauty-and-hygiene/cosmetic-brushes",
+        "name_zh": "化妆刷",
+        "name_en": "Cosmetic Brushes",
+        "name_ru": ""
+      },
+      {
+        "id": "beauty-and-hygiene/dry-massage-brush",
+        "name_zh": "干按摩刷",
+        "name_en": "Dry Massage Brush",
+        "name_ru": ""
+      },
+      {
+        "id": "beauty-and-hygiene/bath-products",
+        "name_zh": "沐浴产品",
+        "name_en": "Bath Products",
+        "name_ru": ""
+      },
+      {
+        "id": "beauty-and-hygiene/aromatherapy",
+        "name_zh": "芳香疗法",
+        "name_en": "Aromatherapy",
+        "name_ru": ""
+      }
+    ]
+  },
+  {
+    "id": "antiques-and-collectibles",
+    "name_zh": "古董和收藏品",
+    "name_en": "Antiques & Collectibles",
+    "name_ru": "Антиквариат и коллекционирование",
+    "children": [
+      {
+        "id": "antiques-and-collectibles/antiques-and-vintage",
+        "name_zh": "古玩和复古",
+        "name_en": "Antiques & Vintage",
+        "name_ru": ""
+      },
+      {
+        "id": "antiques-and-collectibles/collectibles",
+        "name_zh": "收藏品",
+        "name_en": "Collectibles",
+        "name_ru": ""
+      }
+    ]
+  },
+  {
+    "id": "sport-and-recreation",
+    "name_zh": "运动与休闲",
+    "name_en": "Sport & Recreation",
+    "name_ru": "Спорт и отдых",
+    "children": [
+      {
+        "id": "sport-and-recreation/weapon-care-products",
+        "name_zh": "武器养护产品",
+        "name_en": "Weapon Care Products",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/ski-and-snowboard-accessories",
+        "name_zh": "滑雪和滑雪板配件",
+        "name_en": "Ski & Snowboard Accessories",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/outdoor-accessories",
+        "name_zh": "旅游配件",
+        "name_en": "Outdoor Accessories",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/hunting-and-shooting",
+        "name_zh": "狩猎和射击",
+        "name_en": "Hunting and Shooting",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/pool",
+        "name_zh": "游泳池",
+        "name_en": "Pool",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/billiard",
+        "name_zh": "台球",
+        "name_en": "Billiard",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/cycling-products",
+        "name_zh": "自行车运动用品",
+        "name_en": "Cycling Products",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/bicycle",
+        "name_zh": "自行车",
+        "name_en": "Bicycle",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/travel-utensils",
+        "name_zh": "旅游餐具",
+        "name_en": "Travel Utensils",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/rackets",
+        "name_zh": "球拍",
+        "name_en": "Rackets",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/sledges-snowmobiles-tubing",
+        "name_zh": "雪橇、雪地摩托、滑雪气垫圈",
+        "name_en": "Sledges, Snowmobiles, Tubing",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/skateboards-and-scooters",
+        "name_zh": "滑板和滑板车",
+        "name_en": "Skateboards & Scooters",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/fishing-accessories-and-supplies",
+        "name_zh": "钓鱼配件和附配件",
+        "name_en": "Fishing Accessories & Supplies",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/table-tennis-tables",
+        "name_zh": "乒乓球案",
+        "name_en": "Table Tennis Tables",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/exercise-machines-and-trainers",
+        "name_zh": "健身器材/训练器",
+        "name_en": "Exercise Machines & Trainers",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/weightlifting-accessories-and-equipment",
+        "name_zh": "举重配件和器材",
+        "name_en": "Weightlifting Accessories and Equipment",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/fitness-trackers-and-heart-monitors",
+        "name_zh": "智能运动手表和心电监护仪",
+        "name_en": "Fitness Trackers & Heart Monitors",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/fitness-and-yoga",
+        "name_zh": "健身与瑜伽",
+        "name_en": "Fitness & Yoga",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/flashlights-and-accessories",
+        "name_zh": "手电筒及配件",
+        "name_en": "Flashlights & Accessories",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/equipment-and-protection",
+        "name_zh": "装备与护具",
+        "name_en": "Equipment & Protection",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/binoculars-and-spotting-scopes",
+        "name_zh": "双筒望远镜和望远镜",
+        "name_en": "Binoculars & Spotting Scopes",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/walkie-talkies-and-radio-stations",
+        "name_zh": "对讲机和收音机",
+        "name_en": "Walkie-Talkies & Radio Stations",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/burners-lamps-and-camping-stoves",
+        "name_zh": "燃烧器、旅行灯和户外野营炉具",
+        "name_en": "Burners, Lamps and Camping Stoves",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/punching-bags",
+        "name_zh": "拳击沙袋",
+        "name_en": "Punching Bags",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/lighters-fire-steels-and-hand-warmers",
+        "name_zh": "打火机、火镰以及暖手袋",
+        "name_en": "Lighters, Fire Steels & Hand Warmers",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/roller-skates-scooters-skateboards-replacement-parts",
+        "name_zh": "旱冰鞋，滑板车，滑板更换零件",
+        "name_en": "Roller Skates, Scooters, Skateboards Replacement Parts",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/sports-equipment",
+        "name_zh": "运动器材",
+        "name_en": "Sports Equipment",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/golf-drivers-and-hockey-sticks",
+        "name_zh": "高尔夫球杆",
+        "name_en": "Golf Drivers & Hockey Sticks",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/rugs-and-mats",
+        "name_zh": "地毯和垫子",
+        "name_en": "Rugs & Mats",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/boats-and-boat-motors",
+        "name_zh": "船只和舷外发动机",
+        "name_en": "Boats and Boat Motors",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/skis-and-snowboards",
+        "name_zh": "滑雪板",
+        "name_en": "Skis & Snowboards",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/camping-furniture",
+        "name_zh": "野营家具",
+        "name_en": "Camping Furniture",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/balls-shuttlecocks-equipment",
+        "name_zh": "球，羽毛球，体操器械",
+        "name_en": "Balls, Shuttlecocks, Equipment",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/inflatable-furniture",
+        "name_zh": "充气家具",
+        "name_en": "Inflatable Furniture",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/knives-axes-shovels",
+        "name_zh": "刀、斧头、铲子",
+        "name_en": "Knives, Axes, Shovels",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/masks-and-goggles",
+        "name_zh": "口罩和眼镜",
+        "name_en": "Masks & Goggles",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/tents-canopies-marquees-and-sleeping-bags",
+        "name_zh": "帐篷、遮阳篷和睡袋",
+        "name_en": "Tents, Canopies, Marquees and Sleeping Bags",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/pneumatic-weapons-and-crossbows",
+        "name_zh": "气动武器和弩",
+        "name_en": "Pneumatic Weapons & Crossbows",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/electric-transport",
+        "name_zh": "电动交通工具",
+        "name_en": "Electric Transport",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/echo-sounders-and-accessories",
+        "name_zh": "回声探测仪及配件",
+        "name_en": "Echo Sounders and Accessories",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/aircrafts-and-extreme-sports",
+        "name_zh": "飞行器以及极限运动",
+        "name_en": "Aircrafts & Extreme Sports",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/curling",
+        "name_zh": "冰壶",
+        "name_en": "Curling",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/circus-props",
+        "name_zh": "马戏团道具",
+        "name_en": "Circus Props",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/fencing",
+        "name_zh": "击剑",
+        "name_en": "Fencing",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/dance-accessories",
+        "name_zh": "舞蹈配件",
+        "name_en": "Dance Accessories",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/equestrian-sport",
+        "name_zh": "马术运动",
+        "name_en": "Equestrian Sport",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/paintball",
+        "name_zh": "彩弹射击",
+        "name_en": "Paintball",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/sport-cases-and-bags",
+        "name_zh": "运动套和包",
+        "name_en": "Sport Cases & Bags",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/baits-bait-flavorings-lures",
+        "name_zh": "饵料、香料、鱼饵",
+        "name_en": "Baits, Bait Flavorings, Lures",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/water-sports-and-recreation",
+        "name_zh": "水上运动和娱乐",
+        "name_en": "Water Sports and Recreation",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/bowling",
+        "name_zh": "保龄球",
+        "name_en": "Bowling",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/metal-detectors-and-accessories",
+        "name_zh": "金属探测器与附属品",
+        "name_en": "Metal Detectors & Accessories",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/radio-station-walkie-talkie-accessories",
+        "name_zh": "广播电台、对讲机配件",
+        "name_en": "Radio Station, Walkie-Talkie Accessories",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/frame-trampolines-and-accessories",
+        "name_zh": "框架型蹦床和配件",
+        "name_en": "Frame Trampolines and Accessories",
+        "name_ru": ""
+      },
+      {
+        "id": "sport-and-recreation/sports-game-tables",
+        "name_zh": "运动类游戏桌",
+        "name_en": "Sports Game Tables",
+        "name_ru": ""
+      }
+    ]
+  },
+  {
+    "id": "stationery",
+    "name_zh": "文具",
+    "name_en": "Stationery",
+    "name_ru": "Канцелярские товары",
+    "children": [
+      {
+        "id": "stationery/seals-and-stamps",
+        "name_zh": "印章和戳印",
+        "name_en": "Seals & Stamps",
+        "name_ru": ""
+      },
+      {
+        "id": "stationery/paper",
+        "name_zh": "纸",
+        "name_en": "Paper",
+        "name_ru": ""
+      },
+      {
+        "id": "stationery/paper-products",
+        "name_zh": "纸制品",
+        "name_en": "Paper Products",
+        "name_ru": ""
+      },
+      {
+        "id": "stationery/globe",
+        "name_zh": "地球仪",
+        "name_en": "Globe",
+        "name_ru": ""
+      },
+      {
+        "id": "stationery/demonstration-boards-and-accessories",
+        "name_zh": "演示白板和配件",
+        "name_en": "Demonstration Boards & Accessories",
+        "name_ru": ""
+      },
+      {
+        "id": "stationery/stationery",
+        "name_zh": "文具",
+        "name_en": "Stationery",
+        "name_ru": ""
+      },
+      {
+        "id": "stationery/paint-glue",
+        "name_zh": "涂料，胶水",
+        "name_en": "Paint, Glue",
+        "name_ru": ""
+      },
+      {
+        "id": "stationery/folders-and-files",
+        "name_zh": "文件夹和文件袋",
+        "name_en": "Folders and Files",
+        "name_ru": ""
+      },
+      {
+        "id": "stationery/pencil-case",
+        "name_zh": "笔盒",
+        "name_en": "Pencil Case",
+        "name_ru": ""
+      },
+      {
+        "id": "stationery/writing-tools",
+        "name_zh": "书写用具",
+        "name_en": "Writing Tools",
+        "name_ru": ""
+      },
+      {
+        "id": "stationery/postal-envelopes-and-boxes",
+        "name_zh": "信封和邮递箱",
+        "name_en": "Postal Envelopes & Boxes",
+        "name_ru": ""
+      },
+      {
+        "id": "stationery/small-stationery-items",
+        "name_zh": "文具小件",
+        "name_en": "Small Stationery Items",
+        "name_ru": ""
+      },
+      {
+        "id": "stationery/drawing-supplies",
+        "name_zh": "绘图配件",
+        "name_en": "Drawing Supplies",
+        "name_ru": ""
+      },
+      {
+        "id": "stationery/kids-backpacks-satchels-bags",
+        "name_zh": "儿童背包、书包、包",
+        "name_en": "Kids Backpacks, Satchels, Bags",
+        "name_ru": ""
+      },
+      {
+        "id": "stationery/trade-equipment",
+        "name_zh": "商业设备",
+        "name_en": "Trade Equipment",
+        "name_ru": ""
+      },
+      {
+        "id": "stationery/wall-maps",
+        "name_zh": "挂图",
+        "name_en": "Wall Maps",
+        "name_ru": ""
+      },
+      {
+        "id": "stationery/electronic-card-wristband",
+        "name_zh": "电子卡/手环",
+        "name_en": "Electronic Card/Wristband",
+        "name_ru": ""
+      },
+      {
+        "id": "stationery/safes-and-archival-storage-cabinets",
+        "name_zh": "保险箱和档案柜",
+        "name_en": "Safes & Archival Storage Cabinets",
+        "name_ru": ""
+      }
+    ]
+  },
+  {
+    "id": "haberdashery-and-accessories",
+    "name_zh": "小百货和配饰",
+    "name_en": "Haberdashery & Accessories",
+    "name_ru": "Галантерея и аксессуары",
+    "children": [
+      {
+        "id": "haberdashery-and-accessories/costume-jewelry",
+        "name_zh": "服装首饰",
+        "name_en": "Costume Jewelry",
+        "name_ru": ""
+      },
+      {
+        "id": "haberdashery-and-accessories/accessories",
+        "name_zh": "配饰",
+        "name_en": "Accessories",
+        "name_ru": ""
+      },
+      {
+        "id": "haberdashery-and-accessories/clothing-and-shoes-accessories",
+        "name_zh": "服装和鞋类配件",
+        "name_en": "Clothing & Shoes Accessories",
+        "name_ru": ""
+      },
+      {
+        "id": "haberdashery-and-accessories/hair-accessories",
+        "name_zh": "发饰",
+        "name_en": "Hair Accessories",
+        "name_ru": ""
+      }
+    ]
+  },
+  {
+    "id": "house-and-garden",
+    "name_zh": "住宅和花园",
+    "name_en": "House & Garden",
+    "name_ru": "Дом и сад",
+    "children": [
+      {
+        "id": "house-and-garden/sauna-and-bath-accessories",
+        "name_zh": "桑拿和浴室配件",
+        "name_en": "Sauna & Bath Accessories",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/decor-and-interior",
+        "name_zh": "装饰和房间内饰",
+        "name_en": "Decor & Interior",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/cooking-accessories",
+        "name_zh": "烹饪配件",
+        "name_en": "Cooking Accessories",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/clothing-hangers",
+        "name_zh": "衣架",
+        "name_en": "Clothing Hangers",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/ironing-boards-and-dryers",
+        "name_zh": "烫衣板和烘干机",
+        "name_en": "Ironing Boards and Dryers",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/kitchen-knives",
+        "name_zh": "菜刀",
+        "name_en": "Kitchen Knives",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/ovens",
+        "name_zh": "炉子",
+        "name_en": "Ovens",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/fireworks",
+        "name_zh": "烟花和焰火",
+        "name_en": "Fireworks",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/drinking-utensils-and-accessories",
+        "name_zh": "饮具及附属用品",
+        "name_en": "Drinking Utensils & Accessories",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/throw-blankets-and-coverlets",
+        "name_zh": "毛毯和床罩",
+        "name_en": "Throw Blankets & Coverlets",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/thermos-flasks-thermal-mugs-and-soda-siphons",
+        "name_zh": "保温瓶、保温杯和虹吸管",
+        "name_en": "Thermos Flasks, Thermal Mugs & Soda Siphons",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/picnic-supplies",
+        "name_zh": "野餐用品",
+        "name_en": "Picnic Supplies",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/water-filters",
+        "name_zh": "滤水器",
+        "name_en": "Water Filters",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/photo-frames-and-photo-albums",
+        "name_zh": "相框和相册",
+        "name_en": "Photo Frames & Photo Albums",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/food-storage",
+        "name_zh": "食物贮藏",
+        "name_en": "Food Storage",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/curtains-and-curtain-rods",
+        "name_zh": "窗帘和窗帘杆",
+        "name_en": "Curtains & Curtain Rods",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/christmas-trees",
+        "name_zh": "圣诞树",
+        "name_en": "Christmas Trees",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/storage",
+        "name_zh": "收纳",
+        "name_en": "Storage",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/flowers-and-plants",
+        "name_zh": "花与植物",
+        "name_en": "Flowers & Plants",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/watering-supplies",
+        "name_zh": "灌溉产品",
+        "name_en": "Watering Supplies",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/seeds-and-seedlings",
+        "name_zh": "种子和幼苗",
+        "name_en": "Seeds & Seedlings",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/mirrors",
+        "name_zh": "镜子",
+        "name_en": "Mirrors",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/household-items",
+        "name_zh": "家居用品",
+        "name_en": "Household Items",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/flowers-accessories",
+        "name_zh": "鲜花配件",
+        "name_en": "Flowers Accessories",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/cleaning-equipment",
+        "name_zh": "清洗设备",
+        "name_en": "Cleaning Equipment",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/bath-phyto-barrel-infrared-sauna",
+        "name_zh": "泡澡桶、植物熏蒸舱、红外桑拿房",
+        "name_en": "Bath, Phyto Barrel, Infrared Sauna",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/portable-partitions",
+        "name_zh": "屏风",
+        "name_en": "Portable Partitions",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/carpets-and-rugs",
+        "name_zh": "地毯和过道毯",
+        "name_en": "Carpets and Rugs",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/pillows-blankets",
+        "name_zh": "枕头、被子",
+        "name_en": "Pillows, Blankets",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/towels-and-tablecloths",
+        "name_zh": "毛巾和桌布",
+        "name_en": "Towels & Tablecloths",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/bedding",
+        "name_zh": "床上用品",
+        "name_en": "Bedding",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/cookware",
+        "name_zh": "炊具",
+        "name_en": "Cookware",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/party-supplies",
+        "name_zh": "节庆商品",
+        "name_en": "Party Supplies",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/candles-and-candlesticks",
+        "name_zh": "蜡烛和烛台",
+        "name_en": "Candles & Candlesticks",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/dinnerware",
+        "name_zh": "餐具",
+        "name_en": "Dinnerware",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/cutlery",
+        "name_zh": "刀叉餐具",
+        "name_en": "Cutlery",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/souvenirs-and-gifts",
+        "name_zh": "纪念品和礼品",
+        "name_en": "Souvenirs and Gifts",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/garden-decor-and-greenhouses",
+        "name_zh": "花园装饰和温室",
+        "name_en": "Garden Decor & Greenhouses",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/garden-equipment",
+        "name_zh": "园艺工具",
+        "name_en": "Garden Equipment",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/soil-fertilizers-and-garden-chemicals",
+        "name_zh": "土壤、化肥和园艺化学品",
+        "name_en": "Soil, Fertilizers & Garden Chemicals",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/garden-power-tools",
+        "name_zh": "园林电动工具",
+        "name_en": "Garden Power Tools",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/clocks-and-watches",
+        "name_zh": "表",
+        "name_en": "Clocks & Watches",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/ritual-religious-supplies",
+        "name_zh": "仪式、宗教用品",
+        "name_en": "Ritual, Religious Supplies",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/pond-supplies",
+        "name_zh": "池塘用品",
+        "name_en": "Pond Supplies",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/country-house-pumps",
+        "name_zh": "别墅水泵",
+        "name_en": "Country House Pumps",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/gardening-equipment-fittings-and-replacement-parts",
+        "name_zh": "园林设备配件和零件",
+        "name_en": "Gardening Equipment Fittings & Replacement Parts",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/home-fragrances",
+        "name_zh": "家居香水",
+        "name_en": "Home Fragrances",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/horeca-equipment",
+        "name_zh": "酒店业设备",
+        "name_en": "HoReCa Equipment",
+        "name_ru": ""
+      },
+      {
+        "id": "house-and-garden/disposable-tableware",
+        "name_zh": "一次性餐具",
+        "name_en": "Disposable Tableware",
+        "name_ru": ""
+      }
+    ]
+  },
+  {
+    "id": "car-products",
+    "name_zh": "汽车用品",
+    "name_en": "Car Products",
+    "name_ru": "Автотовары",
+    "children": [
+      {
+        "id": "car-products/emergency-supplies",
+        "name_zh": "应急工具",
+        "name_en": "Emergency Supplies",
+        "name_ru": ""
+      },
+      {
+        "id": "car-products/car-cleaning-products",
+        "name_zh": "汽车打扫，清洁用品",
+        "name_en": "Car Cleaning Products",
+        "name_ru": ""
+      },
+      {
+        "id": "car-products/tires",
+        "name_zh": "轮胎",
+        "name_en": "Tires",
+        "name_ru": ""
+      },
+      {
+        "id": "car-products/wiper-blades",
+        "name_zh": "雨刮片",
+        "name_en": "Wiper Blades",
+        "name_ru": ""
+      },
+      {
+        "id": "car-products/car-accessories",
+        "name_zh": "汽车配件",
+        "name_en": "Car Accessories",
+        "name_ru": ""
+      },
+      {
+        "id": "car-products/car-mats-and-car-seat-covers",
+        "name_zh": "汽车脚垫和车座套",
+        "name_en": "Car Mats and Car Seat Covers",
+        "name_ru": ""
+      },
+      {
+        "id": "car-products/car-filters",
+        "name_zh": "汽车滤清器",
+        "name_en": "Car Filters",
+        "name_ru": ""
+      },
+      {
+        "id": "car-products/car-chemical-products-and-car-care-products",
+        "name_zh": "汽车化工产品和汽车护理产品",
+        "name_en": "Car Chemical Products & Car Care Products",
+        "name_ru": ""
+      },
+      {
+        "id": "car-products/luggage-transportation",
+        "name_zh": "行李运输",
+        "name_en": "Luggage Transportation",
+        "name_ru": ""
+      },
+      {
+        "id": "car-products/tuning-and-exterior-decor",
+        "name_zh": "汽车改装和外部装饰",
+        "name_en": "Tuning & Exterior Decor",
+        "name_ru": ""
+      },
+      {
+        "id": "car-products/car-replacement-parts",
+        "name_zh": "乘用车配件",
+        "name_en": "Car Replacement Parts",
+        "name_ru": ""
+      },
+      {
+        "id": "car-products/anti-theft-device",
+        "name_zh": "防盗装置",
+        "name_en": "Anti-Theft Device",
+        "name_ru": ""
+      },
+      {
+        "id": "car-products/wheel-disks",
+        "name_zh": "轮辋",
+        "name_en": "Wheel Disks",
+        "name_ru": ""
+      },
+      {
+        "id": "car-products/car-oils",
+        "name_zh": "汽车机油",
+        "name_en": "Car Oils",
+        "name_ru": ""
+      },
+      {
+        "id": "car-products/vehicle-audio",
+        "name_zh": "汽车音响",
+        "name_en": "Vehicle Audio",
+        "name_ru": ""
+      },
+      {
+        "id": "car-products/car-stereos",
+        "name_zh": "汽车收音机",
+        "name_en": "Car Stereos",
+        "name_ru": ""
+      },
+      {
+        "id": "car-products/car-fuel",
+        "name_zh": "汽车燃料",
+        "name_en": "Car Fuel",
+        "name_ru": ""
+      },
+      {
+        "id": "car-products/motorcycle-replacement-parts",
+        "name_zh": "摩托车零件",
+        "name_en": "Motorcycle Replacement Parts",
+        "name_ru": ""
+      },
+      {
+        "id": "car-products/special-equipment-and-truck-replacement-parts",
+        "name_zh": "卡车和专用设备零件",
+        "name_en": "Special Equipment & Truck Replacement Parts",
+        "name_ru": ""
+      },
+      {
+        "id": "car-products/interior-details",
+        "name_zh": "汽车内饰配件",
+        "name_en": "Interior Details",
+        "name_ru": ""
+      },
+      {
+        "id": "car-products/automotive-body-parts",
+        "name_zh": "车体配件",
+        "name_en": "Automotive Body Parts",
+        "name_ru": ""
+      },
+      {
+        "id": "car-products/batteries-and-start-up-chargers",
+        "name_zh": "蓄电池与快速充电起动机",
+        "name_en": "Batteries and Start-up Chargers",
+        "name_ru": ""
+      },
+      {
+        "id": "car-products/automotive-fasteners",
+        "name_zh": "汽车紧固件",
+        "name_en": "Automotive Fasteners",
+        "name_ru": ""
+      },
+      {
+        "id": "car-products/motorcycle-gear",
+        "name_zh": "摩托车装备",
+        "name_en": "Motorcycle Gear",
+        "name_ru": ""
+      },
+      {
+        "id": "car-products/car-tire-inner-tube",
+        "name_zh": "汽车轮胎内胎",
+        "name_en": "Car Tire Inner Tube",
+        "name_ru": ""
+      },
+      {
+        "id": "car-products/motorcycle-accessories",
+        "name_zh": "摩托车配件",
+        "name_en": "Motorcycle Accessories",
+        "name_ru": ""
+      },
+      {
+        "id": "car-products/car-electronics",
+        "name_zh": "汽车电子产品",
+        "name_en": "Car Electronics",
+        "name_ru": ""
+      },
+      {
+        "id": "car-products/car-organizers-and-bags",
+        "name_zh": "收纳箱和汽车包",
+        "name_en": "Car Organizers and Bags",
+        "name_ru": ""
+      },
+      {
+        "id": "car-products/garage-and-car-services-products",
+        "name_zh": "车库和汽车服务用品",
+        "name_en": "Garage and Car Services Products",
+        "name_ru": ""
+      },
+      {
+        "id": "car-products/parking-equipment",
+        "name_zh": "停车场设施",
+        "name_en": "Parking Equipment",
+        "name_ru": ""
+      }
+    ]
+  },
+  {
+    "id": "food-products",
+    "name_zh": "食品",
+    "name_en": "Food Products",
+    "name_ru": "Продукты питания",
+    "children": [
+      {
+        "id": "food-products/non-alcoholic-wine-and-champagne",
+        "name_zh": "无酒精的葡萄酒和香槟",
+        "name_en": "Non-Alcoholic Wine & Champagne",
+        "name_ru": ""
+      },
+      {
+        "id": "food-products/baby-food",
+        "name_zh": "儿童食品",
+        "name_en": "Baby Food",
+        "name_ru": ""
+      },
+      {
+        "id": "food-products/conservation",
+        "name_zh": "罐头与保存食品",
+        "name_en": "Conservation",
+        "name_ru": ""
+      },
+      {
+        "id": "food-products/pasta-groats-flour",
+        "name_zh": "面食、米类、面粉",
+        "name_en": "Pasta, Groats, Flour",
+        "name_ru": ""
+      },
+      {
+        "id": "food-products/oils-sauces-vinegar",
+        "name_zh": "油，酱汁，醋",
+        "name_en": "Oils, Sauces, Vinegar",
+        "name_ru": ""
+      },
+      {
+        "id": "food-products/juices-water-drinks",
+        "name_zh": "果汁、水、饮料",
+        "name_en": "Juices, Water, Drinks",
+        "name_ru": ""
+      },
+      {
+        "id": "food-products/non-alcoholic-beer",
+        "name_zh": "无酒精啤酒",
+        "name_en": "Non-Alcoholic Beer",
+        "name_ru": ""
+      },
+      {
+        "id": "food-products/salt-sugar-spices",
+        "name_zh": "盐、糖、香料",
+        "name_en": "Salt, Sugar, Spices",
+        "name_ru": ""
+      },
+      {
+        "id": "food-products/breakfast-cereals-snacks-superfoods",
+        "name_zh": "谷物片，零食，超级食物",
+        "name_en": "Breakfast Cereals, Snacks, Superfoods",
+        "name_ru": ""
+      },
+      {
+        "id": "food-products/bread-and-confectionery",
+        "name_zh": "面包和糖果点心",
+        "name_en": "Bread & Confectionery",
+        "name_ru": ""
+      },
+      {
+        "id": "food-products/dairy-products",
+        "name_zh": "乳制品",
+        "name_en": "Dairy Products",
+        "name_ru": ""
+      },
+      {
+        "id": "food-products/meat-and-fish-delicatessen",
+        "name_zh": "肉类和鱼类美食",
+        "name_en": "Meat & Fish Delicatessen",
+        "name_ru": ""
+      },
+      {
+        "id": "food-products/molecular-gastronomy-product",
+        "name_zh": "分子料理产品",
+        "name_en": "Molecular Gastronomy Product",
+        "name_ru": ""
+      }
+    ]
+  },
+  {
+    "id": "furniture",
+    "name_zh": "家具",
+    "name_en": "Furniture",
+    "name_ru": "Мебель",
+    "children": [
+      {
+        "id": "furniture/mattresses",
+        "name_zh": "床垫",
+        "name_en": "Mattresses",
+        "name_ru": ""
+      },
+      {
+        "id": "furniture/chairs-benches-stools-ottomans",
+        "name_zh": "椅子、长凳、凳子、沙发凳",
+        "name_en": "Chairs, Benches, Stools, Ottomans",
+        "name_ru": ""
+      },
+      {
+        "id": "furniture/furniture-beds",
+        "name_zh": "家具_床",
+        "name_en": "Furniture_Beds",
+        "name_ru": ""
+      },
+      {
+        "id": "furniture/tables",
+        "name_zh": "桌类",
+        "name_en": "Tables",
+        "name_ru": ""
+      },
+      {
+        "id": "furniture/wardrobes",
+        "name_zh": "柜",
+        "name_en": "Wardrobes",
+        "name_ru": ""
+      },
+      {
+        "id": "furniture/garden-and-beach-umbrellas",
+        "name_zh": "花园和海滩遮阳伞",
+        "name_en": "Garden & Beach Umbrellas",
+        "name_ru": ""
+      },
+      {
+        "id": "furniture/furniture-accessories-and-components",
+        "name_zh": "家具配件和配置组件",
+        "name_en": "Furniture Accessories & Components",
+        "name_ru": ""
+      },
+      {
+        "id": "furniture/bathroom-furniture",
+        "name_zh": "浴室家具",
+        "name_en": "Bathroom Furniture",
+        "name_ru": ""
+      },
+      {
+        "id": "furniture/computer-and-office-chairs",
+        "name_zh": "电脑和办公椅",
+        "name_en": "Computer and Office Chairs",
+        "name_ru": ""
+      },
+      {
+        "id": "furniture/sofas-and-armchairs",
+        "name_zh": "沙发和扶手椅",
+        "name_en": "Sofas and Armchairs",
+        "name_ru": ""
+      },
+      {
+        "id": "furniture/garden-furniture",
+        "name_zh": "户外花园家具",
+        "name_en": "Garden Furniture",
+        "name_ru": ""
+      },
+      {
+        "id": "furniture/chest-of-drawers-and-cabinets",
+        "name_zh": "抽屉柜和橱柜",
+        "name_en": "Chest of Drawers and Cabinets",
+        "name_ru": ""
+      },
+      {
+        "id": "furniture/shelves-and-racks",
+        "name_zh": "架子和货架",
+        "name_en": "Shelves & Racks",
+        "name_ru": ""
+      },
+      {
+        "id": "furniture/furniture-sets",
+        "name_zh": "家具套装",
+        "name_en": "Furniture Sets",
+        "name_ru": ""
+      },
+      {
+        "id": "furniture/kitchen-furniture",
+        "name_zh": "厨房家具",
+        "name_en": "Kitchen Furniture",
+        "name_ru": ""
+      },
+      {
+        "id": "furniture/office-furniture",
+        "name_zh": "办公家具",
+        "name_en": "Office Furniture",
+        "name_ru": ""
+      },
+      {
+        "id": "furniture/frameless-furniture",
+        "name_zh": "无框家具",
+        "name_en": "Frameless Furniture",
+        "name_ru": ""
+      }
+    ]
+  },
+  {
+    "id": "charity",
+    "name_zh": "慈善",
+    "name_en": "Charity",
+    "name_ru": "Благотворительность",
+    "children": [
+      {
+        "id": "charity/charity-clothing-and-accessories",
+        "name_zh": "慈善。服装及配饰",
+        "name_en": "Charity. Clothing & Accessories",
+        "name_ru": ""
+      },
+      {
+        "id": "charity/charity-home-appliances",
+        "name_zh": "慈善。家用电器",
+        "name_en": "Charity. Home Appliances",
+        "name_ru": ""
+      },
+      {
+        "id": "charity/charity-haberdashery-and-decorations",
+        "name_zh": "慈善。小百货和装饰品",
+        "name_en": "Charity. Haberdashery and Decorations",
+        "name_ru": ""
+      },
+      {
+        "id": "charity/charity-kids-products",
+        "name_zh": "慈善。儿童用品",
+        "name_en": "Charity. Kids Products",
+        "name_ru": ""
+      },
+      {
+        "id": "charity/charity-house-and-garden",
+        "name_zh": "慈善。住宅与园艺",
+        "name_en": "Charity. House & Garden",
+        "name_ru": ""
+      },
+      {
+        "id": "charity/charity-pet-supplies",
+        "name_zh": "慈善。宠物用品",
+        "name_en": "Charity. Pet Supplies",
+        "name_ru": ""
+      },
+      {
+        "id": "charity/charity-stationery",
+        "name_zh": "慈善。文具",
+        "name_en": "Charity. Stationery",
+        "name_ru": ""
+      },
+      {
+        "id": "charity/charity-beauty",
+        "name_zh": "慈善。美容",
+        "name_en": "Charity. Beauty",
+        "name_ru": ""
+      },
+      {
+        "id": "charity/charity-furniture",
+        "name_zh": "慈善。家具",
+        "name_en": "Charity. Furniture",
+        "name_ru": ""
+      },
+      {
+        "id": "charity/charity-food-products",
+        "name_zh": "慈善。食物",
+        "name_en": "Charity. Food Products",
+        "name_ru": ""
+      },
+      {
+        "id": "charity/charity-repair-and-construction",
+        "name_zh": "慈善。维修和施工",
+        "name_en": "Charity. Repair and Construction",
+        "name_ru": ""
+      },
+      {
+        "id": "charity/charity-sport-and-recreation",
+        "name_zh": "慈善。体育与休闲",
+        "name_en": "Charity. Sport & Recreation",
+        "name_ru": ""
+      },
+      {
+        "id": "charity/charity-hobbies-and-creative-activities",
+        "name_zh": "慈善。爱好和手工",
+        "name_en": "Charity. Hobbies and Creative Activities",
+        "name_ru": ""
+      },
+      {
+        "id": "charity/charity-electronics",
+        "name_zh": "慈善。电子产品",
+        "name_en": "Charity. Electronics",
+        "name_ru": ""
+      },
+      {
+        "id": "charity/charity-books",
+        "name_zh": "慈善。书籍",
+        "name_en": "Charity. Books",
+        "name_ru": ""
+      }
+    ]
+  },
+  {
+    "id": "books",
+    "name_zh": "书籍",
+    "name_en": "Books",
+    "name_ru": "Книги",
+    "children": [
+      {
+        "id": "books/audiobook-on-physical-media",
+        "name_zh": "实体有声书",
+        "name_en": "Audiobook on Physical Media",
+        "name_ru": ""
+      },
+      {
+        "id": "books/modern-printed-publications-since-2011",
+        "name_zh": "现代印刷物（自2011年起）",
+        "name_en": "Modern Printed Publications (since 2011)",
+        "name_ru": ""
+      },
+      {
+        "id": "books/second-hand-editions-1942-2010",
+        "name_zh": "古旧出版物（1942-2010）",
+        "name_en": "Second-hand editions (1942-2010)",
+        "name_ru": ""
+      },
+      {
+        "id": "books/second-hand-editions-up-to-1941-inclusive",
+        "name_zh": "古董出版物（1941年之前（含））",
+        "name_en": "Second-hand editions (up to 1941 inclusive)",
+        "name_ru": ""
+      }
+    ]
+  },
+  {
+    "id": "smoking-products-and-accessories",
+    "name_zh": "吸烟产品和配件",
+    "name_en": "Smoking Products & Accessories",
+    "name_ru": "Товары для курения",
+    "children": [
+      {
+        "id": "smoking-products-and-accessories/e-cigarettes-and-heating-systems",
+        "name_zh": "电子烟和加热型",
+        "name_en": "E-Cigarettes & Heating Systems",
+        "name_ru": ""
+      },
+      {
+        "id": "smoking-products-and-accessories/hookah-accessories-and-components",
+        "name_zh": "水烟的配件和组件",
+        "name_en": "Hookah Accessories & Components",
+        "name_ru": ""
+      },
+      {
+        "id": "smoking-products-and-accessories/smoking-accessories",
+        "name_zh": "烟具",
+        "name_en": "Smoking Accessories",
+        "name_ru": ""
+      }
+    ]
+  },
+  {
+    "id": "pharmacy",
+    "name_zh": "药店",
+    "name_en": "Pharmacy",
+    "name_ru": "Аптека",
+    "children": [
+      {
+        "id": "pharmacy/sports-nutrition",
+        "name_zh": "运动营养品",
+        "name_en": "Sports Nutrition",
+        "name_ru": ""
+      },
+      {
+        "id": "pharmacy/medical-consumables",
+        "name_zh": "医用耗材",
+        "name_en": "Medical Consumables",
+        "name_ru": ""
+      },
+      {
+        "id": "pharmacy/pharmaceutical-products",
+        "name_zh": "药物",
+        "name_en": "Pharmaceutical Products",
+        "name_ru": ""
+      },
+      {
+        "id": "pharmacy/aesthetic-cosmetology",
+        "name_zh": "医疗美容",
+        "name_en": "Aesthetic Cosmetology",
+        "name_ru": ""
+      },
+      {
+        "id": "pharmacy/veterinary-medical-equipment-b2b",
+        "name_zh": "B2B宠物医疗设备",
+        "name_en": "Veterinary Medical Equipment B2B",
+        "name_ru": ""
+      },
+      {
+        "id": "pharmacy/professional-beauty-machines",
+        "name_zh": "专业美容设备",
+        "name_en": "Professional Beauty Machines",
+        "name_ru": ""
+      },
+      {
+        "id": "pharmacy/dietary-supplements-and-vitamins",
+        "name_zh": "膳食补充剂和维生素",
+        "name_en": "Dietary Supplements and Vitamins",
+        "name_ru": ""
+      },
+      {
+        "id": "pharmacy/dental-products-and-materials",
+        "name_zh": "牙科材料和工具",
+        "name_en": "Dental Products & Materials",
+        "name_ru": ""
+      },
+      {
+        "id": "pharmacy/components-for-medical-equipment-appliances-devices",
+        "name_zh": "医疗设备、器具、器械的零部件",
+        "name_en": "Components for Medical Equipment, Appliances, Devices",
+        "name_ru": ""
+      },
+      {
+        "id": "pharmacy/accessories-for-medical-equipment-appliances-devices",
+        "name_zh": "医疗设备、器具、器械配件",
+        "name_en": "Accessories for Medical Equipment, Appliances, Devices",
+        "name_ru": ""
+      },
+      {
+        "id": "pharmacy/consumables-for-equipment-appliances-devices",
+        "name_zh": "设备、机械、装置耗材",
+        "name_en": "Consumables for Equipment, Appliances, Devices",
+        "name_ru": ""
+      },
+      {
+        "id": "pharmacy/related-products",
+        "name_zh": "相关产品",
+        "name_en": "Related Products",
+        "name_ru": ""
+      },
+      {
+        "id": "pharmacy/medical-devices",
+        "name_zh": "医疗技术",
+        "name_en": "Medical Devices",
+        "name_ru": ""
+      },
+      {
+        "id": "pharmacy/medical-equipment",
+        "name_zh": "医疗设备",
+        "name_en": "Medical Equipment",
+        "name_ru": ""
+      },
+      {
+        "id": "pharmacy/laboratory-equipment",
+        "name_zh": "实验室设备",
+        "name_en": "Laboratory Equipment",
+        "name_ru": ""
+      },
+      {
+        "id": "pharmacy/contact-lenses-eyeglasses-corrective-eyeglasses",
+        "name_zh": "隐形眼镜、眼镜、矫正眼镜",
+        "name_en": "Contact Lenses, Eyeglasses, Corrective Eyeglasses",
+        "name_ru": ""
+      },
+      {
+        "id": "pharmacy/eyeglass-frames",
+        "name_zh": "眼镜框架、眼镜配件",
+        "name_en": "Eyeglass Frames",
+        "name_ru": ""
+      },
+      {
+        "id": "pharmacy/lenses-glasses-care",
+        "name_zh": "镜片、眼镜保养",
+        "name_en": "Lenses, Glasses Care",
+        "name_ru": ""
+      },
+      {
+        "id": "pharmacy/medical-textiles",
+        "name_zh": "医用纺织品",
+        "name_en": "Medical Textiles",
+        "name_ru": ""
+      },
+      {
+        "id": "pharmacy/medical-clothing",
+        "name_zh": "医用服装",
+        "name_en": "Medical Clothing",
+        "name_ru": ""
+      },
+      {
+        "id": "pharmacy/chemical-disinfectants-therapies-and-treatments",
+        "name_zh": "用于消毒、治疗和疗程的化学产品",
+        "name_en": "Chemical Disinfectants, Therapies & Treatments",
+        "name_ru": ""
+      },
+      {
+        "id": "pharmacy/massagers-mats-acupuncture",
+        "name_zh": "按摩器、垫子、针灸",
+        "name_en": "Massagers, Mats, Acupuncture",
+        "name_ru": ""
+      },
+      {
+        "id": "pharmacy/rehabilitation-products-accessories",
+        "name_zh": "康复产品配件",
+        "name_en": "Rehabilitation Products Accessories",
+        "name_ru": ""
+      },
+      {
+        "id": "pharmacy/components-for-equipment-for-disabled-people",
+        "name_zh": "残障人士设备部件",
+        "name_en": "Components for Equipment for Disabled People",
+        "name_ru": ""
+      },
+      {
+        "id": "pharmacy/accessories-for-disabled-people",
+        "name_zh": "残障人士辅助用品",
+        "name_en": "Accessories for Disabled People",
+        "name_ru": ""
+      },
+      {
+        "id": "pharmacy/gynecological-laboratory-medical-test",
+        "name_zh": "妇科、实验室和医学检测",
+        "name_en": "Gynecological, Laboratory, Medical Test",
+        "name_ru": ""
+      },
+      {
+        "id": "pharmacy/sports-supplements",
+        "name_zh": "运动补剂",
+        "name_en": "Sports Supplements",
+        "name_ru": ""
+      },
+      {
+        "id": "pharmacy/medical-kit",
+        "name_zh": "急救箱",
+        "name_en": "Medical Kit",
+        "name_ru": ""
+      },
+      {
+        "id": "pharmacy/personal-hygiene",
+        "name_zh": "个人卫生",
+        "name_en": "Personal Hygiene",
+        "name_ru": ""
+      },
+      {
+        "id": "pharmacy/rehabilitation-products",
+        "name_zh": "康复用品",
+        "name_en": "Rehabilitation Products",
+        "name_ru": ""
+      },
+      {
+        "id": "pharmacy/orthopedics-bandages-compression-products-prosthetics",
+        "name_zh": "矫形学、绷带、压缩制品、假肢",
+        "name_en": "Orthopedics, Bandages, Compression Products, Prosthetics",
+        "name_ru": ""
+      },
+      {
+        "id": "pharmacy/medical-tools",
+        "name_zh": "医疗器械",
+        "name_en": "Medical Tools",
+        "name_ru": ""
+      },
+      {
+        "id": "pharmacy/parapharmaceuticals",
+        "name_zh": "保健品",
+        "name_en": "Parapharmaceuticals",
+        "name_ru": ""
+      }
+    ]
+  },
+  {
+    "id": "household-chemicals",
+    "name_zh": "日化",
+    "name_en": "Household Chemicals",
+    "name_ru": "Бытовая химия",
+    "children": [
+      {
+        "id": "household-chemicals/detergents-and-cleaning-agents",
+        "name_zh": "洗涤剂和清洁剂",
+        "name_en": "Detergents & Cleaning Agents",
+        "name_ru": ""
+      },
+      {
+        "id": "household-chemicals/air-fresheners",
+        "name_zh": "空气清新剂",
+        "name_en": "Air Fresheners",
+        "name_ru": ""
+      },
+      {
+        "id": "household-chemicals/pest-repellent",
+        "name_zh": "害虫驱虫产品",
+        "name_en": "Pest Repellent",
+        "name_ru": ""
+      }
+    ]
+  },
+  {
+    "id": "jewelry",
+    "name_zh": "珠宝",
+    "name_en": "Jewelry",
+    "name_ru": "Ювелирные украшения",
+    "children": [
+      {
+        "id": "jewelry/jewelry",
+        "name_zh": "珠宝",
+        "name_en": "Jewelry",
+        "name_ru": ""
+      },
+      {
+        "id": "jewelry/jewelry-fittings",
+        "name_zh": "珠宝配件",
+        "name_en": "Jewelry Fittings",
+        "name_ru": ""
+      },
+      {
+        "id": "jewelry/gemstones",
+        "name_zh": "宝石",
+        "name_en": "Gemstones",
+        "name_ru": ""
+      }
+    ]
+  },
+  {
+    "id": "farming",
+    "name_zh": "农场",
+    "name_en": "Farming",
+    "name_ru": "Фермерство",
+    "children": [
+      {
+        "id": "farming/viticulture",
+        "name_zh": "葡萄栽培",
+        "name_en": "Viticulture",
+        "name_ru": ""
+      },
+      {
+        "id": "farming/poultry-and-livestock-food-and-food-additives",
+        "name_zh": "禽畜饲料和添加剂",
+        "name_en": "Poultry and Livestock Food and Food Additives",
+        "name_ru": ""
+      },
+      {
+        "id": "farming/livestock-and-poultry-feeding-and-watering-systems",
+        "name_zh": "牲畜和家禽喂养饮水系统",
+        "name_en": "Livestock & Poultry Feeding and Watering Systems",
+        "name_ru": ""
+      },
+      {
+        "id": "farming/electric-fences-and-components",
+        "name_zh": "电围栏和配件",
+        "name_en": "Electric Fences & Components",
+        "name_ru": ""
+      },
+      {
+        "id": "farming/livestock-and-poultry-feed-production",
+        "name_zh": "牲畜和家禽饲料制作",
+        "name_en": "Livestock & Poultry Feed Production",
+        "name_ru": ""
+      },
+      {
+        "id": "farming/slaughtering-and-plucking-equipment",
+        "name_zh": "屠宰和拔毛设备",
+        "name_en": "Slaughtering & Plucking Equipment",
+        "name_ru": ""
+      },
+      {
+        "id": "farming/milking-equipment",
+        "name_zh": "挤奶设备",
+        "name_en": "Milking Equipment",
+        "name_ru": ""
+      },
+      {
+        "id": "farming/livestock-vacuum-equipment",
+        "name_zh": "真空畜牧业设备",
+        "name_en": "Livestock Vacuum Equipment",
+        "name_ru": ""
+      },
+      {
+        "id": "farming/manure-removal-equipment",
+        "name_zh": "粪便清除设备",
+        "name_en": "Manure Removal Equipment",
+        "name_ru": ""
+      },
+      {
+        "id": "farming/milk-storage-and-processing-equipment",
+        "name_zh": "牛奶储存和加工设备",
+        "name_en": "Milk Storage & Processing Equipment",
+        "name_ru": ""
+      },
+      {
+        "id": "farming/incubators-and-ovoscopes",
+        "name_zh": "孵化器和检卵器",
+        "name_en": "Incubators & Ovoscopes",
+        "name_ru": ""
+      },
+      {
+        "id": "farming/livestock-and-poultry-cages-and-components",
+        "name_zh": "牲畜和家禽笼子和组件",
+        "name_en": "Livestock & Poultry Cages and Components",
+        "name_ru": ""
+      },
+      {
+        "id": "farming/livestock-and-poultry-heating-and-ventilation",
+        "name_zh": "牲畜和家禽加热器和通风器",
+        "name_en": "Livestock & Poultry Heating and Ventilation",
+        "name_ru": ""
+      },
+      {
+        "id": "farming/poultry-and-eggs-transportation",
+        "name_zh": "家禽和蛋运输",
+        "name_en": "Poultry & Eggs Transportation",
+        "name_ru": ""
+      },
+      {
+        "id": "farming/livestock-and-poultry-tagging",
+        "name_zh": "牲畜和家禽标签",
+        "name_en": "Livestock & Poultry Tagging",
+        "name_ru": ""
+      },
+      {
+        "id": "farming/livestock-grooming",
+        "name_zh": "牲畜美容",
+        "name_en": "Livestock Grooming",
+        "name_ru": ""
+      },
+      {
+        "id": "farming/livestock-hygiene-products",
+        "name_zh": "牲畜卫生用品",
+        "name_en": "Livestock Hygiene Products",
+        "name_ru": ""
+      },
+      {
+        "id": "farming/livestock-and-poultry-veterinary-products",
+        "name_zh": "畜禽兽医产品",
+        "name_en": "Livestock & Poultry Veterinary Products",
+        "name_ru": ""
+      },
+      {
+        "id": "farming/melliferous-plants-seeds",
+        "name_zh": "蜜源植物种子",
+        "name_en": "Melliferous Plants Seeds",
+        "name_ru": ""
+      },
+      {
+        "id": "farming/hives-and-components",
+        "name_zh": "蜂箱和组件",
+        "name_en": "Hives & Components",
+        "name_ru": ""
+      },
+      {
+        "id": "farming/honeycomb-base-frames-and-accessories",
+        "name_zh": "蜂窝底座、框架和配件",
+        "name_en": "Honeycomb Base, Frames and Accessories",
+        "name_ru": ""
+      },
+      {
+        "id": "farming/queen-bee-rearing",
+        "name_zh": "蜂王饲养",
+        "name_en": "Queen Bee Rearing",
+        "name_ru": ""
+      },
+      {
+        "id": "farming/honey-extractors-and-accessories",
+        "name_zh": "蜂蜜分离器及附属品",
+        "name_en": "Honey Extractors & Accessories",
+        "name_ru": ""
+      },
+      {
+        "id": "farming/beekeeping-hand-tools",
+        "name_zh": "养蜂工具",
+        "name_en": "Beekeeping Hand Tools",
+        "name_ru": ""
+      },
+      {
+        "id": "farming/honey-making",
+        "name_zh": "蜂蜜制作",
+        "name_en": "Honey Making",
+        "name_ru": ""
+      },
+      {
+        "id": "farming/honey-containers-and-packaging",
+        "name_zh": "蜂蜜容器和包装",
+        "name_en": "Honey Containers & Packaging",
+        "name_ru": ""
+      },
+      {
+        "id": "farming/apiary-equipment",
+        "name_zh": "养蜂场设备",
+        "name_en": "Apiary Equipment",
+        "name_ru": ""
+      },
+      {
+        "id": "farming/for-horses",
+        "name_zh": "马匹用品",
+        "name_en": "For Horses",
+        "name_ru": ""
+      },
+      {
+        "id": "farming/bee-feed-and-supplements",
+        "name_zh": "蜜蜂饲料和添加剂",
+        "name_en": "Bee Feed & Supplements",
+        "name_ru": ""
+      },
+      {
+        "id": "farming/combine-harvesters-equipment",
+        "name_zh": "联合收割机设备",
+        "name_en": "Combine Harvesters Equipment",
+        "name_ru": ""
+      },
+      {
+        "id": "farming/sanitary-and-food-control-products",
+        "name_zh": "食品卫生管理产品",
+        "name_en": "Sanitary & Food Control Products",
+        "name_ru": ""
+      },
+      {
+        "id": "farming/pigeon-breeding-products",
+        "name_zh": "养鸽用品",
+        "name_en": "Pigeon Breeding Products",
+        "name_ru": ""
+      }
+    ]
+  },
+  {
+    "id": "cars-and-other-motor-vehicles",
+    "name_zh": "汽车和摩托车",
+    "name_en": "Cars & Other Motor Vehicles",
+    "name_ru": "Автомобили и мотоциклы",
+    "children": [
+      {
+        "id": "cars-and-other-motor-vehicles/motor-vehicles",
+        "name_zh": "摩托车",
+        "name_en": "Motor Vehicles",
+        "name_ru": ""
+      },
+      {
+        "id": "cars-and-other-motor-vehicles/special-equipment-and-lorries",
+        "name_zh": "专用设备及卡车",
+        "name_en": "Special Equipment & Lorries",
+        "name_ru": ""
+      },
+      {
+        "id": "cars-and-other-motor-vehicles/motorhomes-and-camper-vans",
+        "name_zh": "房车和露营车",
+        "name_en": "Motorhomes & Camper Vans",
+        "name_ru": ""
+      },
+      {
+        "id": "cars-and-other-motor-vehicles/electric-transport-for-adults",
+        "name_zh": "成人电动交通工具",
+        "name_en": "Electric Transport for Adults",
+        "name_ru": ""
+      },
+      {
+        "id": "cars-and-other-motor-vehicles/cars",
+        "name_zh": "汽车",
+        "name_en": "Cars",
+        "name_ru": ""
+      }
+    ]
+  },
+  {
+    "id": "musical-instruments",
+    "name_zh": "乐器",
+    "name_en": "Musical Instruments",
+    "name_ru": "Музыкальные инструменты",
+    "children": [
+      {
+        "id": "musical-instruments/string-instruments",
+        "name_zh": "弦乐器",
+        "name_en": "String Instruments",
+        "name_ru": ""
+      },
+      {
+        "id": "musical-instruments/keyboard-instruments",
+        "name_zh": "键盘乐器",
+        "name_en": "Keyboard Instruments",
+        "name_ru": ""
+      },
+      {
+        "id": "musical-instruments/musical-instrument-accessory",
+        "name_zh": "乐器配件",
+        "name_en": "Musical Instrument Accessory",
+        "name_ru": ""
+      },
+      {
+        "id": "musical-instruments/electronic-musical-instruments",
+        "name_zh": "电子乐器",
+        "name_en": "Electronic Musical Instruments",
+        "name_ru": ""
+      },
+      {
+        "id": "musical-instruments/wind-instruments",
+        "name_zh": "管乐器",
+        "name_en": "Wind Instruments",
+        "name_ru": ""
+      },
+      {
+        "id": "musical-instruments/drums-and-percussion",
+        "name_zh": "打击乐器",
+        "name_en": "Drums and Percussion",
+        "name_ru": ""
+      }
+    ]
+  },
+  {
+    "id": "movies-music-video-games-software",
+    "name_zh": "电影、音乐、视频游戏、软件",
+    "name_en": "Movies, Music, Video Games, Software",
+    "name_ru": "Фильмы, музыка, видеоигры, софт",
+    "children": [
+      {
+        "id": "movies-music-video-games-software/movies-music-video-games-software",
+        "name_zh": "电影、音乐、视频游戏、软件",
+        "name_en": "Movies, Music, Video Games, Software",
+        "name_ru": ""
+      }
+    ]
+  }
+]

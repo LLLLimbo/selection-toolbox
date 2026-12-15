@@ -30,6 +30,15 @@ export interface EconomicsConfig {
   updated_at: string;
 }
 
+export interface TargetCategoryRule {
+  id: string;
+  name_zh: string;
+  path_zh: string;
+  name_en: string;
+  name_ru: string;
+  quota: number;
+}
+
 export interface AppSettings {
   rec_count: number;
   pass_cooldown_days: number;
@@ -42,6 +51,8 @@ export interface AppSettings {
   reduced_transparency: boolean;
   reduced_motion: boolean;
   autostart: boolean;
+  category_scope_enabled: boolean;
+  target_categories: TargetCategoryRule[];
   economics: EconomicsConfig;
 }
 

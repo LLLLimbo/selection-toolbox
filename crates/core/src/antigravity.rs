@@ -24,6 +24,7 @@ pub const SKILL_NAMES: [&str; 2] = ["seerfar-ozon-product-selection", "ozon-deep
 pub const DAILY_PROMPT_TEMPLATE: &str = r#"使用 seerfar-ozon-product-selection Skill，按其中的步骤完成今天的 Ozon 每日选品。
 要点：
 - 先调用 ozon-selection 的 ping 和 get_run_context；
+- 若 settings.category_scope_enabled 为 true 且 settings.target_categories 非空，严格仅在指定的 Ozon 类目白名单内按各自 quota 选品；候选不足时有多少选多少，不跨类凑数且正常报 ok；
 - 登录 Seerfar 前取得会话锁，结束前一定释放；
 - 结果用 save_snapshots 和 save_recommendations 写回，最后调用 report_run_status。
 不要向人提问，遇到问题按 Skill 里的规则处理。"#;

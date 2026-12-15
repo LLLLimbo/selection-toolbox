@@ -44,6 +44,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   reduced_transparency: false,
   reduced_motion: false,
   autostart: true,
+  category_scope_enabled: false,
+  target_categories: [],
   economics: {
     fx_rub_per_cny: 12.44,
     commission_table: [

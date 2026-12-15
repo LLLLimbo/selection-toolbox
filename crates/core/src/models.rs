@@ -1,3 +1,4 @@
+pub use crate::category_scope::TargetCategoryRule;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -29,6 +30,10 @@ pub struct AppSettings {
     pub reduced_transparency: bool,
     pub reduced_motion: bool,
     pub autostart: bool,
+    #[serde(default)]
+    pub category_scope_enabled: bool,
+    #[serde(default)]
+    pub target_categories: Vec<TargetCategoryRule>,
     pub economics: EconomicsConfig,
 }
 
@@ -46,6 +51,8 @@ impl Default for AppSettings {
             reduced_transparency: false,
             reduced_motion: false,
             autostart: true,
+            category_scope_enabled: false,
+            target_categories: Vec::new(),
             economics: EconomicsConfig::default(),
         }
     }
@@ -165,6 +172,10 @@ pub struct ContextSettings {
     pub resurface_sales_growth_pct: f64,
     pub watch_remind_days: i64,
     pub max_running: i64,
+    #[serde(default)]
+    pub category_scope_enabled: bool,
+    #[serde(default)]
+    pub target_categories: Vec<TargetCategoryRule>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

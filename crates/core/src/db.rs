@@ -1,5 +1,7 @@
 use crate::error::{CoreError, CoreResult};
 use chrono::Utc;
+use sha2::{Digest, Sha384};
+use sqlx::migrate::Migrator;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
 use sqlx::SqlitePool;
 use std::fs::{self, File};
@@ -49,7 +51,9 @@ impl Database {
             .connect_with(opts)
             .await?;
 
-        sqlx::migrate!("./migrations")
+        let migrator = sqlx::migrate!("./migrations");
+        reconcile_eol_migration_checksums(&pool, &migrator).await?;
+        migrator
             .run(&pool)
             .await
             .map_err(|e| CoreError::Internal(format!("Migration failed: {e}")))?;
@@ -71,7 +75,9 @@ impl Database {
             .connect_with(opts)
             .await?;
 
-        sqlx::migrate!("./migrations")
+        let migrator = sqlx::migrate!("./migrations");
+        reconcile_eol_migration_checksums(&pool, &migrator).await?;
+        migrator
             .run(&pool)
             .await
             .map_err(|e| CoreError::Internal(format!("Migration failed: {e}")))?;
@@ -154,6 +160,52 @@ impl Database {
     }
 }
 
+/// Reconciles pure LF <-> CRLF line-ending checksum differences in `_sqlx_migrations`
+/// (e.g. when a DB initialized on a Windows CI CRLF build is opened by an LF build,
+/// or when restoring a Drive snapshot across macOS/Windows). Genuine SQL modifications
+/// whose checksum matches neither the LF nor CRLF form of the embedded migration are untouched.
+async fn reconcile_eol_migration_checksums(
+    pool: &SqlitePool,
+    migrator: &Migrator,
+) -> CoreResult<()> {
+    let table_exists: Option<(String,)> = sqlx::query_as(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = '_sqlx_migrations'",
+    )
+    .fetch_optional(pool)
+    .await?;
+    if table_exists.is_none() {
+        return Ok(());
+    }
+
+    let applied: Vec<(i64, Vec<u8>)> =
+        sqlx::query_as("SELECT version, checksum FROM _sqlx_migrations")
+            .fetch_all(pool)
+            .await?;
+
+    for (version, stored_checksum) in applied {
+        let Some(mig) = migrator.migrations.iter().find(|m| m.version == version) else {
+            continue;
+        };
+        if stored_checksum.as_slice() == mig.checksum.as_ref() {
+            continue;
+        }
+        let lf = mig.sql.replace("\r\n", "\n");
+        let crlf = lf.replace('\n', "\r\n");
+        let lf_sum = Sha384::digest(lf.as_bytes());
+        let crlf_sum = Sha384::digest(crlf.as_bytes());
+        if stored_checksum.as_slice() == lf_sum.as_slice()
+            || stored_checksum.as_slice() == crlf_sum.as_slice()
+        {
+            sqlx::query("UPDATE _sqlx_migrations SET checksum = ? WHERE version = ?")
+                .bind(mig.checksum.as_ref())
+                .bind(version)
+                .execute(pool)
+                .await?;
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -183,5 +235,33 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(val.0, "{\"a\":1}");
+    }
+
+    #[tokio::test]
+    async fn test_reconciles_crlf_lf_migration_checksum_mismatch() {
+        let dir = tempdir().unwrap();
+        let db_path = dir.path().join("eol.db");
+        let db = Database::open(&db_path).await.unwrap();
+
+        let migrator = sqlx::migrate!("./migrations");
+        let m1 = &migrator.migrations[0];
+        let lf = m1.sql.replace("\r\n", "\n");
+        let alt = if m1.sql.contains("\r\n") {
+            lf
+        } else {
+            lf.replace('\n', "\r\n")
+        };
+        let alt_sum = Sha384::digest(alt.as_bytes());
+        sqlx::query("UPDATE _sqlx_migrations SET checksum = ? WHERE version = ?")
+            .bind(alt_sum.as_slice())
+            .bind(m1.version)
+            .execute(db.pool())
+            .await
+            .unwrap();
+        drop(db);
+
+        // Re-opening must succeed seamlessly despite CRLF/LF checksum difference
+        let reopened = Database::open(&db_path).await;
+        assert!(reopened.is_ok(), "EOL checksum reconciliation should succeed");
     }
 }

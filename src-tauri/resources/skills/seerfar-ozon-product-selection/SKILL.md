@@ -24,7 +24,7 @@ description: 每日 Ozon 选品：读取 Ozon 选品客户端的设置、排除�
 
 1. 调用 `ping()`。失败就结束，因为客户端没有运行，也无法上报状态。
 2. 调用 `get_run_context({purpose: "daily"})`，记下：
-   - `settings.rec_count`：今天要写入的新推荐条数 N；
+   - `settings.category_scope_enabled` 与 `settings.target_categories`：若 `category_scope_enabled` 为 `true` 且 `target_categories` 非空，进入**限定类目模式（白名单）**，今天要写入的新推荐总目标 `N = Σ quota`（逐类目按各自 `quota` 选品）；否则走全类目模式，`N = settings.rec_count`；
    - `exclude`、`exclude_keywords`、`already_selling`：去重依据；
    - `watchlist`：需要刷新数据的观察池商品；
    - `economics` 和 `calibration`：计算物流档位和采购价上限用；
@@ -50,11 +50,16 @@ description: 每日 Ozon 选品：读取 Ozon 选品客户端的设置、排除�
 2. Seerfar 查不到时，打开 `https://www.ozon.ru/product/<SKU>/`，读取价格、评分、评论数和主图，月销填 `null`。
 3. 全部查完后，一次性调用 `save_snapshots`。
 
-观察池商品不占新推荐名额，也不要放进 `save_recommendations` 的 `items`。
+观察池商品不占新推荐名额，也不要放进 `save_recommendations` 的 `items`。**观察池刷新不受 `target_categories` 白名单限制**，仍全部照常刷新。
 
 ## 第 4 步：三层漏斗
 
 **目标：至少收集 2×N 个候选，再从中选出 N 个。** 候选不足时逐步放宽条件（顺序见策略文档 3.4），每放宽一次都写进 `notes`。
+
+> **限定类目模式（当 `settings.category_scope_enabled` 为 `true` 且 `target_categories` 非空时）：**
+> - 仅在 `target_categories` 指定的 Ozon 类目范围内执行三层漏斗，**严禁跨类目抓取或凑数**。
+> - 在 Seerfar 的 **Category & Subcategory（类目及子类目）** 级联选择器中，按每条规则的 `name_en`（英文界面）或 `name_zh`（简体中文界面）逐类目或分批勾选对应的一级/二级类目（在 `/admin/product-search` 务必确认 `Exclude selected / 排除所选项` 未勾选）。
+> - 每个类目以 `2 × quota` 为候选目标；候选不足时按策略文档 3.4 逐步放宽指标门槛，但**仍不足 `quota` 时有多少选多少，不强求、不跨类补齐**。
 
 **类目层（Categories Research，/admin/category-search）**：平台选 Ozon，切到 Advanced，Period 选 Last 30 days。起始条件：营收增速 ≥ 20%、均价 500–5,000 ₽、平均评论数 ≤ 3,000、平均重量 ≤ 1,000 g、跨境占比 ≥ 10%。用 JS 读取 `tbody tr`。要选的是跨境占比高、销量环比高、季节性和时间判断相符、退货取消率低的类目。
 
@@ -86,19 +91,21 @@ description: 每日 Ozon 选品：读取 Ozon 选品客户端的设置、排除�
 
 ## 第 7 步：排序并选出 N 个
 
-按「主推 → 提前布局 → 次推 → 观察」排序，同一档内按总分从高到低。取前 N 个。如果合格候选少于 N，就有多少写多少，不要用不合格的商品凑数，并在 `notes` 写明缺口和原因。
+按「主推 → 提前布局 → 次推 → 观察」排序，同一档内按总分从高到低。
+- **全类目模式**：取前 N 个。如果合格候选少于 N，就有多少写多少，不要用不合格的商品凑数，并在 `notes` 写明缺口和原因。
+- **限定类目模式**：按每个目标类目分别排序并取前 `quota` 个，再合并进 `items`；单类目合格候选少于 `quota` 时直接按实际数量写入，不跨类借用名额，在 `notes` 中简短记录各类目产出（如 `限定类目：家用照明 3/3 款，汽车电子产品 2/2 款`）。
 
 每个推荐项都必须有：至少 1 张图片、中文标题、2–3 个简短卖点胶囊 `tags`（如 `常青礼品`、`轻小 350 g`）与 1–2 个风险标签 `warn_tags`（如 `退货 16.6%`、`含锂电池`）、3–4 条带数字的 `reasons`、至少 1 条 `risks`、Exact 模式查得的核心关键词 6 项完整数据、带中文翻译 `zh` 的 `long_tail` 列表、七项评分、`est` 四档物流测算（含 `Extra Small / Budget / Small / Big`）。字段格式见 `references/mcp-contract.md`。
 
 ## 第 8 步：市场洞察（仅 `insight_due` 为 true 时）
 
-按策略文档第十节准备 `insight`：Seerfar 站内数据和网络检索要分开标注，外部信息必须有链接和日期，政策只写到实际进展的阶段，汇率须写明当前值与年内均值对比，并附带 `platform_background`（3 条 Ozon 平台宏观背景事实）。`directions` 里引用的商品必须是本次 `items` 里的 `product_key`。
+按策略文档第十节准备 `insight`：Seerfar 站内数据和网络检索要分开标注，外部信息必须有链接和日期，政策只写到实际进展的阶段，汇率须写明当前值与年内均值对比，并附带 `platform_background`（3 条 Ozon 平台宏观背景事实）。`directions` 里引用的商品必须是本次 `items` 里的 `product_key`。限定类目模式下，宏观 KPI/政策/汇率保持 Ozon 全局视角，`growth` 和 `directions` 侧重已限定的类目方向。
 
 ## 第 9 步：写回并收尾
 
 1. 调用 `save_recommendations`，参数包括 `run_date`、`skill_version: "2.1"`、`requested: N`、`items`、`rejected_hot`、`funnel`、`notes`，需要时加上 `insight`。返回 `VALIDATION` 时按提示修正，再重试一次。
 2. 调用 `release_session_lock({system: "seerfar", holder: "daily-<run_date>"})`。
-3. 调用 `report_run_status`：全部完成报 `ok`；推荐数少于 N，或观察池有商品没能刷新，报 `partial` 并写明原因；没能写入推荐时报 `failed`。
+3. 调用 `report_run_status`：全部完成报 `ok`；**限定类目模式下，若仅为某类目合格候选少于其 `quota`（且无观察池刷新失败或运行中断），仍正常报 `ok`**；全类目模式下推荐数少于 N，或观察池有商品没能刷新，报 `partial` 并写明原因；没能写入推荐时报 `failed`。
 
 ## 常见问题
 

@@ -242,6 +242,8 @@ impl AppService {
         settings.pass_cooldown_days = settings.pass_cooldown_days.clamp(1, 365);
         settings.watch_remind_days = settings.watch_remind_days.clamp(1, 90);
         settings.max_running = settings.max_running.clamp(1, 5);
+        settings.target_categories =
+            crate::category_scope::sanitize_target_categories(settings.target_categories);
         settings.economics.updated_at = Utc::now().format("%Y-%m-%d").to_string();
 
         let now = Utc::now().to_rfc3339();
@@ -646,6 +648,8 @@ impl AppService {
                 resurface_sales_growth_pct: settings.resurface_sales_growth_pct,
                 watch_remind_days: settings.watch_remind_days,
                 max_running: settings.max_running,
+                category_scope_enabled: settings.category_scope_enabled,
+                target_categories: settings.target_categories,
             },
             exclude,
             exclude_keywords,

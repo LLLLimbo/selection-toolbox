@@ -37,7 +37,18 @@ Ozon 选品客户端通过 MCP 服务 `ozon-selection` 暴露下列工具。Skil
     "pass_cooldown_days": 90,
     "resurface_sales_growth_pct": 50,
     "watch_remind_days": 14,
-    "max_running": 1
+    "max_running": 1,
+    "category_scope_enabled": false,
+    "target_categories": [
+      {
+        "id": "construction-and-renovation/household-lighting",
+        "name_zh": "家用照明",
+        "path_zh": "建筑和装修 / 家用照明",
+        "name_en": "Household Lighting",
+        "name_ru": "Строительство и ремонт",
+        "quota": 8
+      }
+    ]
   },
   "exclude": [
     {"product_key": "ozon:123", "reason": "passed", "reason_code": "low_margin",
@@ -80,6 +91,7 @@ Ozon 选品客户端通过 MCP 服务 `ozon-selection` 暴露下列工具。Skil
 }
 ```
 
+- `settings.category_scope_enabled` 与 `settings.target_categories`：当 `category_scope_enabled` 为 `true` 且 `target_categories` 非空时，进入「限定类目选品（白名单）」模式。每个条目指定一个 Ozon 官方一级或二级类目（含 `name_zh`、`path_zh`、`name_en`、`name_ru`）及该类目独立配额 `quota`；此时当日总目标 `requested = Σ quota`（替代全局 `rec_count`）。
 - `exclude.reason`：`passed`（不感兴趣）、`candidate`（候选池）、`developed`（已开发）、`in_research`（调研中）。
 - `pass_reasons_30d.code`：`low_margin` 利润不够、`logistics` 物流不划算、`ip_risk` 侵权或品牌风险、`certification` 需要认证、`competition` 竞争太激烈、`season` 季节不对、`duplicate` 与货盘或在售重复、`other` 其他。
 - `hit` 的定义由客户端计算：上架 60 天内月销达到选品时预测值的 70% 以上，且实际毛利率不低于预测值 5 个百分点以上。
@@ -92,7 +104,7 @@ Ozon 选品客户端通过 MCP 服务 `ozon-selection` 暴露下列工具。Skil
 `system` 固定为 `"seerfar"`。返回 `{username, password}`。客户端会记录每次调用。拿到的密码只用于在 Seerfar 登录页输入，不要写进日志、报告、备注或任何工具参数。
 
 ### `report_run_status({run_type, run_date, status, message})`
-`run_type`：`"daily"`。`status`：`"ok"`、`"partial"`、`"failed"`。每日选品结束时调用一次；失败时 `message` 写清原因（例如「登录页出现验证码，未能登录」）。
+`run_type`：`"daily"`。`status`：`"ok"`、`"partial"`、`"failed"`。每日选品结束时调用一次；失败时 `message` 写清原因（例如「登录页出现验证码，未能登录」）。限定类目模式下，若仅因某类目合格候选少于其 `quota` 而导致总数少于 `requested`，仍正常报 `"ok"`。
 
 ## 2. 每日选品用到的工具
 
@@ -106,7 +118,7 @@ Ozon 选品客户端通过 MCP 服务 `ozon-selection` 暴露下列工具。Skil
 ```
 
 ### `save_recommendations({run_date, skill_version, requested, items, rejected_hot, funnel, notes, insight})`
-以 `run_date + product_key` 去重，重复调用会覆盖同一天的同一商品。`items` 只放**新推荐**，数量应等于 `requested`（即 `settings.rec_count`）；观察池商品已经通过 `save_snapshots` 刷新，客户端会自动置顶，不要放进 `items`。
+以 `run_date + product_key` 去重，重复调用会覆盖同一天的同一商品。`items` 只放**新推荐**，全类目模式下 `requested` 等于 `settings.rec_count`，限定类目模式下 `requested` 等于 `target_categories` 的 `quota` 之和（若某类目合格品不足其 `quota`，有多少写多少，不要跨类凑数）；观察池商品已经通过 `save_snapshots` 刷新，客户端会自动置顶，不要放进 `items`。
 
 推荐项 `RecItem`：
 

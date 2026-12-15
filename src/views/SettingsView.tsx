@@ -26,6 +26,7 @@ import type {
   DriveSnapshotEntry,
 } from "../types/api";
 import { api } from "../lib/tauri";
+import { TargetCategoryPanel } from "../components/TargetCategoryPanel";
 
 type SettingsSection =
   | "general"
@@ -148,6 +149,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const dxmConfigured = credentials.find((c) => c.system === "dianxiaomi")?.configured ?? false;
   const driveConfigured = credentials.find((c) => c.system === "google_drive")?.configured ?? false;
   const allThreeGreen = seerfarConfigured && dxmConfigured && driveConfigured;
+  const categoryScopeDirty =
+    draft.category_scope_enabled !== settings.category_scope_enabled ||
+    JSON.stringify(draft.target_categories) !== JSON.stringify(settings.target_categories);
+  const activeCategorySummary =
+    draft.category_scope_enabled && draft.target_categories.length > 0
+      ? ` · 限定 ${draft.target_categories.length} 个类目`
+      : "";
 
   const navItems: { id: SettingsSection; label: string; icon: React.ReactNode }[] = [
     { id: "general", label: "常规与推荐", icon: <Sliders size={15} /> },
@@ -816,7 +824,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     ? "正在检查定时任务模板"
                     : setupStatus.daily_automation_installed &&
                         setupStatus.research_automation_installed
-                      ? `每日 ${String(setupStatus.daily_hour).padStart(2, "0")}:${String(setupStatus.daily_minute).padStart(2, "0")} 选品 · 每 ${setupStatus.research_interval_minutes} 分钟检查深度调研`
+                      ? `每日 ${String(setupStatus.daily_hour).padStart(2, "0")}:${String(setupStatus.daily_minute).padStart(2, "0")} 选品${activeCategorySummary} · 每 ${setupStatus.research_interval_minutes} 分钟检查深度调研`
                       : "将自动生成「Ozon 每日选品」与「Ozon 深度调研轮询」两项任务。",
                 },
                 {
@@ -895,104 +903,57 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
 
             {/* Schedule Picker + Primary One-Click Setup Card */}
-            <div className="glass-l2 rounded-2xl p-5 flex flex-col gap-4">
-              <div className="flex items-center justify-between">
-                <div className="inline-flex items-center gap-2 text-[14px] font-semibold">
-                  <Clock size={15} style={{ color: "var(--accent-blue)" }} />
-                  <span>自动运行时间设置</span>
-                </div>
-                <span
-                  className="text-[11.5px] px-2.5 py-0.5 rounded-full"
-                  style={{ background: "var(--pill-bg)", color: "var(--text-secondary)" }}
-                >
-                  默认模型：{templates?.model_label || "Gemini 4 neon HIGH"}
-                </span>
-              </div>
+    <div className="glass-l2 rounded-2xl p-5 flex flex-col gap-4">
+      <div className="flex items-center justify-between">
+        <div className="inline-flex items-center gap-2 text-[14px] font-semibold">
+          <Clock size={15} style={{ color: "var(--accent-blue)" }} />
+          <span>自动运行时间设置</span>
+        </div>
+        <span className="text-[11.5px] px-2.5 py-0.5 rounded-full" style={{ background: "var(--pill-bg)", color: "var(--text-secondary)" }}>
+          默认模型：{templates?.model_label || "Gemini 4 neon HIGH"}
+        </span>
+      </div>
 
-              <div className="grid grid-cols-3 gap-3">
-                <label className="flex flex-col gap-1.5 text-[12px]">
-                  <span style={{ color: "var(--text-secondary)" }}>每天自动选品时间</span>
-                  <div className="flex items-center gap-1.5">
-                    <select
-                      aria-label="每日选品小时"
-                      value={scheduleDraft.daily_hour}
-                      onChange={(e) =>
-                        setScheduleDraft({
-                          ...scheduleDraft,
-                          daily_hour: Number(e.target.value),
-                        })
-                      }
-                      className="opaque-input rounded-xl px-2.5 py-2 text-[13px] num flex-1"
-                    >
-                      {Array.from({ length: 24 }, (_, h) => (
-                        <option key={h} value={h}>
-                          {String(h).padStart(2, "0")} 点
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      aria-label="每日选品分钟"
-                      value={scheduleDraft.daily_minute}
-                      onChange={(e) =>
-                        setScheduleDraft({
-                          ...scheduleDraft,
-                          daily_minute: Number(e.target.value),
-                        })
-                      }
-                      className="opaque-input rounded-xl px-2.5 py-2 text-[13px] num flex-1"
-                    >
-                      {[0, 15, 30, 45].map((m) => (
-                        <option key={m} value={m}>
-                          {String(m).padStart(2, "0")} 分
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </label>
+      <div className="grid grid-cols-3 gap-3">
+        <label className="flex flex-col gap-1.5 text-[12px]">
+          <span style={{ color: "var(--text-secondary)" }}>每天自动选品时间</span>
+          <div className="flex items-center gap-1.5">
+            <select aria-label="每日选品小时" value={scheduleDraft.daily_hour} onChange={(e) => setScheduleDraft({ ...scheduleDraft, daily_hour: Number(e.target.value) })} className="opaque-input rounded-xl px-2.5 py-2 text-[13px] num flex-1">
+              {Array.from({ length: 24 }, (_, h) => (
+                <option key={h} value={h}>{String(h).padStart(2, "0")} 点</option>
+              ))}
+            </select>
+            <select aria-label="每日选品分钟" value={scheduleDraft.daily_minute} onChange={(e) => setScheduleDraft({ ...scheduleDraft, daily_minute: Number(e.target.value) })} className="opaque-input rounded-xl px-2.5 py-2 text-[13px] num flex-1">
+              {[0, 15, 30, 45].map((m) => (
+                <option key={m} value={m}>{String(m).padStart(2, "0")} 分</option>
+              ))}
+            </select>
+          </div>
+        </label>
 
-                <label className="flex flex-col gap-1.5 text-[12px]">
-                  <span style={{ color: "var(--text-secondary)" }}>深度调研自动检查频率</span>
-                  <select
-                    aria-label="深度调研检查频率"
-                    value={scheduleDraft.research_interval_minutes}
-                    onChange={(e) =>
-                      setScheduleDraft({
-                        ...scheduleDraft,
-                        research_interval_minutes: Number(e.target.value),
-                      })
-                    }
-                    className="opaque-input rounded-xl px-3 py-2 text-[13px]"
-                  >
-                    <option value={5}>每 5 分钟检查一次</option>
-                    <option value={10}>每 10 分钟检查一次（推荐）</option>
-                    <option value={15}>每 15 分钟检查一次</option>
-                    <option value={20}>每 20 分钟检查一次</option>
-                    <option value={30}>每 30 分钟检查一次</option>
-                    <option value={60}>每 1 小时检查一次</option>
-                  </select>
-                </label>
+        <label className="flex flex-col gap-1.5 text-[12px]">
+          <span style={{ color: "var(--text-secondary)" }}>深度调研自动检查频率</span>
+          <select aria-label="深度调研检查频率" value={scheduleDraft.research_interval_minutes} onChange={(e) => setScheduleDraft({ ...scheduleDraft, research_interval_minutes: Number(e.target.value) })} className="opaque-input rounded-xl px-3 py-2 text-[13px]">
+            <option value={5}>每 5 分钟检查一次</option>
+            <option value={10}>每 10 分钟检查一次（推荐）</option>
+            <option value={15}>每 15 分钟检查一次</option>
+            <option value={20}>每 20 分钟检查一次</option>
+            <option value={30}>每 30 分钟检查一次</option>
+            <option value={60}>每 1 小时检查一次</option>
+          </select>
+        </label>
 
-                <label className="flex flex-col gap-1.5 text-[12px]">
-                  <span style={{ color: "var(--text-secondary)" }}>执行时区</span>
-                  <select
-                    aria-label="执行时区"
-                    value={scheduleDraft.timezone}
-                    onChange={(e) =>
-                      setScheduleDraft({
-                        ...scheduleDraft,
-                        timezone: e.target.value,
-                      })
-                    }
-                    className="opaque-input rounded-xl px-3 py-2 text-[13px]"
-                  >
-                    <option value="Asia/Shanghai">北京时间 (Asia/Shanghai)</option>
-                    <option value="Asia/Hong_Kong">香港时间 (Asia/Hong_Kong)</option>
-                    <option value="Europe/Moscow">莫斯科时间 (Europe/Moscow)</option>
-                    <option value="Asia/Tokyo">东京时间 (Asia/Tokyo)</option>
-                    <option value="UTC">协调世界时 (UTC)</option>
-                  </select>
-                </label>
-              </div>
+        <label className="flex flex-col gap-1.5 text-[12px]">
+          <span style={{ color: "var(--text-secondary)" }}>执行时区</span>
+          <select aria-label="执行时区" value={scheduleDraft.timezone} onChange={(e) => setScheduleDraft({ ...scheduleDraft, timezone: e.target.value })} className="opaque-input rounded-xl px-3 py-2 text-[13px]">
+            <option value="Asia/Shanghai">北京时间 (Asia/Shanghai)</option>
+            <option value="Asia/Hong_Kong">香港时间 (Asia/Hong_Kong)</option>
+            <option value="Europe/Moscow">莫斯科时间 (Europe/Moscow)</option>
+            <option value="Asia/Tokyo">东京时间 (Asia/Tokyo)</option>
+            <option value="UTC">协调世界时 (UTC)</option>
+          </select>
+        </label>
+      </div>
 
               <div className="flex items-center gap-3 pt-1 flex-wrap">
                 <button
@@ -1001,6 +962,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   onClick={async () => {
                     setSetupBusy(true);
                     try {
+                      if (categoryScopeDirty) await onSaveSettings(draft);
                       const res = await api.runAntigravityOneClickSetup(scheduleDraft);
                       setSetupStatus(res.status);
                       setSetupJustCompleted(true);
@@ -1045,6 +1007,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 )}
               </div>
             </div>
+
+            {/* Advanced Mode: Category-Scoped Selection (Collapsed by Default) */}
+            <TargetCategoryPanel
+              enabled={draft.category_scope_enabled}
+              categories={draft.target_categories}
+              defaultRecCount={draft.rec_count}
+              saving={saving}
+              dirty={categoryScopeDirty}
+              onChange={(next) => setDraft({ ...draft, ...next })}
+              onSave={handleSaveSettings}
+            />
 
             {/* Plain-Language Final Step Reminder */}
             {(setupJustCompleted || setupStatus?.all_ready) && (

@@ -152,6 +152,13 @@ Seerfar 类目表里的「季节性」列会写 Peak season / Transition period 
 
 以下条件不放宽：重量 ≤ 1 kg、跨境卖家、退货率否决线、季节窗口。宁可少推，也不要用不合格的商品凑数。
 
+### 3.5 限定类目模式（白名单）
+
+当 `get_run_context` 返回 `settings.category_scope_enabled = true` 且 `settings.target_categories` 非空时：
+- **严格类目边界**：只在白名单内的 Ozon 一级/二级类目中执行三层漏斗，绝不跨类抓取或用其他类目补齐名额；
+- **独立配额**：每个类目按各自 `quota` 独立择优（总目标 `requested = Σ quota`）；
+- **宁缺毋滥、安静收尾**：单类目放宽指标后合格品仍少于 `quota` 时，有多少写多少，不强求也不触发 `partial` 异常提醒，仅在 `notes` 记录各类目实际产出。
+
 ---
 
 ## 四、综合评分（取舍工具）
