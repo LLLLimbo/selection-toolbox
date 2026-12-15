@@ -2,7 +2,9 @@ use crate::background::{ensure_fresh_drive_cred, run_drive_snapshot_backup};
 use crate::state::{AppState, PendingOAuth};
 use ozon_sel_core::antigravity::{
     build_templates, default_mcp_config_path, default_skills_target_dir, export_bundled_skills,
-    write_mcp_config, AntigravityTemplates, McpConfigWriteResult, SkillExportResult,
+    run_one_click_setup, write_mcp_config, AntigravitySetupStatus, AntigravityTemplates,
+    AutomationScheduleConfig, AutomationsWriteResult, McpConfigWriteResult, OneClickSetupResult,
+    SkillExportResult,
 };
 use ozon_sel_core::credentials::{DianxiaomiCredential, SeerfarCredential};
 use ozon_sel_core::db::Database;
@@ -752,6 +754,33 @@ pub async fn export_antigravity_skills(
         .map(PathBuf::from)
         .unwrap_or_else(default_skills_target_dir);
     export_bundled_skills(&state.bundled_skills_dir, &target).map_err(map_err)
+}
+
+#[tauri::command]
+pub async fn inspect_antigravity_setup(
+    state: State<'_, Arc<AppState>>,
+) -> CmdResult<AntigravitySetupStatus> {
+    Ok(ozon_sel_core::antigravity::inspect_antigravity_setup(
+        &state.bridge_binary_path,
+        &state.bundled_skills_dir,
+    ))
+}
+
+#[tauri::command]
+pub async fn write_antigravity_automations(
+    schedule: Option<AutomationScheduleConfig>,
+) -> CmdResult<AutomationsWriteResult> {
+    let cfg = schedule.unwrap_or_default();
+    ozon_sel_core::antigravity::write_antigravity_automations(&cfg).map_err(map_err)
+}
+
+#[tauri::command]
+pub async fn run_antigravity_one_click_setup(
+    state: State<'_, Arc<AppState>>,
+    schedule: Option<AutomationScheduleConfig>,
+) -> CmdResult<OneClickSetupResult> {
+    let cfg = schedule.unwrap_or_default();
+    run_one_click_setup(&state.bridge_binary_path, &state.bundled_skills_dir, &cfg).map_err(map_err)
 }
 
 /// Optional user-triggered sample data loader so users can preview the UI before their first 07:30 run.

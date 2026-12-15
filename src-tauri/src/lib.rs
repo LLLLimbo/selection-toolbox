@@ -69,13 +69,7 @@ pub fn run() {
             // Section 11.2.3: Cross-platform native frosted glass with Win10 graceful fallback
             let vibrancy_mode = apply_platform_vibrancy(&window);
 
-            let bundled_skills_dir = app
-                .path()
-                .resource_dir()
-                .map(|p| p.join("resources").join("skills"))
-                .ok()
-                .filter(|p| p.exists())
-                .unwrap_or_else(|| PathBuf::from("src-tauri/resources/skills"));
+            let bundled_skills_dir = resolve_bundled_skills_dir(app.path().resource_dir().ok());
 
             let app_state = Arc::new(AppState {
                 service: service.clone(),
@@ -151,6 +145,9 @@ pub fn run() {
             commands::get_antigravity_templates,
             commands::apply_antigravity_mcp_config,
             commands::export_antigravity_skills,
+            commands::inspect_antigravity_setup,
+            commands::write_antigravity_automations,
+            commands::run_antigravity_one_click_setup,
             commands::load_sample_preview_data,
         ])
         .run(tauri::generate_context!())
@@ -245,6 +242,33 @@ fn load_or_create_device_id(data_dir: &std::path::Path) -> String {
     let new_id = format!("dev_{}", uuid::Uuid::new_v4().simple());
     let _ = std::fs::write(&id_file, &new_id);
     new_id
+}
+
+fn resolve_bundled_skills_dir(resource_dir: Option<PathBuf>) -> PathBuf {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Some(res) = resource_dir {
+        candidates.push(res.join("resources").join("skills"));
+        candidates.push(res.join("skills"));
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join("resources").join("skills"));
+            candidates.push(dir.join("skills"));
+        }
+    }
+    candidates.push(PathBuf::from("src-tauri/resources/skills"));
+
+    for path in &candidates {
+        if path.join("seerfar-ozon-product-selection").exists() {
+            return path.clone();
+        }
+    }
+    for path in candidates {
+        if path.exists() {
+            return path;
+        }
+    }
+    PathBuf::from("src-tauri/resources/skills")
 }
 
 fn resolve_bridge_binary_path() -> PathBuf {

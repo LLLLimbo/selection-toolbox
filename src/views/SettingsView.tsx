@@ -11,11 +11,17 @@ import {
   Download,
   RefreshCw,
   AlertTriangle,
+  Clock,
+  FolderOpen,
+  Sparkles,
+  ChevronDown,
 } from "lucide-react";
 import type {
+  AntigravitySetupStatus,
   AntigravityTemplates,
   AppSettings,
   AuditLogEntry,
+  AutomationScheduleConfig,
   CredentialStatusItem,
   DriveSnapshotEntry,
 } from "../types/api";
@@ -60,9 +66,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [dxmRefresh, setDxmRefresh] = useState("");
   const [gdConnecting, setGdConnecting] = useState(false);
 
-  // Wizard state (F8: 5 steps)
-  const [wizardStep, setWizardStep] = useState(1);
+  // One-click Antigravity Auto-Setup state
+  const [setupStatus, setSetupStatus] = useState<AntigravitySetupStatus | null>(null);
+  const [setupBusy, setSetupBusy] = useState(false);
+  const [setupJustCompleted, setSetupJustCompleted] = useState(false);
+  const [scheduleDraft, setScheduleDraft] = useState<AutomationScheduleConfig>({
+    daily_hour: 7,
+    daily_minute: 30,
+    research_interval_minutes: 10,
+    timezone: "Asia/Shanghai",
+  });
   const [templates, setTemplates] = useState<AntigravityTemplates | null>(null);
+  const [showAdvancedDetails, setShowAdvancedDetails] = useState(false);
 
   // Cloud & Audit state
   const [snapshots, setSnapshots] = useState<DriveSnapshotEntry[]>([]);
@@ -77,9 +92,30 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setSection(initialSection);
   }, [initialSection]);
 
+  const refreshAntigravityStatus = async (syncDraft = false) => {
+    try {
+      const [st, tpl] = await Promise.all([
+        api.inspectAntigravitySetup(),
+        api.getAntigravityTemplates(),
+      ]);
+      setSetupStatus(st);
+      setTemplates(tpl);
+      if (syncDraft) {
+        setScheduleDraft({
+          daily_hour: st.daily_hour,
+          daily_minute: st.daily_minute,
+          research_interval_minutes: st.research_interval_minutes,
+          timezone: st.timezone || "Asia/Shanghai",
+        });
+      }
+    } catch {
+      // Ignore outside Tauri runtime
+    }
+  };
+
   useEffect(() => {
     if (section === "wizard") {
-      api.getAntigravityTemplates().then(setTemplates).catch(() => {});
+      void refreshAntigravityStatus(true);
     } else if (section === "cloud") {
       api.listDriveSnapshots().then(setSnapshots).catch(() => setSnapshots([]));
     } else if (section === "audit") {
@@ -670,106 +706,458 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         )}
 
-        {/* Section 4: 5-Step Antigravity Onboarding Wizard (F8, centered 640px card) */}
+        {/* Section 4: One-Click Antigravity Auto-Setup Console */}
         {section === "wizard" && (
-          <div className="max-w-[640px] mx-auto flex flex-col items-center">
-            {/* 5-Dot Step Indicator */}
-            <div className="flex items-center gap-3 mb-5">
-              {[1, 2, 3, 4, 5].map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  onClick={() => setWizardStep(s)}
-                  className="flex items-center gap-1.5 px-3 py-1 rounded-full text-[12px] font-medium border-0 cursor-pointer"
+          <div className="max-w-[700px] mx-auto flex flex-col gap-5">
+            {/* Header + Overall Readiness */}
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 className="text-[18px] font-semibold">自动选品环境一键配置</h2>
+                <p className="text-[12.5px] mt-1" style={{ color: "var(--text-secondary)" }}>
+                  点击下方按钮即可自动完成 AI 助手连接、内置选品方案与自动定时任务配置，无需手动编辑配置文件。
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void refreshAntigravityStatus(false)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[12px] cursor-pointer shrink-0"
+                style={{
+                  background: "var(--pill-bg)",
+                  border: "1px solid var(--border-subtle)",
+                  color: "var(--text-secondary)",
+                }}
+              >
+                <RefreshCw size={13} />
+                <span>重新检测</span>
+              </button>
+            </div>
+
+            {/* Antigravity Not Found Soft Hint */}
+            {setupStatus && !setupStatus.config_dir_exists && (
+              <div
+                className="rounded-2xl p-4 flex items-start gap-3 text-[12.5px]"
+                style={{
+                  background: "rgba(245, 158, 11, 0.12)",
+                  border: "1px solid rgba(245, 158, 11, 0.28)",
+                }}
+              >
+                <AlertTriangle size={16} className="shrink-0 mt-0.5" style={{ color: "var(--accent-amber)" }} />
+                <div>
+                  <div className="font-semibold">暂未检测到本机 Antigravity 配置目录</div>
+                  <div className="mt-0.5" style={{ color: "var(--text-secondary)" }}>
+                    您仍可以直接点击下方「一键自动配置」，客户端会提前在标准目录生成所需文件；安装并打开 Antigravity 后即可直接生效。
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* 4 Live Health Status Cards */}
+            <div className="grid grid-cols-2 gap-3">
+              {[
+                {
+                  title: "1. AI 助手数据连接",
+                  ok: Boolean(setupStatus?.mcp_configured && setupStatus?.mcp_path_matches),
+                  badge: !setupStatus
+                    ? "检测中..."
+                    : setupStatus.mcp_configured && setupStatus.mcp_path_matches
+                      ? "已就绪"
+                      : setupStatus.mcp_configured
+                        ? "路径需更新"
+                        : "未配置",
+                  desc: !setupStatus
+                    ? "正在读取本机连接配置"
+                    : setupStatus.mcp_configured && setupStatus.mcp_path_matches
+                      ? "已正确指向当前客户端程序，原有其他工具配置已自动保留。"
+                      : setupStatus.mcp_configured
+                        ? "检测到客户端安装目录有变化，一键配置会自动更新连接路径。"
+                        : "一键配置将自动建立客户端与 AI 助手之间的安全数据通道。",
+                },
+                {
+                  title: "2. 选品与深度调研方案",
+                  ok: Boolean(setupStatus?.skills_installed && setupStatus?.skills_up_to_date),
+                  badge: !setupStatus
+                    ? "检测中..."
+                    : setupStatus.skills_installed && setupStatus.skills_up_to_date
+                      ? "已是最新"
+                      : setupStatus.skills_installed
+                        ? "有新版本"
+                        : "未安装",
+                  desc: !setupStatus
+                    ? "正在比对内置方案版本"
+                    : setupStatus.skills_installed && setupStatus.skills_up_to_date
+                      ? "已同步最新 v2.1 每日选品与深度调研执行方案。"
+                      : setupStatus.skills_installed
+                        ? "客户端内置方案已更新，点击一键配置即可无感升级。"
+                        : "将自动安装每日选品与单品深度调研两套内置执行方案。",
+                },
+                {
+                  title: "3. 自动定时任务",
+                  ok: Boolean(
+                    setupStatus?.daily_automation_installed &&
+                      setupStatus?.research_automation_installed
+                  ),
+                  badge: !setupStatus
+                    ? "检测中..."
+                    : setupStatus.daily_automation_installed &&
+                        setupStatus.research_automation_installed
+                      ? "已创建 (2/2)"
+                      : "未创建",
+                  desc: !setupStatus
+                    ? "正在检查定时任务模板"
+                    : setupStatus.daily_automation_installed &&
+                        setupStatus.research_automation_installed
+                      ? `每日 ${String(setupStatus.daily_hour).padStart(2, "0")}:${String(setupStatus.daily_minute).padStart(2, "0")} 选品 · 每 ${setupStatus.research_interval_minutes} 分钟检查深度调研`
+                      : "将自动生成「Ozon 每日选品」与「Ozon 深度调研轮询」两项任务。",
+                },
+                {
+                  title: "4. 实时连通监测",
+                  ok: Boolean(lastMcpEvent),
+                  badge: lastMcpEvent ? "已收到回调" : "待首次运行",
+                  desc: lastMcpEvent
+                    ? `最近收到数据回调：${lastMcpEvent.ts.slice(0, 19).replace("T", " ")}（运行正常）`
+                    : "在 Antigravity 中开启任务并运行一次后，此处会自动亮绿提示。",
+                },
+              ].map((card) => (
+                <div
+                  key={card.title}
+                  className="glass-l2 rounded-2xl p-4 flex flex-col gap-1.5"
                   style={{
-                    background:
-                      wizardStep === s ? "var(--accent-blue)" : "var(--pill-bg)",
-                    color: wizardStep === s ? "#fff" : "var(--text-secondary)",
+                    border: card.ok
+                      ? "1px solid rgba(16, 185, 129, 0.28)"
+                      : "1px solid var(--border-subtle)",
                   }}
                 >
-                  <span>第 {s} 步</span>
-                </button>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[13px] font-semibold">{card.title}</span>
+                    <span
+                      className="text-[11px] font-semibold px-2 py-0.5 rounded-full"
+                      style={
+                        card.ok
+                          ? { background: "rgba(16, 185, 129, 0.14)", color: "#059669" }
+                          : { background: "rgba(245, 158, 11, 0.14)", color: "#d97706" }
+                      }
+                    >
+                      {card.ok ? "✓ " : "• "}
+                      {card.badge}
+                    </span>
+                  </div>
+                  <div className="text-[11.5px] leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+                    {card.desc}
+                  </div>
+                </div>
               ))}
             </div>
 
-            <div className="glass-l2 w-full rounded-2xl p-6 flex flex-col gap-4">
-              {wizardStep === 1 && (
-                <>
-                  <h3 className="text-[16px] font-semibold">第 1 步：确认三类外部凭证</h3>
-                  <div className="flex flex-col gap-2">
-                    {[
-                      ["Seerfar 专用子账号", seerfarConfigured],
-                      ["店小秘开放平台 API", dxmConfigured],
-                      ["Google Drive 备份授权", driveConfigured],
-                    ].map(([label, ok]) => (
-                      <div
-                        key={String(label)}
-                        className="flex items-center justify-between rounded-xl px-3.5 py-2.5 text-[13px]"
-                        style={{ background: "var(--pill-bg)" }}
-                      >
-                        <span>{label}</span>
-                        <span
-                          className="font-medium"
-                          style={{ color: ok ? "var(--accent-emerald)" : "var(--accent-amber)" }}
-                        >
-                          {ok ? "✓ 已就绪" : "待配置"}
-                        </span>
-                      </div>
-                    ))}
+            {/* Platform Credentials Pre-Check Strip */}
+            <div className="glass-l2 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
+              <div className="flex items-center gap-3 flex-wrap text-[12px]">
+                <span className="font-semibold" style={{ color: "var(--text-secondary)" }}>
+                  平台账号状态：
+                </span>
+                {[
+                  ["Seerfar", seerfarConfigured],
+                  ["店小秘", dxmConfigured],
+                  ["Google 云盘", driveConfigured],
+                ].map(([label, ok]) => (
+                  <span
+                    key={String(label)}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11.5px] font-medium"
+                    style={
+                      ok
+                        ? { background: "rgba(16, 185, 129, 0.12)", color: "#059669" }
+                        : { background: "var(--pill-bg)", color: "var(--text-muted)" }
+                    }
+                  >
+                    {ok ? "✓" : "○"} {label}
+                  </span>
+                ))}
+              </div>
+              {!allThreeGreen && (
+                <button
+                  type="button"
+                  onClick={() => setSection("credentials")}
+                  className="text-[12px] font-medium bg-transparent border-0 cursor-pointer"
+                  style={{ color: "var(--accent-blue)" }}
+                >
+                  前往补充账号 →
+                </button>
+              )}
+            </div>
+
+            {/* Schedule Picker + Primary One-Click Setup Card */}
+            <div className="glass-l2 rounded-2xl p-5 flex flex-col gap-4">
+              <div className="flex items-center justify-between">
+                <div className="inline-flex items-center gap-2 text-[14px] font-semibold">
+                  <Clock size={15} style={{ color: "var(--accent-blue)" }} />
+                  <span>自动运行时间设置</span>
+                </div>
+                <span
+                  className="text-[11.5px] px-2.5 py-0.5 rounded-full"
+                  style={{ background: "var(--pill-bg)", color: "var(--text-secondary)" }}
+                >
+                  默认模型：{templates?.model_label || "Gemini 4 neon HIGH"}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <label className="flex flex-col gap-1.5 text-[12px]">
+                  <span style={{ color: "var(--text-secondary)" }}>每天自动选品时间</span>
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      aria-label="每日选品小时"
+                      value={scheduleDraft.daily_hour}
+                      onChange={(e) =>
+                        setScheduleDraft({
+                          ...scheduleDraft,
+                          daily_hour: Number(e.target.value),
+                        })
+                      }
+                      className="opaque-input rounded-xl px-2.5 py-2 text-[13px] num flex-1"
+                    >
+                      {Array.from({ length: 24 }, (_, h) => (
+                        <option key={h} value={h}>
+                          {String(h).padStart(2, "0")} 点
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label="每日选品分钟"
+                      value={scheduleDraft.daily_minute}
+                      onChange={(e) =>
+                        setScheduleDraft({
+                          ...scheduleDraft,
+                          daily_minute: Number(e.target.value),
+                        })
+                      }
+                      className="opaque-input rounded-xl px-2.5 py-2 text-[13px] num flex-1"
+                    >
+                      {[0, 15, 30, 45].map((m) => (
+                        <option key={m} value={m}>
+                          {String(m).padStart(2, "0")} 分
+                        </option>
+                      ))}
+                    </select>
                   </div>
-                  <div className="flex items-center justify-between pt-2">
+                </label>
+
+                <label className="flex flex-col gap-1.5 text-[12px]">
+                  <span style={{ color: "var(--text-secondary)" }}>深度调研自动检查频率</span>
+                  <select
+                    aria-label="深度调研检查频率"
+                    value={scheduleDraft.research_interval_minutes}
+                    onChange={(e) =>
+                      setScheduleDraft({
+                        ...scheduleDraft,
+                        research_interval_minutes: Number(e.target.value),
+                      })
+                    }
+                    className="opaque-input rounded-xl px-3 py-2 text-[13px]"
+                  >
+                    <option value={5}>每 5 分钟检查一次</option>
+                    <option value={10}>每 10 分钟检查一次（推荐）</option>
+                    <option value={15}>每 15 分钟检查一次</option>
+                    <option value={20}>每 20 分钟检查一次</option>
+                    <option value={30}>每 30 分钟检查一次</option>
+                    <option value={60}>每 1 小时检查一次</option>
+                  </select>
+                </label>
+
+                <label className="flex flex-col gap-1.5 text-[12px]">
+                  <span style={{ color: "var(--text-secondary)" }}>执行时区</span>
+                  <select
+                    aria-label="执行时区"
+                    value={scheduleDraft.timezone}
+                    onChange={(e) =>
+                      setScheduleDraft({
+                        ...scheduleDraft,
+                        timezone: e.target.value,
+                      })
+                    }
+                    className="opaque-input rounded-xl px-3 py-2 text-[13px]"
+                  >
+                    <option value="Asia/Shanghai">北京时间 (Asia/Shanghai)</option>
+                    <option value="Asia/Hong_Kong">香港时间 (Asia/Hong_Kong)</option>
+                    <option value="Europe/Moscow">莫斯科时间 (Europe/Moscow)</option>
+                    <option value="Asia/Tokyo">东京时间 (Asia/Tokyo)</option>
+                    <option value="UTC">协调世界时 (UTC)</option>
+                  </select>
+                </label>
+              </div>
+
+              <div className="flex items-center gap-3 pt-1 flex-wrap">
+                <button
+                  type="button"
+                  disabled={setupBusy}
+                  onClick={async () => {
+                    setSetupBusy(true);
+                    try {
+                      const res = await api.runAntigravityOneClickSetup(scheduleDraft);
+                      setSetupStatus(res.status);
+                      setSetupJustCompleted(true);
+                      await onRefreshAll();
+                      flash(
+                        `一键配置完成！已同步连接、${res.skills.exported_skills.length} 套选品方案与 ${res.automations.automations.length} 个定时任务。`
+                      );
+                    } catch (e) {
+                      flash(`一键配置失败：${String(e)}`);
+                    } finally {
+                      setSetupBusy(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-[13.5px] font-semibold text-white border-0 cursor-pointer disabled:opacity-60"
+                  style={{ background: "var(--accent-emerald)" }}
+                >
+                  <Sparkles size={15} />
+                  <span>
+                    {setupBusy
+                      ? "正在自动写入配置..."
+                      : setupStatus?.all_ready
+                        ? "一键更新配置与运行时间"
+                        : "一键自动配置（连接 + 选品方案 + 定时任务）"}
+                  </span>
+                </button>
+
+                {setupStatus?.config_dir && (
+                  <button
+                    type="button"
+                    onClick={() => void api.openLocalPath(setupStatus.config_dir)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-[12.5px] cursor-pointer"
+                    style={{
+                      background: "var(--pill-bg)",
+                      border: "1px solid var(--border-subtle)",
+                      color: "var(--text-secondary)",
+                    }}
+                  >
+                    <FolderOpen size={14} />
+                    <span>打开配置目录</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Plain-Language Final Step Reminder */}
+            {(setupJustCompleted || setupStatus?.all_ready) && (
+              <div
+                className="rounded-2xl p-4 flex items-start gap-3"
+                style={{
+                  background: "rgba(16, 185, 129, 0.1)",
+                  border: "1px solid rgba(16, 185, 129, 0.28)",
+                }}
+              >
+                <CheckCircle2
+                  size={18}
+                  className="shrink-0 mt-0.5"
+                  style={{ color: "var(--accent-emerald)" }}
+                />
+                <div className="flex flex-col gap-1.5 text-[12.5px]">
+                  <div className="font-semibold">
+                    {setupJustCompleted
+                      ? "全部自动配置已写入成功！只需最后 2 个小动作即可开始每天自动选品："
+                      : "本地自动配置已就绪，请确认已在 Antigravity 中开启任务开关："}
+                  </div>
+                  <ol
+                    className="list-decimal pl-5 flex flex-col gap-1 leading-relaxed"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    <li>
+                      若 <strong>Antigravity</strong> 当前正在运行，请刷新或重启一次，以加载最新的数据连接。
+                    </li>
+                    <li>
+                      打开 Antigravity 左侧的 <strong>定时任务（Automations）</strong>，找到{" "}
+                      <strong>「Ozon 每日选品」</strong> 和 <strong>「Ozon 深度调研轮询」</strong>
+                      ，将右侧开关拨至开启状态即可。
+                    </li>
+                  </ol>
+                </div>
+              </div>
+            )}
+
+            {/* Collapsible Advanced / Technical Details */}
+            <div className="glass-l2 rounded-2xl overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setShowAdvancedDetails((v) => !v)}
+                className="w-full px-4 py-3 flex items-center justify-between text-[12.5px] font-medium bg-transparent border-0 cursor-pointer"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                <span>高级 · 分项操作与技术详情（普通运营无需关注）</span>
+                <ChevronDown
+                  size={15}
+                  className="transition-transform"
+                  style={{
+                    transform: showAdvancedDetails ? "rotate(180deg)" : "rotate(0deg)",
+                  }}
+                />
+              </button>
+
+              {showAdvancedDetails && (
+                <div
+                  className="px-4 pb-4 pt-3 flex flex-col gap-3 text-[12px]"
+                  style={{ borderTop: "1px solid var(--border-subtle)" }}
+                >
+                  <div className="flex items-center gap-2 flex-wrap">
                     <button
                       type="button"
-                      onClick={() => setSection("credentials")}
-                      className="px-4 py-2 rounded-xl text-[12.5px] cursor-pointer"
+                      onClick={async () => {
+                        try {
+                          const res = await api.applyAntigravityMcpConfig();
+                          await refreshAntigravityStatus(false);
+                          flash(`已单独写入连接配置：${res.config_path}`);
+                        } catch (e) {
+                          flash(`写入失败：${String(e)}`);
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-lg text-[12px] cursor-pointer"
                       style={{
                         background: "var(--pill-bg)",
                         border: "1px solid var(--border-subtle)",
                         color: "var(--text-primary)",
                       }}
                     >
-                      前往填写凭证
+                      仅写入 MCP 连接
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setWizardStep(2)}
-                      className="px-4 py-2 rounded-xl text-[12.5px] font-semibold text-white border-0 cursor-pointer"
-                      style={{ background: "var(--accent-blue)" }}
-                    >
-                      {allThreeGreen ? "下一步" : "跳过并继续"}
-                    </button>
-                  </div>
-                </>
-              )}
-
-              {wizardStep === 2 && (
-                <>
-                  <h3 className="text-[16px] font-semibold">第 2 步：注册 ozon-selection MCP 服务</h3>
-                  <p className="text-[12.5px]" style={{ color: "var(--text-secondary)" }}>
-                    将自动合并写入 <code>{templates?.mcp_config_path || "~/.gemini/config/mcp_config.json"}</code>
-                    ，保留您已有的其他 MCP 服务并自动备份原文件。
-                  </p>
-                  <pre
-                    className="opaque-chart rounded-xl p-3 text-[11.5px] overflow-x-auto"
-                    style={{ color: "var(--text-primary)" }}
-                  >
-                    {JSON.stringify(templates?.mcp_snippet ?? {}, null, 2)}
-                  </pre>
-                  <div className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={async () => {
                         try {
-                          const res = await api.applyAntigravityMcpConfig();
-                          flash(`已写入 ${res.config_path}`);
+                          const res = await api.exportAntigravitySkills();
+                          await refreshAntigravityStatus(false);
+                          flash(
+                            `已同步 ${res.exported_skills.join("、")}（共 ${res.files_copied} 个文件）`
+                          );
+                        } catch (e) {
+                          flash(`同步失败：${String(e)}`);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[12px] cursor-pointer"
+                      style={{
+                        background: "var(--pill-bg)",
+                        border: "1px solid var(--border-subtle)",
+                        color: "var(--text-primary)",
+                      }}
+                    >
+                      <Download size={12} />
+                      <span>仅同步 2 套内置 Skill</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const res = await api.writeAntigravityAutomations(scheduleDraft);
+                          await refreshAntigravityStatus(false);
+                          flash(`已重新生成 ${res.automations.length} 个定时任务文件。`);
                         } catch (e) {
                           flash(`写入失败：${String(e)}`);
                         }
                       }}
-                      className="px-4 py-2 rounded-xl text-[12.5px] font-semibold text-white border-0 cursor-pointer"
-                      style={{ background: "var(--accent-emerald)" }}
+                      className="px-3 py-1.5 rounded-lg text-[12px] cursor-pointer"
+                      style={{
+                        background: "var(--pill-bg)",
+                        border: "1px solid var(--border-subtle)",
+                        color: "var(--text-primary)",
+                      }}
                     >
-                      一键自动写入
+                      仅写入定时任务
                     </button>
                     <button
                       type="button"
@@ -779,174 +1167,36 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         );
                         flash("已复制 MCP 配置片段");
                       }}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-[12.5px] cursor-pointer"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[12px] cursor-pointer"
                       style={{
                         background: "var(--pill-bg)",
                         border: "1px solid var(--border-subtle)",
                         color: "var(--text-primary)",
                       }}
                     >
-                      <Copy size={13} />
-                      <span>复制片段</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setWizardStep(3)}
-                      className="ml-auto px-4 py-2 rounded-xl text-[12.5px] font-semibold text-white border-0 cursor-pointer"
-                      style={{ background: "var(--accent-blue)" }}
-                    >
-                      下一步
+                      <Copy size={12} />
+                      <span>复制 MCP 片段</span>
                     </button>
                   </div>
-                </>
-              )}
 
-              {wizardStep === 3 && (
-                <>
-                  <h3 className="text-[16px] font-semibold">第 3 步：导出两套内置 Skill（v2.0）</h3>
-                  <p className="text-[12.5px]" style={{ color: "var(--text-secondary)" }}>
-                    将内置的 <code>seerfar-ozon-product-selection</code> 与{" "}
-                    <code>ozon-deep-research</code> 导出到{" "}
-                    <code>{templates?.skills_target_dir || "~/.gemini/config/skills/"}</code>。
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        try {
-                          const res = await api.exportAntigravitySkills();
-                          flash(
-                            `已导出 ${res.exported_skills.join("、")}（共 ${res.files_copied} 个文件）`
-                          );
-                        } catch (e) {
-                          flash(`导出失败：${String(e)}`);
-                        }
-                      }}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-[12.5px] font-semibold text-white border-0 cursor-pointer"
-                      style={{ background: "var(--accent-emerald)" }}
-                    >
-                      <Download size={14} />
-                      <span>一键导出 Skill</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setWizardStep(4)}
-                      className="ml-auto px-4 py-2 rounded-xl text-[12.5px] font-semibold text-white border-0 cursor-pointer"
-                      style={{ background: "var(--accent-blue)" }}
-                    >
-                      下一步
-                    </button>
+                  <div className="flex flex-col gap-1" style={{ color: "var(--text-muted)" }}>
+                    <div>配置目录：{setupStatus?.config_dir || templates?.mcp_config_path || "~/.gemini/config"}</div>
+                    <div>当前程序桥接路径：{setupStatus?.expected_bridge_path || "—"}</div>
                   </div>
-                </>
-              )}
 
-              {wizardStep === 4 && (
-                <>
-                  <h3 className="text-[16px] font-semibold">第 4 步：在 Antigravity 创建两个定时任务</h3>
-                  <p className="text-[12.5px]" style={{ color: "var(--text-secondary)" }}>
-                    两个定时任务统一指定模型：{" "}
-                    <strong>{templates?.model_label || "Gemini 4 neon HIGH"}</strong>（
-                    <code className="num text-[11.5px]">
-                      --model={templates?.model || "gemini-4-neon-high"}
-                    </code>
-                    ）
-                  </p>
-                  {[
-                    ["每日选品", templates?.daily_schedule || "30 7 * * *", templates?.daily_prompt || ""],
-                    ["深度调研轮询", templates?.research_schedule || "*/10 * * * *", templates?.research_prompt || ""],
-                  ].map(([title, cron, prompt]) => (
-                    <div
-                      key={title}
-                      className="rounded-xl p-3.5"
-                      style={{ background: "var(--pill-bg)" }}
-                    >
-                      <div className="flex items-center justify-between mb-1.5">
-                        <span className="text-[13px] font-semibold">
-                          {title} · <code className="num text-[11.5px]">{cron}</code> ·{" "}
-                          <code className="num text-[11.5px]">
-                            {templates?.model_label || "Gemini 4 neon HIGH"}
-                          </code>
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            void navigator.clipboard.writeText(prompt);
-                            flash(`已复制「${title}」提示词`);
-                          }}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11.5px] cursor-pointer"
-                          style={{
-                            background: "var(--pill-active)",
-                            border: "1px solid var(--border-subtle)",
-                            color: "var(--text-primary)",
-                          }}
-                        >
-                          <Copy size={12} />
-                          <span>复制提示词</span>
-                        </button>
-                      </div>
-                      <pre
-                        className="text-[11.5px] whitespace-pre-wrap leading-relaxed"
-                        style={{ color: "var(--text-secondary)" }}
-                      >
-                        {prompt}
-                      </pre>
-                    </div>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() => setWizardStep(5)}
-                    className="self-end px-4 py-2 rounded-xl text-[12.5px] font-semibold text-white border-0 cursor-pointer"
-                    style={{ background: "var(--accent-blue)" }}
+                  <pre
+                    className="opaque-chart rounded-xl p-3 text-[11px] overflow-x-auto"
+                    style={{ color: "var(--text-primary)" }}
                   >
-                    下一步：连通性测试
-                  </button>
-                </>
-              )}
-
-              {wizardStep === 5 && (
-                <>
-                  <h3 className="text-[16px] font-semibold">第 5 步：实时连通性监听</h3>
-                  <p className="text-[12.5px]" style={{ color: "var(--text-secondary)" }}>
-                    请在 Antigravity 中手动运行一次「深度调研轮询」或调用 <code>ping</code> /{" "}
-                    <code>claim_research_task</code>，本页会自动检测并亮绿。
-                  </p>
-                  <div
-                    className="rounded-xl p-4 flex items-center gap-3"
-                    style={{
-                      background: lastMcpEvent
-                        ? "rgba(16, 185, 129, 0.12)"
-                        : "var(--pill-bg)",
-                      border: lastMcpEvent
-                        ? "1px solid rgba(16, 185, 129, 0.28)"
-                        : "1px solid var(--border-subtle)",
-                    }}
-                  >
-                    {lastMcpEvent ? (
-                      <CheckCircle2 size={20} style={{ color: "var(--accent-emerald)" }} />
-                    ) : (
-                      <RefreshCw size={18} className="animate-spin" style={{ color: "var(--accent-blue)" }} />
-                    )}
-                    <div className="text-[13px]">
-                      {lastMcpEvent ? (
-                        <>
-                          <div className="font-semibold">连通成功！</div>
-                          <div className="text-[12px] num" style={{ color: "var(--text-secondary)" }}>
-                            最近调用：<code>{lastMcpEvent.tool_name}</code>（{lastMcpEvent.result}）·{" "}
-                            {lastMcpEvent.ts.slice(0, 19).replace("T", " ")}
-                          </div>
-                        </>
-                      ) : (
-                        <span>正在静默等待来自 Antigravity 的 MCP 调用...</span>
-                      )}
-                    </div>
-                  </div>
-                </>
+                    {JSON.stringify(templates?.mcp_snippet ?? {}, null, 2)}
+                  </pre>
+                </div>
               )}
             </div>
           </div>
         )}
 
-        {/* Section 5: Google Drive Snapshots & Restore */}
+      {/* Section 5: Google Drive Snapshots & Restore */}
         {section === "cloud" && (
           <div className="max-w-[640px] mx-auto flex flex-col gap-4">
             <div className="flex items-center justify-between">
@@ -1073,11 +1323,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         )}
       </div>
-
-      {/* Unused icon import safeguard */}
-      <span className="hidden">
-        <AlertTriangle size={1} />
-      </span>
     </div>
   );
 };

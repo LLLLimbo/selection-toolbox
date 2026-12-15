@@ -2,9 +2,12 @@ import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type {
+  AntigravitySetupStatus,
   AntigravityTemplates,
   AppSettings,
   AuditLogEntry,
+  AutomationScheduleConfig,
+  AutomationsWriteResult,
   CandidatePoolItem,
   CredentialStatusItem,
   DecisionInput,
@@ -14,6 +17,7 @@ import type {
   FeedbackSummary,
   HtmlExportResult,
   InsightHistoryEntry,
+  OneClickSetupResult,
   PassedPoolItem,
   RecRunDetailResponse,
   RecRunSummary,
@@ -180,4 +184,14 @@ export const api = {
       "export_antigravity_skills",
       { customDir: customDir || null }
     ),
+  inspectAntigravitySetup: () =>
+    invoke<AntigravitySetupStatus>("inspect_antigravity_setup"),
+  writeAntigravityAutomations: (schedule?: AutomationScheduleConfig) =>
+    invoke<AutomationsWriteResult>("write_antigravity_automations", {
+      schedule: schedule ?? null,
+    }),
+  runAntigravityOneClickSetup: (schedule?: AutomationScheduleConfig) =>
+    invoke<OneClickSetupResult>("run_antigravity_one_click_setup", {
+      schedule: schedule ?? null,
+    }),
 };

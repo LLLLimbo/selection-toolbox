@@ -354,12 +354,71 @@ export interface AntigravityTemplates {
   mcp_config_path: string;
   mcp_snippet: Record<string, unknown>;
   skills_target_dir: string;
+  sidecars_target_dir: string;
   daily_schedule: string;
   daily_prompt: string;
   research_schedule: string;
   research_prompt: string;
   model: string;
   model_label: string;
+}
+
+export interface AutomationScheduleConfig {
+  daily_hour: number;
+  daily_minute: number;
+  research_interval_minutes: number;
+  timezone: string;
+}
+
+export interface AutomationFileWriteResult {
+  sidecar_id: string;
+  display_name: string;
+  config_path: string;
+  backup_path?: string | null;
+  schedule: string;
+  model: string;
+}
+
+export interface AutomationsWriteResult {
+  sidecars_dir: string;
+  automations: AutomationFileWriteResult[];
+}
+
+export interface AntigravitySetupStatus {
+  config_dir: string;
+  config_dir_exists: boolean;
+  mcp_configured: boolean;
+  mcp_path_matches: boolean;
+  mcp_configured_command?: string | null;
+  expected_bridge_path: string;
+  skills_installed: boolean;
+  skills_up_to_date: boolean;
+  installed_skills: string[];
+  daily_automation_installed: boolean;
+  daily_automation_schedule?: string | null;
+  daily_hour: number;
+  daily_minute: number;
+  research_automation_installed: boolean;
+  research_automation_schedule?: string | null;
+  research_interval_minutes: number;
+  timezone: string;
+  all_ready: boolean;
+  needs_attention_reasons: string[];
+}
+
+export interface OneClickSetupResult {
+  mcp: {
+    config_path: string;
+    backup_path?: string | null;
+    generated_snippet: Record<string, unknown>;
+  };
+  skills: {
+    target_dir: string;
+    exported_skills: string[];
+    files_copied: number;
+  };
+  automations: AutomationsWriteResult;
+  status: AntigravitySetupStatus;
 }
 
 export interface DriveSnapshotEntry {

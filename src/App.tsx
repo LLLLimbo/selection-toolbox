@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Lock } from "lucide-react";
+import { Lock, Sparkles, X } from "lucide-react";
 import { Sidebar, type NavTab } from "./components/Sidebar";
 import { MarketDashboardView } from "./views/MarketDashboardView";
 import { ExploreQueueView } from "./views/ExploreQueueView";
@@ -9,6 +9,7 @@ import { SelectionPoolsView } from "./views/SelectionPoolsView";
 import { SettingsView } from "./views/SettingsView";
 import { api, isTauriRuntime, subscribeAppEvents } from "./lib/tauri";
 import type {
+  AntigravitySetupStatus,
   AppSettings,
   CandidatePoolItem,
   CredentialStatusItem,
@@ -80,6 +81,8 @@ export const App: React.FC = () => {
   const [feedback, setFeedback] = useState<FeedbackSummary | null>(null);
   const [credentials, setCredentials] = useState<CredentialStatusItem[]>([]);
   const [health, setHealth] = useState<SystemHealthStatus | null>(null);
+  const [agSetupStatus, setAgSetupStatus] = useState<AntigravitySetupStatus | null>(null);
+  const [setupBannerDismissed, setSetupBannerDismissed] = useState(false);
   const [lastMcpEvent, setLastMcpEvent] = useState<{
     tool_name: string;
     result: string;
@@ -89,7 +92,7 @@ export const App: React.FC = () => {
   const refreshAll = useCallback(async () => {
     if (!isTauriRuntime()) return;
     try {
-      const [q, t, lr, r, ins, w, c, pp, d, f, s, creds, h] = await Promise.all([
+      const [q, t, lr, r, ins, w, c, pp, d, f, s, creds, h, ag] = await Promise.all([
         api.getTodayQueue(),
         api.listResearchTasks(),
         api.listLatestResearchReports(),
@@ -103,6 +106,7 @@ export const App: React.FC = () => {
         api.getSettings(),
         api.listCredentialStatuses(),
         api.getSystemHealth(),
+        api.inspectAntigravitySetup().catch(() => null),
       ]);
       setQueue(q);
       setTasks(t);
@@ -117,6 +121,7 @@ export const App: React.FC = () => {
       setSettings(s);
       setCredentials(creds);
       setHealth(h);
+      setAgSetupStatus(ag);
     } catch (e) {
       console.error("Failed to refresh state:", e);
     }
@@ -261,6 +266,50 @@ export const App: React.FC = () => {
           </button>
         </div>
       )}
+
+      {!readOnlyLock &&
+        agSetupStatus &&
+        !agSetupStatus.all_ready &&
+        !setupBannerDismissed &&
+        !(activeTab === "settings" && settingsSection === "wizard") && (
+          <div
+            className="h-9 px-4 flex items-center justify-between text-[12px] shrink-0"
+            style={{
+              background: "rgba(37, 99, 235, 0.1)",
+              borderBottom: "1px solid rgba(37, 99, 235, 0.22)",
+            }}
+          >
+            <span className="inline-flex items-center gap-2 font-medium truncate">
+              <Sparkles size={13} style={{ color: "var(--accent-blue)" }} />
+              <span className="truncate">
+                自动选品环境待配置：
+                {agSetupStatus.needs_attention_reasons[0] || "点击右侧按钮即可一键自动完成"}
+              </span>
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setSettingsSection("wizard");
+                  setActiveTab("settings");
+                }}
+                className="px-3 py-0.5 rounded-full text-[11.5px] font-semibold cursor-pointer border-0 text-white"
+                style={{ background: "var(--accent-blue)" }}
+              >
+                前往一键配置
+              </button>
+              <button
+                type="button"
+                aria-label="暂时收起提示"
+                onClick={() => setSetupBannerDismissed(true)}
+                className="p-0.5 rounded bg-transparent border-0 cursor-pointer"
+                style={{ color: "var(--text-muted)" }}
+              >
+                <X size={13} />
+              </button>
+            </div>
+          </div>
+        )}
 
       <div className="flex-1 flex overflow-hidden min-h-0">
         <Sidebar

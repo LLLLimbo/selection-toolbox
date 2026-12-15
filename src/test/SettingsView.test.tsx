@@ -1,0 +1,156 @@
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import type { AntigravitySetupStatus, AppSettings } from "../types/api";
+
+const mockInspect = vi.fn();
+const mockTemplates = vi.fn();
+const mockOneClick = vi.fn();
+
+vi.mock("../lib/tauri", () => ({
+  api: {
+    inspectAntigravitySetup: (...args: unknown[]) => mockInspect(...args),
+    getAntigravityTemplates: (...args: unknown[]) => mockTemplates(...args),
+    runAntigravityOneClickSetup: (...args: unknown[]) => mockOneClick(...args),
+    openLocalPath: vi.fn().mockResolvedValue(undefined),
+    applyAntigravityMcpConfig: vi.fn(),
+    exportAntigravitySkills: vi.fn(),
+    writeAntigravityAutomations: vi.fn(),
+    listDriveSnapshots: vi.fn().mockResolvedValue([]),
+    listAuditLog: vi.fn().mockResolvedValue([]),
+  },
+}));
+
+import { SettingsView } from "../views/SettingsView";
+
+const defaultSettings: AppSettings = {
+  rec_count: 30,
+  pass_cooldown_days: 90,
+  resurface_sales_growth_pct: 50,
+  watch_remind_days: 14,
+  max_running: 1,
+  timezone: "Asia/Shanghai",
+  confirm_credential_dispatch: false,
+  theme: "light",
+  reduced_transparency: false,
+  reduced_motion: false,
+  autostart: true,
+  economics: {
+    fx_rub_per_cny: 12.44,
+    commission_table: [],
+    logistics_groups: [],
+    platform_logistics_fee: { pct: 2, min_rub: 15, max_rub: 200 },
+    ads_pct: 8,
+    payout_fx_pct: 2,
+    target_margin_pct: 15,
+    return_loss_factor: 0.1,
+    updated_at: "2026-12-15",
+  },
+};
+
+const initialStatus: AntigravitySetupStatus = {
+  config_dir: "C:\\Users\\demo\\.gemini\\config",
+  config_dir_exists: true,
+  mcp_configured: false,
+  mcp_path_matches: false,
+  mcp_configured_command: null,
+  expected_bridge_path: "D:\\OzonSelection\\ozon-sel-mcp.exe",
+  skills_installed: false,
+  skills_up_to_date: false,
+  installed_skills: [],
+  daily_automation_installed: false,
+  daily_automation_schedule: null,
+  daily_hour: 7,
+  daily_minute: 30,
+  research_automation_installed: false,
+  research_automation_schedule: null,
+  research_interval_minutes: 10,
+  timezone: "Asia/Shanghai",
+  all_ready: false,
+  needs_attention_reasons: ["尚未配置 AI 助手数据连接"],
+};
+
+describe("SettingsView One-Click Antigravity Auto-Setup", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockInspect.mockResolvedValue(initialStatus);
+    mockTemplates.mockResolvedValue({
+      mcp_config_path: "C:\\Users\\demo\\.gemini\\config\\mcp_config.json",
+      mcp_snippet: { mcpServers: { "ozon-selection": { command: "ozon-sel-mcp.exe", args: ["--stdio"] } } },
+      skills_target_dir: "C:\\Users\\demo\\.gemini\\config\\skills",
+      sidecars_target_dir: "C:\\Users\\demo\\.gemini\\config\\sidecars",
+      daily_schedule: "30 7 * * *",
+      daily_prompt: "daily",
+      research_schedule: "*/10 * * * *",
+      research_prompt: "research",
+      model: "gemini-4-neon-high",
+      model_label: "Gemini 4 neon HIGH",
+    });
+  });
+
+  it("renders status lights and runs one-click auto-setup with chosen schedule", async () => {
+    const readyStatus: AntigravitySetupStatus = {
+      ...initialStatus,
+      mcp_configured: true,
+      mcp_path_matches: true,
+      skills_installed: true,
+      skills_up_to_date: true,
+      installed_skills: ["seerfar-ozon-product-selection", "ozon-deep-research"],
+      daily_automation_installed: true,
+      daily_hour: 8,
+      daily_minute: 0,
+      research_automation_installed: true,
+      research_interval_minutes: 30,
+      all_ready: true,
+      needs_attention_reasons: [],
+    };
+    mockOneClick.mockResolvedValue({
+      mcp: { config_path: "mcp_config.json", backup_path: null, generated_snippet: {} },
+      skills: { target_dir: "skills", exported_skills: ["seerfar-ozon-product-selection", "ozon-deep-research"], files_copied: 10 },
+      automations: {
+        sidecars_dir: "sidecars",
+        automations: [
+          { sidecar_id: "ozon-daily-selection", display_name: "Ozon 每日选品", config_path: "a", schedule: "CRON_TZ=Asia/Shanghai 0 8 * * *", model: "gemini-4-neon-high" },
+          { sidecar_id: "ozon-deep-research-poll", display_name: "Ozon 深度调研轮询", config_path: "b", schedule: "CRON_TZ=Asia/Shanghai */30 * * * *", model: "gemini-4-neon-high" },
+        ],
+      },
+      status: readyStatus,
+    });
+
+    const onRefreshAll = vi.fn().mockResolvedValue(undefined);
+    render(
+      <SettingsView
+        initialSection="wizard"
+        settings={defaultSettings}
+        credentials={[]}
+        lastMcpEvent={null}
+        onSaveSettings={vi.fn().mockResolvedValue(undefined)}
+        onRefreshAll={onRefreshAll}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("自动选品环境一键配置")).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByLabelText("每日选品小时"), { target: { value: "8" } });
+    fireEvent.change(screen.getByLabelText("每日选品分钟"), { target: { value: "0" } });
+    fireEvent.change(screen.getByLabelText("深度调研检查频率"), { target: { value: "30" } });
+
+    const btn = screen.getByRole("button", { name: /一键自动配置/ });
+    fireEvent.click(btn);
+
+    await waitFor(() => {
+      expect(mockOneClick).toHaveBeenCalledWith({
+        daily_hour: 8,
+        daily_minute: 0,
+        research_interval_minutes: 30,
+        timezone: "Asia/Shanghai",
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText(/全部自动配置已写入成功/)).toBeInTheDocument();
+    });
+    expect(onRefreshAll).toHaveBeenCalled();
+  });
+});
