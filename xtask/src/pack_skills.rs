@@ -7,6 +7,37 @@ use std::path::Path;
 
 pub const SKILLS: [&str; 2] = ["ozon-deep-research", "seerfar-ozon-product-selection"];
 
+/// Reads a skill file and normalizes CRLF -> LF for text assets so deterministic
+/// `.skill` archives and contract checks produce identical bytes across Windows/macOS/Linux
+/// regardless of Git `core.autocrlf`.
+pub fn read_normalized_skill_file(path: &Path) -> Result<Vec<u8>> {
+    let raw = fs::read(path)?;
+    let is_text = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|ext| {
+            matches!(
+                ext.to_ascii_lowercase().as_str(),
+                "md" | "js" | "mjs" | "ts" | "json" | "txt" | "yml" | "yaml" | "toml" | "sh" | "ps1"
+            )
+        })
+        .unwrap_or(false);
+    if !is_text || !raw.contains(&b'\r') {
+        return Ok(raw);
+    }
+    let mut out = Vec::with_capacity(raw.len());
+    let mut i = 0;
+    while i < raw.len() {
+        if raw[i] == b'\r' && raw.get(i + 1) == Some(&b'\n') {
+            i += 1;
+            continue;
+        }
+        out.push(raw[i]);
+        i += 1;
+    }
+    Ok(out)
+}
+
 pub fn crc32(bytes: &[u8]) -> u32 {
     let mut crc = 0xffff_ffff_u32;
     for &b in bytes {
@@ -63,7 +94,7 @@ fn collect_entries(root: &Path, skill: &str) -> Result<Vec<ZipEntry>> {
                 out.push(ZipEntry {
                     name: rel,
                     is_dir: false,
-                    data: fs::read(&full)?,
+                    data: read_normalized_skill_file(&full)?,
                 });
             }
         }

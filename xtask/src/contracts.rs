@@ -1,4 +1,4 @@
-use crate::pack_skills::{crc32, SKILLS};
+use crate::pack_skills::{crc32, read_normalized_skill_file, SKILLS};
 use anyhow::{bail, Result};
 use regex::Regex;
 use serde_json::Value;
@@ -202,7 +202,7 @@ fn check_skill_archives(root: &Path, allow_drift: bool, rep: &mut Report) -> Res
                 .strip_prefix(root.join("resources").join("skills"))?
                 .to_string_lossy()
                 .replace('\\', "/");
-            let bytes = fs::read(entry.path())?;
+            let bytes = read_normalized_skill_file(entry.path())?;
             disk_map.insert(rel, (crc32(&bytes), bytes.len() as u32));
         }
 
