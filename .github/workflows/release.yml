@@ -55,3 +55,30 @@ jobs:
           path: |
             target/release/ozon-sel-mcp*
             target/release/bundle/**
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [release-build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+      - name: Publish installers to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          find dist -type f \( -name "*setup.exe" -o -name "*.dmg" \) -exec cp {} release-assets/ \;
+          ls -lh release-assets/
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" release-assets/* --clobber
+          else
+            gh release create "${GITHUB_REF_NAME}" release-assets/* \
+              --title "Ozon 智能选品 ${GITHUB_REF_NAME}" \
+              --generate-notes
+          fi
