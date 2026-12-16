@@ -11,27 +11,8 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  frontend:
-    name: Frontend Typecheck, Test & Build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Install dependencies
-        run: npm install
-      - name: Check contracts & architectural guardrails
-        run: npm run check:contracts
-      - name: TypeScript typecheck
-        run: npm run typecheck
-      - name: Run Vitest unit tests
-        run: npm run test
-      - name: Build Vite production bundle
-        run: npm run build
-
-  rust-tests:
-    name: Rust Core & MCP Tests (${{ matrix.os }})
+  contracts-and-core:
+    name: Contracts, Core & MCP Tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -43,14 +24,16 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
-      - name: Clippy check (core + mcp)
-        run: cargo clippy -p ozon-sel-core -p ozon-sel-mcp --all-targets -- -D warnings
-      - name: Run Rust unit & integration tests
+      - name: Check contracts & architectural guardrails
+        run: cargo xtask check-contracts
+      - name: Clippy check (core + mcp + xtask)
+        run: cargo clippy -p ozon-sel-core -p ozon-sel-mcp -p xtask --all-targets -- -D warnings
+      - name: Run Rust unit & integration tests (core + mcp)
         run: cargo test -p ozon-sel-core -p ozon-sel-mcp -- --nocapture
 
-  tauri-desktop:
-    name: Tauri 2 Desktop Build (${{ matrix.os }})
-    needs: [frontend, rust-tests]
+  gpui-desktop:
+    name: Pure-Rust GPUI Desktop Build (${{ matrix.os }})
+    needs: [contracts-and-core]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -58,65 +41,28 @@ jobs:
         os: [windows-latest, macos-latest]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
-      - name: Install frontend dependencies & build dist
+      - name: Clippy & tests (GPUI desktop app)
         run: |
-          npm install
-          npm run build
-      - name: Build ozon-sel-mcp stdio bridge binary and stage sidecar
-        shell: bash
-        run: |
-          cargo build --release -p ozon-sel-mcp
-          TRIPLE=$(rustc -vV | awk '/host:/ {print $2}')
-          mkdir -p src-tauri/binaries
-          if [[ "$RUNNER_OS" == "Windows" ]]; then
-            cp target/release/ozon-sel-mcp.exe "src-tauri/binaries/ozon-sel-mcp-${TRIPLE}.exe"
-          else
-            cp target/release/ozon-sel-mcp "src-tauri/binaries/ozon-sel-mcp-${TRIPLE}"
-            chmod +x "src-tauri/binaries/ozon-sel-mcp-${TRIPLE}"
-          fi
-      - name: Clippy check Tauri app
-        run: cargo clippy -p ozon-selection-app --all-targets -- -D warnings
-      - name: Build Tauri 2 desktop application (Windows)
-        if: runner.os == 'Windows'
+          cargo clippy -p ozon-selection-app --all-targets -- -D warnings
+          cargo test -p ozon-selection-app -- --nocapture
+      - name: Build release binaries (desktop app + MCP sidecar)
         env:
           GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
           GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
-        run: npx tauri build
-      - name: Build, sign, and package Tauri 2 desktop application (macOS)
+        run: cargo build --release -p ozon-selection-app -p ozon-sel-mcp
+      - name: Package Windows NSIS installer
+        if: runner.os == 'Windows'
+        run: cargo xtask package-windows
+      - name: Stage, sign, and package macOS .app & DMG
         if: runner.os == 'macOS'
         shell: bash
-        env:
-          GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
-          GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-          APPLE_API_KEY_PATH: ${{ secrets.APPLE_API_KEY_PATH }}
         run: |
-          for var in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_PATH; do
-            if [[ -z "${!var:-}" ]]; then
-              unset "$var"
-            fi
-          done
-          if [[ -n "${APPLE_CERTIFICATE:-}" ]]; then
-            npx tauri build
-            bash scripts/macos-sign-and-package.sh target/release/bundle/macos/OzonSelection.app target/release/bundle/dmg verify-only
-          else
-            npx tauri build --bundles app
-            bash scripts/macos-sign-and-package.sh target/release/bundle/macos/OzonSelection.app target/release/bundle/dmg adhoc
-          fi
+          cargo xtask stage-macos-app
+          bash scripts/macos-sign-and-package.sh target/release/bundle/macos/OzonSelection.app target/release/bundle/dmg adhoc
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:

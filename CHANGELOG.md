@@ -5,9 +5,13 @@
 
 ## [Unreleased]
 
+### Changed
+- 移除 Tauri 2 / WebView / React / Node.js 前端栈，全量迁移为基于 **GPUI (`gpui-kit`)** 的 100% 纯 Rust 跨平台原生 GPU 加速桌面客户端（`crates/app`）。
+- 移除 Node.js 脚本工具链，迁移为纯 Rust `cargo xtask`（契约检查、Skill 打包、版本同步、验证 Harness、Windows 单一 NSIS 安装包与 macOS `.app` 组装）。
+- 经济学利润试算器直接复用 `ozon-sel-core::economics`，实现单一事实源。
+
 ### Added
-- 制定项目语义化版本号规范（`VERSIONING.md`），并在 Harness (`scripts/check-contracts.mjs`) 中集成跨清单版本同步、Workspace 继承、变更日志与 Git Tag 一致性校验。
-- 新增版本同步递增脚本 `scripts/bump-version.mjs`（`npm run version:bump`）。
+- 制定项目语义化版本号规范（`VERSIONING.md`），并在纯 Rust Harness (`cargo xtask check-contracts`) 中集成跨 Crate 版本继承、变更日志与 Git Tag 一致性校验。
 - 在客户端左侧导航栏「系统设置」下方新增当前版本号展示与点击复制功能。
 
 ## [0.1.0] - 2026-12-15

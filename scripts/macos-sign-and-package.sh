@@ -16,7 +16,8 @@ if [[ ! -d "$APP_PATH" ]]; then
   exit 1
 fi
 
-VERSION="$(node -e "const c = JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')); process.stdout.write(c.version || '0.1.0');" "$ROOT_DIR/src-tauri/tauri.conf.json")"
+VERSION="$(awk '/^\[workspace\.package\]/{f=1;next} /^\[/{f=0} f && /version *=/{gsub(/.*"|".*/, ""); print; exit}' "$ROOT_DIR/Cargo.toml")"
+VERSION="${VERSION:-0.1.0}"
 HOST_ARCH="$(uname -m)"
 if [[ "$HOST_ARCH" == "arm64" ]]; then
   DMG_ARCH="aarch64"

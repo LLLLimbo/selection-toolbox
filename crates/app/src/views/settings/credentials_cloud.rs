@@ -1,0 +1,216 @@
+use crate::state::store::dispatch_drive_backup;
+use crate::state::theme::Palette;
+use crate::views::settings::SettingsView;
+use gpui_kit::component::input::Input;
+use gpui_kit::component::{h_flex, v_flex, StyledExt as _};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+
+pub fn render_credentials_section(
+    view: &SettingsView,
+    pal: &Palette,
+    cx: &mut Context<SettingsView>,
+) -> Div {
+    let creds = &view.store.read(cx).credentials;
+    let sf = creds.iter().find(|c| c.system == "seerfar");
+    let dxm = creds.iter().find(|c| c.system == "dianxiaomi");
+    let gd = creds.iter().find(|c| c.system == "google_drive");
+    let sf_ok = sf.map(|c| c.configured).unwrap_or(false);
+    let dxm_ok = dxm.map(|c| c.configured).unwrap_or(false);
+    let gd_ok = gd.map(|c| c.configured).unwrap_or(false);
+
+    v_flex()
+        .w_full()
+        .max_w(px(640.))
+        .mx_auto()
+        .gap_5()
+        .child(div().text_size(px(18.)).font_semibold().child("凭证与系统钥匙串"))
+        .child(div().text_size(px(12.5)).text_color(pal.text_secondary).child(
+            "所有明文凭证均保存在操作系统钥匙串（macOS Keychain / Windows 凭据管理器），绝不写入本地数据库或日志。店小秘仅保存开放平台密钥与 Token，不保存账号密码。",
+        ))
+        // 1. Seerfar Card
+        .child(
+            pal.card()
+                .p_5()
+                .gap_3()
+                .child(
+                    h_flex().justify_between().items_center()
+                        .child(div().text_size(px(14.)).font_semibold().child("1. Seerfar 专用子账号"))
+                        .child(status_pill(
+                            sf_ok,
+                            if sf_ok {
+                                format!("已配置 ({})", sf.and_then(|c| c.masked_hint.as_deref()).unwrap_or(""))
+                            } else {
+                                "未配置".into()
+                            },
+                            pal,
+                        )),
+                )
+                .child(
+                    h_flex().gap_3()
+                        .child(div().flex_1().child(Input::new(&view.sf_user_in)))
+                        .child(div().flex_1().child(Input::new(&view.sf_pass_in))),
+                )
+                .child(
+                    h_flex().child(
+                        div().id("save-sf").px_4().py_1p5().rounded_xl().bg(pal.accent_blue).text_color(rgb(0xffffff))
+                            .text_size(px(12.5)).font_medium().cursor_pointer().hover(|s| s.opacity(0.88))
+                            .on_click(cx.listener(|this, _, _, cx| this.save_seerfar(cx)))
+                            .child("保存到钥匙串"),
+                    ),
+                ),
+        )
+        // 2. Dianxiaomi Open API Card
+        .child(
+            pal.card()
+                .p_5()
+                .gap_3()
+                .child(
+                    h_flex().justify_between().items_center()
+                        .child(div().text_size(px(14.)).font_semibold().child("2. 店小秘开放平台 API"))
+                        .child(status_pill(
+                            dxm_ok,
+                            if dxm_ok {
+                                format!("已配置 ({})", dxm.and_then(|c| c.masked_hint.as_deref()).unwrap_or(""))
+                            } else {
+                                "未配置".into()
+                            },
+                            pal,
+                        )),
+                )
+                .child(
+                    h_flex().gap_3()
+                        .child(div().flex_1().child(Input::new(&view.dxm_appid_in)))
+                        .child(div().flex_1().child(Input::new(&view.dxm_secret_in))),
+                )
+                .child(
+                    h_flex().gap_3()
+                        .child(div().flex_1().child(Input::new(&view.dxm_access_in)))
+                        .child(div().flex_1().child(Input::new(&view.dxm_refresh_in))),
+                )
+                .child(
+                    h_flex().gap_2()
+                        .child(
+                            div().id("save-dxm").px_4().py_1p5().rounded_xl().bg(pal.accent_blue).text_color(rgb(0xffffff))
+                                .text_size(px(12.5)).font_medium().cursor_pointer().hover(|s| s.opacity(0.88))
+                                .on_click(cx.listener(|this, _, _, cx| this.save_dxm(cx)))
+                                .child("保存密钥"),
+                        )
+                        .child(
+                            div().id("test-dxm").px_4().py_1p5().rounded_xl().bg(pal.pill_bg).border_1().border_color(pal.border_subtle)
+                                .text_size(px(12.5)).font_medium().cursor_pointer().hover({ let h = pal.pill_hover; move |s| s.bg(h) })
+                                .on_click(cx.listener(|this, _, _, cx| this.test_dxm(cx)))
+                                .child("测试连通性"),
+                        ),
+                ),
+        )
+        // 3. Google Drive OAuth Card
+        .child(
+            pal.card()
+                .p_5()
+                .gap_3()
+                .child(
+                    h_flex().justify_between().items_center()
+                        .child(div().text_size(px(14.)).font_semibold().child("3. Google Drive 云端持久化"))
+                        .child(status_pill(
+                            gd_ok,
+                            if gd_ok {
+                                format!("已授权 ({})", gd.and_then(|c| c.masked_hint.as_deref()).unwrap_or("Google"))
+                            } else {
+                                "未授权".into()
+                            },
+                            pal,
+                        )),
+                )
+                .child(div().text_xs().text_color(pal.text_secondary).child(
+                    "客户端已内置 Google OAuth 桌面应用凭证，仅申请应用专属隐藏目录（drive.appdata）与报告归档（drive.file）权限，点击下方按钮一键登录即可自动完成授权。",
+                ))
+                .child(
+                    h_flex().gap_2()
+                        .child(
+                            div().id("gd-connect").px_4().py_2().rounded_xl().bg(pal.accent_emerald).text_color(rgb(0xffffff))
+                                .text_size(px(12.5)).font_semibold().cursor_pointer().hover(|s| s.opacity(0.88))
+                                .on_click(cx.listener(|this, _, _, cx| this.connect_google_drive(cx)))
+                                .child(if gd_ok { "重新授权 Google Drive" } else { "一键登录 Google Drive" }),
+                        )
+                        .when(gd_ok, |el| {
+                            el.child(
+                                div().id("gd-del").px_3p5().py_2().rounded_xl().bg(pal.pill_bg).border_1().border_color(pal.border_subtle)
+                                    .text_xs().text_color(pal.text_secondary).cursor_pointer().hover({ let h = pal.pill_hover; move |s| s.bg(h) })
+                                    .on_click(cx.listener(|this, _, _, cx| this.delete_cred("google_drive", cx)))
+                                    .child("断开连接"),
+                            )
+                        }),
+                ),
+        )
+}
+
+pub fn render_cloud_section(
+    view: &SettingsView,
+    pal: &Palette,
+    cx: &mut Context<SettingsView>,
+) -> Div {
+    v_flex()
+        .w_full()
+        .max_w(px(640.))
+        .mx_auto()
+        .gap_4()
+        .child(
+            h_flex().justify_between().items_center()
+                .child(div().text_size(px(18.)).font_semibold().child("Google Drive 快照与恢复"))
+                .child(
+                    div().id("gd-backup-now").px_4().py_1p5().rounded_xl().bg(pal.accent_blue).text_color(rgb(0xffffff))
+                        .text_size(px(12.5)).font_semibold().cursor_pointer().hover(|s| s.opacity(0.88))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            dispatch_drive_backup(this.store.clone(), cx);
+                            this.load_drive_snapshots(cx);
+                        }))
+                        .child("立即备份快照"),
+                ),
+        )
+        .child(
+            pal.card()
+                .p_4()
+                .gap_2()
+                .children(if view.snapshots.is_empty() {
+                    vec![div()
+                        .py_8().flex().justify_center().text_size(px(13.)).text_color(pal.text_muted)
+                        .child("暂无云端备份（请先在「平台账号连接」完成 Google 云盘授权）。")
+                        .into_any_element()]
+                } else {
+                    view.snapshots.iter().enumerate().map(|(i, s)| {
+                        let fid = s.file_id.clone();
+                        h_flex()
+                            .justify_between().items_center().px_3p5().py_2p5().rounded_xl().bg(pal.pill_bg).text_size(px(12.5))
+                            .child(
+                                v_flex()
+                                    .child(div().font_medium().child(s.name.clone()))
+                                    .child(div().text_size(px(11.)).text_color(pal.text_muted).child(format!(
+                                        "{} · {}",
+                                        s.created_time.chars().take(19).collect::<String>().replace('T', " "),
+                                        s.size_bytes.map(|b| format!("{} KB", b / 1024)).unwrap_or_else(|| "—".into())
+                                    ))),
+                            )
+                            .child(
+                                div().id(SharedString::from(format!("snap-rest-{i}"))).px_3().py_1().rounded_lg()
+                                    .bg(pal.pill_active).border_1().border_color(pal.border_subtle)
+                                    .text_xs().text_color(pal.accent_blue).cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| this.restore_snapshot(fid.clone(), cx)))
+                                    .child("恢复此快照"),
+                            )
+                            .into_any_element()
+                    }).collect()
+                }),
+        )
+}
+
+fn status_pill(ok: bool, text: String, pal: &Palette) -> Div {
+    div()
+        .px_2p5()
+        .py_0p5()
+        .rounded_full()
+        .text_size(px(11.5))
+        .bg(if ok { pal.soft_tint(pal.accent_emerald, 0.14) } else { pal.pill_bg })
+        .text_color(if ok { pal.accent_emerald } else { pal.text_muted })
+        .child(text)
+}
