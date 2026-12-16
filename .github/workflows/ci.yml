@@ -54,6 +54,9 @@ jobs:
           GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
           GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
         run: cargo build --release -p ozon-selection-app -p ozon-sel-mcp
+      - name: Install NSIS (Windows)
+        if: runner.os == 'Windows'
+        run: choco install nsis -y --no-progress
       - name: Package Windows NSIS installer
         if: runner.os == 'Windows'
         run: cargo xtask package-windows

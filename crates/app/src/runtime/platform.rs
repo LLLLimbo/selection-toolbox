@@ -116,7 +116,7 @@ pub fn apply_autostart(enabled: bool) -> anyhow::Result<()> {
         .set_app_path(&exe_str)
         .set_args(&["--minimized"]);
     #[cfg(target_os = "macos")]
-    builder.set_use_launch_agent(true);
+    builder.set_macos_launch_mode(auto_launch::MacOSLaunchMode::LaunchAgent);
 
     let auto = builder
         .build()
