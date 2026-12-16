@@ -1,0 +1,15 @@
+[package]
+name = "xtask"
+version.workspace = true
+edition.workspace = true
+description = "Pure-Rust workspace verification, skill packaging, versioning & release bundler"
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+flate2 = "1"
+hex.workspace = true
+regex = "1"
+serde_json.workspace = true
+sha2.workspace = true
+walkdir = "2"
