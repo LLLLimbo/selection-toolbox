@@ -5,6 +5,7 @@ pub const MAX_TARGET_CATEGORIES: usize = 30;
 pub const MIN_CATEGORY_QUOTA: i64 = 1;
 pub const MAX_CATEGORY_QUOTA: i64 = 50;
 pub const MAX_TOTAL_CATEGORY_QUOTA: i64 = 100;
+pub const MAX_CUSTOM_PREFERENCES_CHARS: usize = 2000;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct TargetCategoryRule {
@@ -17,6 +18,51 @@ pub struct TargetCategoryRule {
     #[serde(default)]
     pub name_ru: String,
     pub quota: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SelectionPreferencesResponse {
+    pub category_scope_enabled: bool,
+    pub target_categories: Vec<TargetCategoryRule>,
+    pub custom_preferences: String,
+}
+
+/// Normalizes custom free-text selection preferences:
+/// - converts CRLF/CR line endings to LF
+/// - trims outer whitespace
+/// - caps length to `MAX_CUSTOM_PREFERENCES_CHARS` Unicode scalar values
+pub fn sanitize_custom_preferences(raw: &str) -> String {
+    let normalized = raw.replace("\r\n", "\n").replace('\r', "\n");
+    let trimmed = normalized.trim();
+    if trimmed.chars().count() <= MAX_CUSTOM_PREFERENCES_CHARS {
+        trimmed.to_string()
+    } else {
+        trimmed
+            .chars()
+            .take(MAX_CUSTOM_PREFERENCES_CHARS)
+            .collect::<String>()
+            .trim_end()
+            .to_string()
+    }
+}
+
+impl crate::service::AppService {
+    /// Returns all selection preference settings (category whitelist + custom preferences)
+    /// as a single cohesive MCP/domain payload and records an audit entry.
+    pub async fn get_selection_preferences(
+        &self,
+        caller: &str,
+    ) -> crate::error::CoreResult<SelectionPreferencesResponse> {
+        let settings = self.get_settings().await?;
+        let _ = self
+            .log_audit(caller, "get_selection_preferences", None, "ok", None)
+            .await;
+        Ok(SelectionPreferencesResponse {
+            category_scope_enabled: settings.category_scope_enabled,
+            target_categories: settings.target_categories,
+            custom_preferences: settings.custom_preferences,
+        })
+    }
 }
 
 /// Sanitizes whitelist category rules:
@@ -134,8 +180,22 @@ mod tests {
         let parsed: AppSettings = serde_json::from_value(legacy).expect("legacy settings");
         assert!(!parsed.category_scope_enabled);
         assert!(parsed.target_categories.is_empty());
+        assert!(parsed.custom_preferences.is_empty());
         assert_eq!(parsed.rec_count, 25);
         assert_eq!(parsed.insight_interval_days, 7);
+    }
+
+    #[test]
+    fn sanitizes_custom_preferences_newlines_whitespace_and_length() {
+        assert_eq!(
+            sanitize_custom_preferences("  第一条\r\n第二条\r第三条  \n"),
+            "第一条\n第二条\n第三条"
+        );
+        let long = "偏".repeat(MAX_CUSTOM_PREFERENCES_CHARS + 50);
+        assert_eq!(
+            sanitize_custom_preferences(&long).chars().count(),
+            MAX_CUSTOM_PREFERENCES_CHARS
+        );
     }
 
     #[tokio::test]
@@ -162,12 +222,22 @@ mod tests {
                     quota: 2,
                 },
             ],
+            custom_preferences: "  优先轻小件（≤ 500 g）\r\n避开服装鞋靴  ".to_string(),
             ..AppSettings::default()
         };
 
         let saved = svc.update_settings(settings).await.expect("save settings");
         assert!(saved.category_scope_enabled);
         assert_eq!(saved.target_categories.len(), 2);
+        assert_eq!(saved.custom_preferences, "优先轻小件（≤ 500 g）\n避开服装鞋靴");
+
+        let prefs = svc
+            .get_selection_preferences("test")
+            .await
+            .expect("selection preferences");
+        assert!(prefs.category_scope_enabled);
+        assert_eq!(prefs.target_categories.len(), 2);
+        assert_eq!(prefs.custom_preferences, "优先轻小件（≤ 500 g）\n避开服装鞋靴");
 
         let ctx = svc
             .get_run_context("daily", "test")
@@ -177,5 +247,6 @@ mod tests {
         assert_eq!(ctx.settings.target_categories.len(), 2);
         assert_eq!(ctx.settings.target_categories[0].quota, 3);
         assert_eq!(ctx.settings.target_categories[1].name_en, "Car Electronics");
+        assert_eq!(ctx.settings.custom_preferences, "优先轻小件（≤ 500 g）\n避开服装鞋靴");
     }
 }

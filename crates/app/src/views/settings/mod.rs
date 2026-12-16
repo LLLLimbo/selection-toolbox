@@ -1,5 +1,6 @@
 pub mod credentials_cloud;
 pub mod general_econ;
+pub mod selection_prefs;
 pub mod target_category;
 pub mod wizard_audit;
 
@@ -14,8 +15,9 @@ use crate::state::store::{dispatch_save_settings, refresh_store, AppStore};
 use crate::state::theme::{animate_card_in, Palette};
 use crate::views::settings::credentials_cloud::{render_cloud_section, render_credentials_section};
 use crate::views::settings::general_econ::{render_economics_section, render_general_section};
+use crate::views::settings::selection_prefs::toggle_preference_preset;
 use crate::views::settings::wizard_audit::{render_audit_section, render_wizard_section};
-use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::theme::ActiveTheme as _;
 use gpui_kit::component::{h_flex, v_flex, Icon, StyledExt as _};
@@ -39,6 +41,8 @@ pub struct SettingsView {
     pub cat_expanded_roots: HashMap<String, bool>,
     pub cat_limit_hint: Option<String>,
     pub cat_search_in: Entity<InputState>,
+    pub custom_prefs_in: Entity<TextareaState>,
+    settings_hydrated: bool,
 
     // General numeric inputs
     pub rec_count_in: Entity<InputState>,
@@ -81,11 +85,18 @@ pub struct SettingsView {
 impl SettingsView {
     pub fn new(store: Entity<AppStore>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let s = store.read(cx).settings.clone();
+        let hydrated = store.read(cx).health.is_some();
         let mk = |val: String, ph: &'static str, window: &mut Window, cx: &mut Context<Self>| {
             cx.new(|cx| InputState::new(window, cx).placeholder(ph).default_value(val))
         };
 
         let cat_search_in = mk(String::new(), "搜索 Ozon 中文类目（如：家用照明、汽车电子、宠物、炊具）...", window, cx);
+        let custom_prefs_in = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .placeholder("输入其他选品偏好（例如：优先轻小件、避开服装鞋靴、聚焦 1,500–4,000 ₽ 价格带）...")
+                .default_value(s.custom_preferences.clone())
+                .auto_grow(3, 6)
+        });
         let rec_count_in = mk(s.rec_count.to_string(), "30", window, cx);
         let pass_cooldown_in = mk(s.pass_cooldown_days.to_string(), "90", window, cx);
         let resurface_pct_in = mk(format!("{:.0}", s.resurface_sales_growth_pct), "50", window, cx);
@@ -115,6 +126,12 @@ impl SettingsView {
                 cx.notify();
             }
         }));
+        subs.push(cx.subscribe(&custom_prefs_in, |this, state, ev: &InputEvent, cx| {
+            if matches!(ev, InputEvent::Change) {
+                this.draft.custom_preferences = state.read(cx).value().to_string();
+                cx.notify();
+            }
+        }));
 
         let mut view = Self {
             store,
@@ -123,6 +140,8 @@ impl SettingsView {
             cat_expanded_roots: HashMap::new(),
             cat_limit_hint: None,
             cat_search_in,
+            custom_prefs_in,
+            settings_hydrated: hydrated,
             rec_count_in,
             pass_cooldown_in,
             resurface_pct_in,
@@ -162,6 +181,39 @@ impl SettingsView {
         cx.notify();
     }
 
+    pub fn toggle_preference_preset(&mut self, preset: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let current = self.custom_prefs_in.read(cx).value().to_string();
+        let next = toggle_preference_preset(&current, preset);
+        self.draft.custom_preferences = next.clone();
+        self.custom_prefs_in.update(cx, |s, cx| s.set_value(next, window, cx));
+        cx.notify();
+    }
+
+    pub fn clear_custom_preferences(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.draft.custom_preferences.clear();
+        self.custom_prefs_in.update(cx, |s, cx| s.set_value(String::new(), window, cx));
+        cx.notify();
+    }
+
+    fn sync_hydrated_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.settings_hydrated || self.store.read(cx).health.is_none() {
+            return;
+        }
+        let s = self.store.read(cx).settings.clone();
+        self.settings_hydrated = true;
+        self.draft = s.clone();
+        self.rec_count_in.update(cx, |i, cx| i.set_value(s.rec_count.to_string(), window, cx));
+        self.pass_cooldown_in.update(cx, |i, cx| i.set_value(s.pass_cooldown_days.to_string(), window, cx));
+        self.resurface_pct_in.update(cx, |i, cx| i.set_value(format!("{:.0}", s.resurface_sales_growth_pct), window, cx));
+        self.watch_remind_in.update(cx, |i, cx| i.set_value(s.watch_remind_days.to_string(), window, cx));
+        self.insight_interval_in.update(cx, |i, cx| i.set_value(s.insight_interval_days.to_string(), window, cx));
+        self.fx_in.update(cx, |i, cx| i.set_value(format!("{:.2}", s.economics.fx_rub_per_cny), window, cx));
+        self.ads_pct_in.update(cx, |i, cx| i.set_value(format!("{:.1}", s.economics.ads_pct), window, cx));
+        self.payout_fx_in.update(cx, |i, cx| i.set_value(format!("{:.1}", s.economics.payout_fx_pct), window, cx));
+        self.target_margin_in.update(cx, |i, cx| i.set_value(format!("{:.1}", s.economics.target_margin_pct), window, cx));
+        self.custom_prefs_in.update(cx, |i, cx| i.set_value(s.custom_preferences, window, cx));
+    }
+
     pub fn restore_default_logistics(&mut self, cx: &mut Context<Self>) {
         self.draft.economics.logistics_groups = vec![
             LogisticsGroup { name: "Extra Small".into(), max_weight_g: 500.0, max_price_rub: Some(1500.0), base_cny: 3.37, per_g_cny: 0.0281 },
@@ -187,7 +239,11 @@ impl SettingsView {
         next.economics.ads_pct = p_f64(&self.ads_pct_in, next.economics.ads_pct).clamp(0.0, 60.0);
         next.economics.payout_fx_pct = p_f64(&self.payout_fx_in, next.economics.payout_fx_pct).clamp(0.0, 20.0);
         next.economics.target_margin_pct = p_f64(&self.target_margin_in, next.economics.target_margin_pct).clamp(0.0, 60.0);
+        next.custom_preferences = ozon_sel_core::category_scope::sanitize_custom_preferences(
+            self.custom_prefs_in.read(cx).value().as_ref(),
+        );
 
+        self.settings_hydrated = true;
         self.draft = next.clone();
         dispatch_save_settings(self.store.clone(), next, cx);
     }
@@ -394,7 +450,8 @@ impl SettingsView {
 }
 
 impl Render for SettingsView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_hydrated_settings(window, cx);
         let pal = Palette::for_mode(cx.theme().is_dark());
         let section = self.store.read(cx).settings_section;
 

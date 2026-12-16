@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 
-const EXPECTED_TOOLS: [&str; 15] = [
+const EXPECTED_TOOLS: [&str; 16] = [
     "acquire_session_lock",
     "claim_research_task",
     "fail_research_task",
@@ -17,6 +17,7 @@ const EXPECTED_TOOLS: [&str; 15] = [
     "get_feedback_summary",
     "get_product_history",
     "get_run_context",
+    "get_selection_preferences",
     "heartbeat_research_task",
     "ping",
     "release_session_lock",
@@ -52,7 +53,7 @@ async fn setup_service() -> AppService {
 }
 
 #[tokio::test]
-async fn test_stdio_handshake_lists_exact_15_tools_and_executes_ping() {
+async fn test_stdio_handshake_lists_exact_16_tools_and_executes_ping() {
     let service = setup_service().await;
     let server = OzonSelectionMcpServer::new(Arc::new(DirectToolExecutor::new(service)));
 
@@ -137,12 +138,28 @@ async fn test_stdio_handshake_lists_exact_15_tools_and_executes_ping() {
 }
 
 #[tokio::test]
-async fn test_all_15_mcp_tools_end_to_end_lifecycle() {
+async fn test_all_16_mcp_tools_end_to_end_lifecycle() {
     let service = setup_service().await;
     service
         .save_seerfar_credential(SeerfarCredential {
             username: "tester@example.com".to_string(),
             password: "secret-password".to_string(),
+        })
+        .await
+        .unwrap();
+    service
+        .update_settings(ozon_sel_core::models::AppSettings {
+            category_scope_enabled: true,
+            target_categories: vec![ozon_sel_core::models::TargetCategoryRule {
+                id: "construction-and-renovation/household-lighting".to_string(),
+                name_zh: "家用照明".to_string(),
+                path_zh: "建筑和装修 / 家用照明".to_string(),
+                name_en: "Household Lighting".to_string(),
+                name_ru: "".to_string(),
+                quota: 5,
+            }],
+            custom_preferences: "优先轻小件（≤ 500 g）".to_string(),
+            ..ozon_sel_core::models::AppSettings::default()
         })
         .await
         .unwrap();
@@ -161,6 +178,14 @@ async fn test_all_15_mcp_tools_end_to_end_lifecycle() {
     .await;
     assert!(ctx["run_date"].is_string());
     assert!(ctx["economics"]["logistics_groups"].is_array());
+    assert_eq!(ctx["settings"]["custom_preferences"], json!("优先轻小件（≤ 500 g）"));
+
+    // 2b. get_selection_preferences
+    let prefs = dispatch_tool(&service, "get_selection_preferences", json!({}), "harness").await;
+    assert_eq!(prefs["category_scope_enabled"], json!(true));
+    assert_eq!(prefs["target_categories"][0]["name_zh"], json!("家用照明"));
+    assert_eq!(prefs["target_categories"][0]["quota"], json!(5));
+    assert_eq!(prefs["custom_preferences"], json!("优先轻小件（≤ 500 g）"));
 
     // 3. get_credential (allowlist enforced: seerfar allowed, others blocked)
     let cred_ok = dispatch_tool(

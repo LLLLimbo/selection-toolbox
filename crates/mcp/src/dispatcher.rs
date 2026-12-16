@@ -3,7 +3,7 @@ use ozon_sel_core::models::{SaveRecommendationsRequest, SnapshotInputItem};
 use ozon_sel_core::service::AppService;
 use serde_json::{json, Value};
 
-/// Dispatches any of the 15 `ozon-selection` MCP tools directly against `AppService`,
+/// Dispatches any of the 16 `ozon-selection` MCP tools directly against `AppService`,
 /// returning JSON payloads strictly conforming to `references/mcp-contract.md`.
 pub async fn dispatch_tool(
     service: &AppService,
@@ -35,6 +35,10 @@ async fn dispatch_inner(
         "get_run_context" => {
             let purpose = args["purpose"].as_str().unwrap_or("daily");
             let res = service.get_run_context(purpose, caller).await?;
+            Ok(serde_json::to_value(res)?)
+        }
+        "get_selection_preferences" => {
+            let res = service.get_selection_preferences(caller).await?;
             Ok(serde_json::to_value(res)?)
         }
         "get_credential" => {

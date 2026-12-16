@@ -245,6 +245,8 @@ impl AppService {
         settings.max_running = settings.max_running.clamp(1, 5);
         settings.target_categories =
             crate::category_scope::sanitize_target_categories(settings.target_categories);
+        settings.custom_preferences =
+            crate::category_scope::sanitize_custom_preferences(&settings.custom_preferences);
         settings.economics.updated_at = Utc::now().format("%Y-%m-%d").to_string();
 
         let now = Utc::now().to_rfc3339();
@@ -660,6 +662,7 @@ impl AppService {
                 max_running: settings.max_running,
                 category_scope_enabled: settings.category_scope_enabled,
                 target_categories: settings.target_categories,
+                custom_preferences: settings.custom_preferences,
             },
             exclude,
             exclude_keywords,

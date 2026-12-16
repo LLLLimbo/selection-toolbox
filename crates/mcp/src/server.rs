@@ -288,6 +288,11 @@ impl OzonSelectionMcpServer {
         self.call_and_wrap("get_run_context", args).await
     }
 
+    #[tool(description = "Fetch user selection preferences as a single payload, including category scope whitelist, per-category quotas, and custom preference instructions.")]
+    async fn get_selection_preferences(&self) -> CallToolResult {
+        self.call_and_wrap("get_selection_preferences", json!({})).await
+    }
+
     #[tool(description = "Read allowlisted login credential (Seerfar only). Every call is recorded in audit_log.")]
     async fn get_credential(
         &self,

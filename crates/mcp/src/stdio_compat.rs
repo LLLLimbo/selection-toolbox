@@ -237,7 +237,7 @@ mod tests {
         .unwrap();
         let r4: Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
         assert_eq!(r4["id"], 4);
-        assert_eq!(r4["result"]["tools"].as_array().unwrap().len(), 15);
+        assert_eq!(r4["result"]["tools"].as_array().unwrap().len(), 16);
 
         drop(client_write);
         let _ = srv_handle.await;

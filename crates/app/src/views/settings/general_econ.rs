@@ -1,5 +1,5 @@
 use crate::state::theme::Palette;
-use crate::views::settings::target_category::render_target_category_panel;
+use crate::views::settings::selection_prefs::render_selection_preferences_panel;
 use crate::views::settings::SettingsView;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{Input, InputState};
@@ -97,7 +97,7 @@ pub fn render_general_section(
                     ),
                 ),
         )
-        .child(render_target_category_panel(
+        .child(render_selection_preferences_panel(
             draft.category_scope_enabled,
             &draft.target_categories,
             draft.rec_count,
@@ -105,6 +105,7 @@ pub fn render_general_section(
             &view.cat_expanded_roots,
             &view.cat_search_in,
             view.cat_limit_hint.as_deref(),
+            &view.custom_prefs_in,
             pal,
             cx,
         ))

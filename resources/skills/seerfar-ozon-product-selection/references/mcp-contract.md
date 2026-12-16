@@ -49,7 +49,8 @@ Ozon 选品客户端通过 MCP 服务 `ozon-selection` 暴露下列工具。Skil
         "name_ru": "Строительство и ремонт",
         "quota": 8
       }
-    ]
+    ],
+    "custom_preferences": "优先轻小件（单件打包重量 ≤ 500 g，尽量落入 Extra Small 物流档以降低头程运费）。"
   },
   "exclude": [
     {"product_key": "ozon:123", "reason": "passed", "reason_code": "low_margin",
@@ -92,11 +93,34 @@ Ozon 选品客户端通过 MCP 服务 `ozon-selection` 暴露下列工具。Skil
 }
 ```
 
-- `settings.category_scope_enabled` 与 `settings.target_categories`：当 `category_scope_enabled` 为 `true` 且 `target_categories` 非空时，进入「限定类目选品（白名单）」模式。每个条目指定一个 Ozon 官方一级或二级类目（含 `name_zh`、`path_zh`、`name_en`、`name_ru`）及该类目独立配额 `quota`；此时当日总目标 `requested = Σ quota`（替代全局 `rec_count`）。
+- `settings.category_scope_enabled`、`settings.target_categories` 与 `settings.custom_preferences`：与 `get_selection_preferences()` 返回的「选品偏好」保持一致，便于向后兼容。当 `category_scope_enabled` 为 `true` 且 `target_categories` 非空时，进入「限定类目选品（白名单）」模式，每个条目指定一个 Ozon 官方一级或二级类目（含 `name_zh`、`path_zh`、`name_en`、`name_ru`）及该类目独立配额 `quota`；此时当日总目标 `requested = Σ quota`（替代全局 `rec_count`）。`custom_preferences` 为用户填写的其他选品偏好文本。
 - `exclude.reason`：`passed`（不感兴趣）、`candidate`（候选池）、`developed`（已开发）、`in_research`（调研中）。
 - `pass_reasons_30d.code`：`low_margin` 利润不够、`logistics` 物流不划算、`ip_risk` 侵权或品牌风险、`certification` 需要认证、`competition` 竞争太激烈、`season` 季节不对、`duplicate` 与货盘或在售重复、`other` 其他。
 - `hit` 的定义由客户端计算：上架 60 天内月销达到选品时预测值的 70% 以上，且实际毛利率不低于预测值 5 个百分点以上。
 - `insight_due`：由客户端按用户配置的 `settings.insight_interval_days`（默认 7 天）自动计算，为 `true` 时每日选品需要附带市场洞察。
+
+### `get_selection_preferences()`
+一次性返回用户在客户端「系统设置 → 选品偏好」中配置的全部选品偏好（限定类目白名单 + 其他选品偏好文本）：
+
+```json
+{
+  "category_scope_enabled": false,
+  "target_categories": [
+    {
+      "id": "construction-and-renovation/household-lighting",
+      "name_zh": "家用照明",
+      "path_zh": "建筑和装修 / 家用照明",
+      "name_en": "Household Lighting",
+      "name_ru": "Строительство и ремонт",
+      "quota": 8
+    }
+  ],
+  "custom_preferences": "优先轻小件（单件打包重量 ≤ 500 g，尽量落入 Extra Small 物流档以降低头程运费）。"
+}
+```
+
+- `category_scope_enabled` 与 `target_categories`：为 `true` 且非空时严格仅在白名单类目内按各自 `quota` 选品。
+- `custom_preferences`：用户自定义的其他选品偏好说明（为空字符串表示未设额外偏好）；非空时在三层漏斗筛选、评分与排序阶段须严格遵循。
 
 ### `acquire_session_lock({system, holder, ttl_seconds})` / `release_session_lock({system, holder})`
 `system` 固定为 `"seerfar"`。返回 `{acquired, holder, until}`。同一 `holder` 再次调用即为续期。保证同一时间只有一个 Agent 登录 Seerfar，避免互相顶号。拿到锁的任务结束前**必须**释放，出错时也要释放。

@@ -30,10 +30,17 @@ pub fn render_wizard_section(
     let gd_ok = creds.iter().any(|c| c.system == "google_drive" && c.configured);
     let all_three = sf_ok && dxm_ok && gd_ok;
 
-    let active_cat_sum = if view.draft.category_scope_enabled && !view.draft.target_categories.is_empty() {
-        format!(" · 限定 {} 个类目", view.draft.target_categories.len())
-    } else {
+    let mut active_pref_parts = Vec::new();
+    if view.draft.category_scope_enabled && !view.draft.target_categories.is_empty() {
+        active_pref_parts.push(format!("限定 {} 个类目", view.draft.target_categories.len()));
+    }
+    if !view.draft.custom_preferences.trim().is_empty() {
+        active_pref_parts.push("已设其他偏好".to_string());
+    }
+    let active_cat_sum = if active_pref_parts.is_empty() {
         String::new()
+    } else {
+        format!(" · {}", active_pref_parts.join(" · "))
     };
 
     let mcp_ok = status.map(|s| s.mcp_configured && s.mcp_path_matches).unwrap_or(false);

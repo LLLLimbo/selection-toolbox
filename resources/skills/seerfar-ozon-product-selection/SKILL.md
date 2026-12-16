@@ -23,8 +23,10 @@ description: 每日 Ozon 选品：读取 Ozon 选品客户端的设置、排除�
 ## 第 0 步：连接客户端，读取上下文
 
 1. 调用 `ping()`。失败就结束，因为客户端没有运行，也无法上报状态。
-2. 调用 `get_run_context({purpose: "daily"})`，记下：
-   - `settings.category_scope_enabled` 与 `settings.target_categories`：若 `category_scope_enabled` 为 `true` 且 `target_categories` 非空，进入**限定类目模式（白名单）**，今天要写入的新推荐总目标 `N = Σ quota`（逐类目按各自 `quota` 选品）；否则走全类目模式，`N = settings.rec_count`；
+2. 调用 `get_run_context({purpose: "daily"})` 与 `get_selection_preferences()`，记下：
+   - **选品偏好**（来自 `get_selection_preferences()`）：
+     - `category_scope_enabled` 与 `target_categories`：若 `category_scope_enabled` 为 `true` 且 `target_categories` 非空，进入**限定类目模式（白名单）**，今天要写入的新推荐总目标 `N = Σ quota`（逐类目按各自 `quota` 选品）；否则走全类目模式，`N = settings.rec_count`；
+     - `custom_preferences`：用户填写的其他选品偏好（价格带、重量上限、规避方向、季节/常青要求、竞争度偏好等），非空时须贯穿后续三层漏斗、评分与排序，并在 `notes` 中简要说明执行情况；
    - `exclude`、`exclude_keywords`、`already_selling`：去重依据；
    - `watchlist`：需要刷新数据的观察池商品；
    - `economics` 和 `calibration`：计算物流档位和采购价上限用；
@@ -56,10 +58,9 @@ description: 每日 Ozon 选品：读取 Ozon 选品客户端的设置、排除�
 
 **目标：至少收集 2×N 个候选，再从中选出 N 个。** 候选不足时逐步放宽条件（顺序见策略文档 3.4），每放宽一次都写进 `notes`。
 
-> **限定类目模式（当 `settings.category_scope_enabled` 为 `true` 且 `target_categories` 非空时）：**
-> - 仅在 `target_categories` 指定的 Ozon 类目范围内执行三层漏斗，**严禁跨类目抓取或凑数**。
-> - 在 Seerfar 的 **Category & Subcategory（类目及子类目）** 级联选择器中，按每条规则的 `name_en`（英文界面）或 `name_zh`（简体中文界面）逐类目或分批勾选对应的一级/二级类目（在 `/admin/product-search` 务必确认 `Exclude selected / 排除所选项` 未勾选）。
-> - 每个类目以 `2 × quota` 为候选目标；候选不足时按策略文档 3.4 逐步放宽指标门槛，但**仍不足 `quota` 时有多少选多少，不强求、不跨类补齐**。
+> **选品偏好（来自 `get_selection_preferences()`）：**
+> - **限定类目模式（当 `category_scope_enabled` 为 `true` 且 `target_categories` 非空时）**：仅在 `target_categories` 指定的 Ozon 类目范围内执行三层漏斗，**严禁跨类目抓取或凑数**。在 Seerfar 的 **Category & Subcategory（类目及子类目）** 级联选择器中，按每条规则的 `name_en`（英文界面）或 `name_zh`（简体中文界面）逐类目或分批勾选对应的一级/二级类目（在 `/admin/product-search` 务必确认 `Exclude selected / 排除所选项` 未勾选）。每个类目以 `2 × quota` 为候选目标；候选不足时按策略文档 3.4 逐步放宽指标门槛，但**仍不足 `quota` 时有多少选多少，不强求、不跨类补齐**。
+> - **其他选品偏好（当 `custom_preferences` 非空时）**：将其中的硬性排除（如规避品类/敏感属性）作为前置过滤，将其中的价格带、重量档、常青/蓝海等倾向作为 Seerfar 筛选条件及同分排序优先级，并在 `notes` 中用一句话记录本轮如何落实用户偏好。
 
 **类目层（Categories Research，/admin/category-search）**：平台选 Ozon，切到 Advanced，Period 选 Last 30 days。起始条件：营收增速 ≥ 20%、均价 500–5,000 ₽、平均评论数 ≤ 3,000、平均重量 ≤ 1,000 g、跨境占比 ≥ 10%。用 JS 读取 `tbody tr`。要选的是跨境占比高、销量环比高、季节性和时间判断相符、退货取消率低的类目。
 

@@ -1,4 +1,4 @@
-pub use crate::category_scope::TargetCategoryRule;
+pub use crate::category_scope::{SelectionPreferencesResponse, TargetCategoryRule};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -39,6 +39,8 @@ pub struct AppSettings {
     pub category_scope_enabled: bool,
     #[serde(default)]
     pub target_categories: Vec<TargetCategoryRule>,
+    #[serde(default)]
+    pub custom_preferences: String,
     pub economics: EconomicsConfig,
 }
 
@@ -56,6 +58,7 @@ impl Default for AppSettings {
             autostart: true,
             category_scope_enabled: false,
             target_categories: Vec::new(),
+            custom_preferences: String::new(),
             economics: EconomicsConfig::default(),
         }
     }
@@ -181,6 +184,8 @@ pub struct ContextSettings {
     pub category_scope_enabled: bool,
     #[serde(default)]
     pub target_categories: Vec<TargetCategoryRule>,
+    #[serde(default)]
+    pub custom_preferences: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
