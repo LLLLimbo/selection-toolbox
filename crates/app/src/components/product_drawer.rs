@@ -312,7 +312,7 @@ pub fn render_product_drawer(
                                                                 .size(px(13.))
                                                                 .text_color(pal.accent_emerald),
                                                         )
-                                                        .child(r.clone())
+                                                        .child(div().flex_1().min_w_0().child(r.clone()))
                                                 })),
                                         )
                                     })

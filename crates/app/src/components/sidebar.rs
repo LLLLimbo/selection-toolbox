@@ -85,7 +85,8 @@ impl Sidebar {
                 |el, h| {
                     el.child(
                         v_flex()
-                            .gap_1()
+                            .w_full()
+                            .gap_1p5()
                             .p_2p5()
                             .rounded_xl()
                             .bg(pal.soft_tint(pal.accent_amber, 0.12))
@@ -94,14 +95,20 @@ impl Sidebar {
                             .text_xs()
                             .children(h.warnings.iter().map(|w| {
                                 h_flex()
+                                    .w_full()
                                     .gap_1p5()
                                     .items_start()
                                     .child(
-                                        Icon::new(IconName::TriangleAlert)
-                                            .size(px(13.))
-                                            .text_color(pal.accent_amber),
+                                        div()
+                                            .flex_shrink_0()
+                                            .mt(px(1.5))
+                                            .child(
+                                                Icon::new(IconName::TriangleAlert)
+                                                    .size(px(13.))
+                                                    .text_color(pal.accent_amber),
+                                            ),
                                     )
-                                    .child(w.clone())
+                                    .child(div().flex_1().min_w_0().child(w.clone()))
                             })),
                     )
                 },
@@ -141,6 +148,8 @@ impl Sidebar {
                                     .bg(pal.pill_bg)
                                     .child(
                                         v_flex()
+                                            .flex_1()
+                                            .min_w_0()
                                             .gap_0p5()
                                             .child(div().font_medium().child(title))
                                             .child(div().text_size(px(11.)).text_color(pal.text_muted).child(seen)),
@@ -166,6 +175,8 @@ impl Sidebar {
                             .bg(pal.pill_bg)
                             .child(
                                 v_flex()
+                                    .flex_1()
+                                    .min_w_0()
                                     .gap_0p5()
                                     .child(div().font_medium().child("店小秘自有货盘"))
                                     .child(div().text_size(px(11.)).text_color(pal.text_muted).child(format!(
@@ -202,6 +213,8 @@ impl Sidebar {
                             .bg(pal.pill_bg)
                             .child(
                                 v_flex()
+                                    .flex_1()
+                                    .min_w_0()
                                     .gap_0p5()
                                     .child(div().font_medium().child("Google 云盘自动备份"))
                                     .child(div().text_size(px(11.)).text_color(pal.text_muted).child(

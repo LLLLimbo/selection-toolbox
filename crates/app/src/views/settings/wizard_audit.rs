@@ -139,7 +139,7 @@ pub fn render_wizard_section(
                     .bg(pal.soft_tint(pal.accent_amber, 0.12)).border_1().border_color(pal.soft_tint(pal.accent_amber, 0.28))
                     .child(Icon::new(IconName::TriangleAlert).size(px(16.)).text_color(pal.accent_amber))
                     .child(
-                        v_flex().gap_0p5()
+                        v_flex().flex_1().min_w_0().gap_0p5()
                             .child(div().font_semibold().child("暂未检测到本机 Antigravity 配置目录"))
                             .child(div().text_color(pal.text_secondary).child("您仍可以直接点击下方「一键自动配置」，客户端会提前在标准目录生成所需文件；安装并打开 Antigravity 后即可直接生效。")),
                     ),
@@ -228,7 +228,7 @@ pub fn render_wizard_section(
                     .bg(pal.soft_tint(pal.accent_emerald, 0.10)).border_1().border_color(pal.soft_tint(pal.accent_emerald, 0.28))
                     .child(Icon::new(IconName::CircleCheck).size(px(18.)).text_color(pal.accent_emerald))
                     .child(
-                        v_flex().gap_1p5().text_size(px(12.5))
+                        v_flex().flex_1().min_w_0().gap_1p5().text_size(px(12.5))
                             .child(div().font_semibold().child(if view.setup_just_completed {
                                 "全部自动配置已写入成功！只需最后 2 个小动作即可开始每天自动选品："
                             } else {
