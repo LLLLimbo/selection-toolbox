@@ -16,7 +16,7 @@ if [[ ! -d "$APP_PATH" ]]; then
   exit 1
 fi
 
-VERSION="$(awk '/^\[workspace\.package\]/{f=1;next} /^\[/{f=0} f && /version *=/{gsub(/.*"|".*/, ""); print; exit}' "$ROOT_DIR/Cargo.toml")"
+VERSION="$(awk -F'"' '/^\[workspace\.package\]/{f=1;next} /^\[/{f=0} f && /version[[:space:]]*=/{print $2; exit}' "$ROOT_DIR/Cargo.toml")"
 VERSION="${VERSION:-0.1.0}"
 HOST_ARCH="$(uname -m)"
 if [[ "$HOST_ARCH" == "arm64" ]]; then
