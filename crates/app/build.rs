@@ -62,11 +62,11 @@ fn generate_embedded_skills() {
     }
 
     let mut generated = String::from(
-        "pub const EMBEDDED_SKILL_FILES: &[ozon_sel_core::antigravity::EmbeddedSkillFile] = &[\n",
+        "pub const EMBEDDED_SKILL_FILES: &[ozon_sel_core::integrations::EmbeddedSkillFile] = &[\n",
     );
     for rel in &rel_files {
         generated.push_str(&format!(
-            "    ozon_sel_core::antigravity::EmbeddedSkillFile {{\n        relative_path: {rel:?},\n        contents: include_bytes!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/../../resources/skills/\", {rel:?})),\n    }},\n"
+            "    ozon_sel_core::integrations::EmbeddedSkillFile {{\n        relative_path: {rel:?},\n        contents: include_bytes!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/../../resources/skills/\", {rel:?})),\n    }},\n"
         ));
     }
     generated.push_str("];\n");

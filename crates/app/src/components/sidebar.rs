@@ -48,6 +48,7 @@ impl Sidebar {
     fn render_health_popover(&self, pal: &Palette, cx: &mut Context<Self>) -> AnimationElement<Div> {
         let state = self.store.read(cx);
         let health = state.health.clone();
+        let assistants = state.assistants.as_ref();
         let store_wizard = self.store.clone();
         let store_dxm = self.store.clone();
         let store_drive = self.store.clone();
@@ -124,10 +125,11 @@ impl Sidebar {
                             .unwrap_or_default()
                             .into_iter()
                             .map(|c| {
-                                let title = if c.job_type == "daily" {
-                                    "每日自动选品（07:30）"
-                                } else {
-                                    "深度调研自动巡检（每 10 分钟）"
+                                let title = match (c.job_type.as_str(), assistants) {
+                                    ("daily", Some(a)) => format!("每日自动选品（{}）", a.daily_time()),
+                                    ("daily", None) => "每日自动选品".to_string(),
+                                    (_, Some(a)) => format!("深度调研巡检（{}）", a.research_frequency()),
+                                    (_, None) => "深度调研巡检".to_string(),
                                 };
                                 let seen = c
                                     .last_seen_at

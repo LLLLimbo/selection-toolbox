@@ -1,3 +1,4 @@
+use ozon_sel_core::integrations::Assistant;
 use crate::dispatcher::dispatch_tool;
 use ozon_sel_core::error::{CoreError, CoreResult};
 use ozon_sel_core::service::AppService;
@@ -17,7 +18,7 @@ pub struct IpcRequest {
 }
 
 fn default_caller() -> String {
-    "antigravity-stdio".to_string()
+    Assistant::Antigravity.stdio_caller().to_owned()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -196,11 +197,21 @@ pub async fn call_ipc_tool(
     tool: &str,
     args: Value,
 ) -> CoreResult<Value> {
+    call_ipc_tool_for(Assistant::Antigravity, endpoint, token, tool, args).await
+}
+
+pub async fn call_ipc_tool_for(
+    assistant: Assistant,
+    endpoint: &str,
+    token: &str,
+    tool: &str,
+    args: Value,
+) -> CoreResult<Value> {
     let req = IpcRequest {
         token: token.to_string(),
         tool: tool.to_string(),
         args,
-        caller: "antigravity-stdio".to_string(),
+        caller: assistant.stdio_caller().to_owned(),
     };
     let mut line = serde_json::to_string(&req)?;
     line.push('\n');

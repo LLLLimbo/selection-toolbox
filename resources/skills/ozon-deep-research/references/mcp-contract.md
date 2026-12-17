@@ -14,6 +14,7 @@ Ozon 选品客户端通过 MCP 服务 `ozon-selection` 暴露下列工具。Skil
 
 | 错误码 | 含义 | Skill 应该怎么做 |
 | --- | --- | --- |
+| `ASSISTANT_INACTIVE` | 此助手未被选为当前执行助手 | 直接结束，不重试、不登录、不上报失败 |
 | `LOCK_HELD` | Seerfar 会话锁被别的任务占用 | 按各 Skill 的规定等待或结束 |
 | `LEASE_LOST` | 任务租约已过期并被重新分配，令牌失效 | 立即停止，不再提交，不再心跳 |
 | `TASK_CANCELED` | 用户取消了任务 | 立即停止 |
@@ -23,7 +24,7 @@ Ozon 选品客户端通过 MCP 服务 `ozon-selection` 暴露下列工具。Skil
 ## 1. 通用工具
 
 ### `ping()`
-返回 `{ok, client_version, db}`。每次运行的第一步调用；失败说明客户端没在运行，直接结束。
+返回 `{ok, client_version, db}`。每次运行的第一步调用；失败时直接结束。
 
 ### `get_run_context({purpose})`
 `purpose`：`"daily"` 或 `"research"`。返回：
@@ -202,7 +203,7 @@ Ozon 选品客户端通过 MCP 服务 `ozon-selection` 暴露下列工具。Skil
 ## 3. 深度调研用到的工具
 
 ### `claim_research_task({worker_id, lease_seconds})`
-原子领取一个任务。`lease_seconds` 用 900。没有可领取的任务（队列空或已达并发上限）时返回 `null`。返回：
+原子领取一个任务。`lease_seconds` 用 900。WorkBuddy 必须先获得 Seerfar 会话锁，`worker_id` 必须与持锁标识一致，一轮持锁期间最多串行领取 5 件，达到上限返回 `null`。没有可领取的任务（队列空或已达并发上限）时返回 `null`。返回：
 
 ```json
 {"task_id": "t_01J...", "lease_token": "lt_...", "lease_until": "...",

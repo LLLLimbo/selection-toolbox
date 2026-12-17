@@ -537,7 +537,9 @@ impl Render for ExploreQueueView {
                     .child(Icon::new(IconName::Sparkles).size(px(34.)).text_color(pal.accent_blue))
                     .child(div().text_size(px(18.)).font_semibold().child("等待今日选品推荐"))
                     .child(div().text_size(px(13.)).text_color(pal.text_secondary).child(
-                        "每天早上 07:30 自动选品任务会为您筛出当日 Ozon 跨境标杆新品，推送后将自动显示在此处。",
+                        self.store.read(cx).assistants.as_ref().map(|a| {
+                            format!("每日选品时间为 {}。{} 提交的推荐将在这里显示。", a.daily_time(), a.active.label())
+                        }).unwrap_or_else(|| "自动选品任务提交的推荐将在这里显示。".into()),
                     ))
             } else {
                 match self.view_mode {

@@ -1,8 +1,12 @@
-pub use crate::antigravity_skills::{
-    export_skills_from_source, inspect_skills_against_source, BundledSkillsSource,
-    EmbeddedSkillFile,
+pub use crate::integrations::{
+    export_skills_from_source, inspect_skills_against_source, AutomationScheduleConfig,
+    BundledSkillsSource, EmbeddedSkillFile, McpConfigWriteResult, SkillExportResult, SKILL_NAMES,
+    DEFAULT_TIMEZONE,
 };
-use crate::error::{CoreError, CoreResult};
+use crate::antigravity_skills::prepare_skills;
+use crate::integrations::files::{read_file, FilePlan};
+use crate::integrations::{prepare_connection, validate_schedule_config, Assistant};
+use crate::error::CoreResult;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -13,13 +17,11 @@ pub const DAILY_CRON_SCHEDULE: &str = "30 7 * * *";
 pub const RESEARCH_CRON_SCHEDULE: &str = "*/10 * * * *";
 pub const DEFAULT_AUTOMATION_MODEL: &str = "gemini-4-neon-high";
 pub const DEFAULT_AUTOMATION_MODEL_LABEL: &str = "Gemini 4 neon HIGH";
-pub const DEFAULT_TIMEZONE: &str = "Asia/Shanghai";
 
 pub const DAILY_SIDECAR_ID: &str = "ozon-daily-selection";
 pub const RESEARCH_SIDECAR_ID: &str = "ozon-deep-research-poll";
 pub const DAILY_DISPLAY_NAME: &str = "Ozon 每日选品";
 pub const RESEARCH_DISPLAY_NAME: &str = "Ozon 深度调研轮询";
-pub const SKILL_NAMES: [&str; 2] = ["seerfar-ozon-product-selection", "ozon-deep-research"];
 
 pub const DAILY_PROMPT_TEMPLATE: &str = r#"使用 seerfar-ozon-product-selection Skill，按其中的步骤完成今天的 Ozon 每日选品。
 要点：
@@ -53,6 +55,7 @@ const DAILY_MCP_ACCESS_GRANTS: &[&str] = &[
 
 const RESEARCH_MCP_ACCESS_GRANTS: &[&str] = &[
     "mcp(ozon-selection/ping)",
+    "mcp(ozon-selection/get_run_context)",
     "mcp(ozon-selection/get_selection_preferences)",
     "mcp(ozon-selection/acquire_session_lock)",
     "mcp(ozon-selection/release_session_lock)",
@@ -66,39 +69,6 @@ const RESEARCH_MCP_ACCESS_GRANTS: &[&str] = &[
     "mcp(ozon-selection/fail_research_task)",
     "mcp(ozon-selection/report_run_status)",
 ];
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct McpConfigWriteResult {
-    pub config_path: String,
-    pub backup_path: Option<String>,
-    pub generated_snippet: Value,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SkillExportResult {
-    pub target_dir: String,
-    pub exported_skills: Vec<String>,
-    pub files_copied: usize,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct AutomationScheduleConfig {
-    pub daily_hour: u8,
-    pub daily_minute: u8,
-    pub research_interval_minutes: u8,
-    pub timezone: String,
-}
-
-impl Default for AutomationScheduleConfig {
-    fn default() -> Self {
-        Self {
-            daily_hour: 7,
-            daily_minute: 30,
-            research_interval_minutes: 10,
-            timezone: DEFAULT_TIMEZONE.to_string(),
-        }
-    }
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AutomationFileWriteResult {
@@ -181,10 +151,7 @@ pub fn default_sidecars_dir() -> PathBuf {
 }
 
 pub fn build_mcp_server_entry(bridge_binary_path: &Path) -> Value {
-    json!({
-        "command": bridge_binary_path.to_string_lossy().to_string(),
-        "args": ["--stdio"]
-    })
+    crate::integrations::server_entry(Assistant::Antigravity, bridge_binary_path)
 }
 
 pub fn build_templates(bridge_binary_path: &Path) -> AntigravityTemplates {
@@ -213,62 +180,7 @@ pub fn write_mcp_config(
     config_path: &Path,
     bridge_binary_path: &Path,
 ) -> CoreResult<McpConfigWriteResult> {
-    if let Some(parent) = config_path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-
-    let mut backup_path: Option<String> = None;
-    let mut root: Value = if config_path.exists() {
-        let raw = fs::read_to_string(config_path)?;
-        let stamp = Utc::now().format("%Y%m%dT%H%M%SZ");
-        let bak = config_path.with_extension(format!("json.{stamp}.bak"));
-        fs::copy(config_path, &bak)?;
-        backup_path = Some(bak.to_string_lossy().to_string());
-
-        let raw_trimmed = raw.trim_start_matches('\u{feff}').trim();
-        if raw_trimmed.is_empty() {
-            json!({})
-        } else {
-            serde_json::from_str(raw_trimmed).map_err(|e| {
-                CoreError::Validation(format!(
-                    "Existing mcp_config.json is invalid JSON (backed up to {}): {e}",
-                    bak.display()
-                ))
-            })?
-        }
-    } else {
-        json!({})
-    };
-
-    if !root.is_object() {
-        return Err(CoreError::Validation(
-            "mcp_config.json root must be a JSON object".to_string(),
-        ));
-    }
-
-    let obj = root.as_object_mut().unwrap();
-    if !obj.contains_key("mcpServers") || !obj["mcpServers"].is_object() {
-        obj.insert("mcpServers".to_string(), json!({}));
-    }
-
-    let entry = build_mcp_server_entry(bridge_binary_path);
-    obj["mcpServers"]
-        .as_object_mut()
-        .unwrap()
-        .insert("ozon-selection".to_string(), entry.clone());
-
-    let pretty = serde_json::to_string_pretty(&root)?;
-    fs::write(config_path, pretty)?;
-
-    Ok(McpConfigWriteResult {
-        config_path: config_path.to_string_lossy().to_string(),
-        backup_path,
-        generated_snippet: json!({
-            "mcpServers": {
-                "ozon-selection": entry
-            }
-        }),
-    })
+    crate::integrations::write_connection(config_path, Assistant::Antigravity, bridge_binary_path)
 }
 
 /// Recursively copies bundled skill directories into `target_skills_dir`.
@@ -280,36 +192,6 @@ pub fn export_bundled_skills(
         BundledSkillsSource::Directory(bundled_skills_root),
         target_skills_dir,
     )
-}
-
-fn validate_schedule_config(cfg: &AutomationScheduleConfig) -> CoreResult<AutomationScheduleConfig> {
-    if cfg.daily_hour > 23 {
-        return Err(CoreError::Validation(
-            "每日选品小时数必须在 0–23 之间".to_string(),
-        ));
-    }
-    if cfg.daily_minute > 59 {
-        return Err(CoreError::Validation(
-            "每日选品分钟数必须在 0–59 之间".to_string(),
-        ));
-    }
-    if !matches!(cfg.research_interval_minutes, 5 | 10 | 15 | 20 | 30 | 60) {
-        return Err(CoreError::Validation(
-            "深度调研轮询间隔仅支持 5 / 10 / 15 / 20 / 30 / 60 分钟".to_string(),
-        ));
-    }
-    let tz = cfg.timezone.trim();
-    if tz.is_empty() || tz.chars().any(|c| c.is_whitespace()) {
-        return Err(CoreError::Validation(
-            "时区格式无效，请使用标准 IANA 时区（例如 Asia/Shanghai）".to_string(),
-        ));
-    }
-    Ok(AutomationScheduleConfig {
-        daily_hour: cfg.daily_hour,
-        daily_minute: cfg.daily_minute,
-        research_interval_minutes: cfg.research_interval_minutes,
-        timezone: tz.to_string(),
-    })
 }
 
 pub fn build_daily_cron_expr(cfg: &AutomationScheduleConfig) -> String {
@@ -333,26 +215,32 @@ pub fn build_research_cron_expr(cfg: &AutomationScheduleConfig) -> String {
     }
 }
 
-fn write_single_sidecar_json(
+struct TaskTemplate {
+    id: &'static str,
+    name: &'static str,
+    prompt: &'static str,
+    grants: &'static [&'static str],
+}
+
+fn prepare_sidecar(
+    plan: &mut FilePlan,
     sidecars_dir: &Path,
-    sidecar_id: &str,
-    display_name: &str,
+    template: TaskTemplate,
     description: &str,
     schedule: &str,
-    prompt: &str,
-    access_grants: &[&str],
 ) -> CoreResult<AutomationFileWriteResult> {
+    let TaskTemplate { id: sidecar_id, name: display_name, prompt, grants: access_grants } = template;
     let dir = sidecars_dir.join(sidecar_id);
-    fs::create_dir_all(&dir)?;
-    let path = dir.join("sidecar.json");
-
-    let mut backup_path: Option<String> = None;
-    if path.exists() {
-        let stamp = Utc::now().format("%Y%m%dT%H%M%SZ");
-        let bak = dir.join(format!("sidecar.json.{stamp}.bak"));
-        fs::copy(&path, &bak)?;
-        backup_path = Some(bak.to_string_lossy().to_string());
+    if sidecars_dir.is_symlink() || dir.is_symlink() {
+        return Err(crate::error::CoreError::Conflict("定时任务目录是符号链接，请手动更新".into()));
     }
+    let path = dir.join("sidecar.json");
+    let before = read_file(&path)?;
+    let backup = before.as_ref().map(|_| {
+        let stamp = Utc::now().format("%Y%m%dT%H%M%S%fZ");
+        dir.join(format!("sidecar.json.{stamp}.bak"))
+    });
+    let backup_path = backup.as_ref().map(|p| p.display().to_string());
 
     let payload = json!({
         "builtin": "schedule",
@@ -372,8 +260,7 @@ fn write_single_sidecar_json(
         }
     });
 
-    let pretty = serde_json::to_string_pretty(&payload)?;
-    fs::write(&path, pretty)?;
+    plan.add(path.clone(), before, serde_json::to_vec_pretty(&payload)?, backup);
 
     Ok(AutomationFileWriteResult {
         sidecar_id: sidecar_id.to_string(),
@@ -392,22 +279,35 @@ pub fn write_antigravity_automations_in(
     sidecars_dir: &Path,
     cfg: &AutomationScheduleConfig,
 ) -> CoreResult<AutomationsWriteResult> {
+    let mut plan = FilePlan::default();
+    let result = prepare_automations(&mut plan, sidecars_dir, cfg)?;
+    plan.commit()?;
+    Ok(result)
+}
+
+pub(crate) fn prepare_automations(
+    plan: &mut FilePlan,
+    sidecars_dir: &Path,
+    cfg: &AutomationScheduleConfig,
+) -> CoreResult<AutomationsWriteResult> {
     let cfg = validate_schedule_config(cfg)?;
-    fs::create_dir_all(sidecars_dir)?;
 
     let daily_schedule = build_daily_cron_expr(&cfg);
     let daily_desc = format!(
         "每天 {:02}:{:02}（{}）自动运行 Ozon 每日选品，刷新观察池并将当日标杆推荐写回客户端。",
         cfg.daily_hour, cfg.daily_minute, cfg.timezone
     );
-    let daily = write_single_sidecar_json(
+    let daily = prepare_sidecar(
+        plan,
         sidecars_dir,
-        DAILY_SIDECAR_ID,
-        DAILY_DISPLAY_NAME,
+        TaskTemplate {
+            id: DAILY_SIDECAR_ID,
+            name: DAILY_DISPLAY_NAME,
+            prompt: DAILY_PROMPT_TEMPLATE,
+            grants: DAILY_MCP_ACCESS_GRANTS,
+        },
         &daily_desc,
         &daily_schedule,
-        DAILY_PROMPT_TEMPLATE,
-        DAILY_MCP_ACCESS_GRANTS,
     )?;
 
     let research_schedule = build_research_cron_expr(&cfg);
@@ -422,14 +322,17 @@ pub fn write_antigravity_automations_in(
             cfg.research_interval_minutes, cfg.timezone
         )
     };
-    let research = write_single_sidecar_json(
+    let research = prepare_sidecar(
+        plan,
         sidecars_dir,
-        RESEARCH_SIDECAR_ID,
-        RESEARCH_DISPLAY_NAME,
+        TaskTemplate {
+            id: RESEARCH_SIDECAR_ID,
+            name: RESEARCH_DISPLAY_NAME,
+            prompt: RESEARCH_PROMPT_TEMPLATE,
+            grants: RESEARCH_MCP_ACCESS_GRANTS,
+        },
         &research_desc,
         &research_schedule,
-        RESEARCH_PROMPT_TEMPLATE,
-        RESEARCH_MCP_ACCESS_GRANTS,
     )?;
 
     Ok(AutomationsWriteResult {
@@ -442,18 +345,6 @@ pub fn write_antigravity_automations(
     cfg: &AutomationScheduleConfig,
 ) -> CoreResult<AutomationsWriteResult> {
     write_antigravity_automations_in(&default_sidecars_dir(), cfg)
-}
-
-fn normalize_path_for_compare(raw: &str) -> String {
-    let trimmed = raw.trim().trim_matches('"').replace('\\', "/");
-    #[cfg(windows)]
-    {
-        trimmed.to_lowercase()
-    }
-    #[cfg(not(windows))]
-    {
-        trimmed
-    }
 }
 
 fn extract_sidecar_schedule(path: &Path) -> Option<String> {
@@ -520,21 +411,9 @@ pub fn inspect_antigravity_setup_with_source(
 
     // 1. Inspect MCP config
     let mcp_path = config_dir.join("mcp_config.json");
-    let mcp_configured_command = fs::read_to_string(&mcp_path)
-        .ok()
-        .and_then(|raw| serde_json::from_str::<Value>(raw.trim_start_matches('\u{feff}')).ok())
-        .and_then(|v| {
-            v.get("mcpServers")?
-                .get("ozon-selection")?
-                .get("command")?
-                .as_str()
-                .map(|s| s.to_string())
-        });
+    let (mcp_configured_command, mcp_path_matches) =
+        crate::integrations::inspect_connection(&mcp_path, Assistant::Antigravity, bridge_binary_path);
     let mcp_configured = mcp_configured_command.is_some();
-    let mcp_path_matches = mcp_configured_command
-        .as_deref()
-        .map(|cmd| normalize_path_for_compare(cmd) == normalize_path_for_compare(&expected_bridge))
-        .unwrap_or(false);
 
     // 2. Inspect installed skills vs bundled skills
     let skills_dir = config_dir.join("skills");
@@ -667,9 +546,17 @@ pub fn run_one_click_setup_with_source(
     skills_source: BundledSkillsSource<'_>,
     cfg: &AutomationScheduleConfig,
 ) -> CoreResult<OneClickSetupResult> {
-    let mcp = write_mcp_config(&config_dir.join("mcp_config.json"), bridge_binary_path)?;
-    let skills = export_skills_from_source(skills_source, &config_dir.join("skills"))?;
-    let automations = write_antigravity_automations_in(&config_dir.join("sidecars"), cfg)?;
+    validate_schedule_config(cfg)?;
+    let mut plan = FilePlan::default();
+    let mcp = prepare_connection(
+        &mut plan,
+        &config_dir.join("mcp_config.json"),
+        Assistant::Antigravity,
+        bridge_binary_path,
+    )?;
+    let skills = prepare_skills(&mut plan, skills_source, &config_dir.join("skills"))?;
+    let automations = prepare_automations(&mut plan, &config_dir.join("sidecars"), cfg)?;
+    plan.commit()?;
     let status = inspect_antigravity_setup_with_source(config_dir, bridge_binary_path, skills_source);
 
     Ok(OneClickSetupResult {

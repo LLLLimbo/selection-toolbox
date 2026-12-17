@@ -357,7 +357,7 @@ pub fn render_selection_preferences_panel(
                                 div()
                                     .text_size(px(11.5))
                                     .text_color(pal.text_muted)
-                                    .child("保存后下次自动选品立即生效，无需重启 Antigravity。"),
+                                    .child("保存后将在下次自动选品时生效。"),
                             ),
                     ),
             )

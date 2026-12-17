@@ -1,4 +1,4 @@
-use ozon_sel_core::antigravity::BundledSkillsSource;
+use ozon_sel_core::integrations::BundledSkillsSource;
 use std::path::Path;
 
 include!(concat!(env!("OUT_DIR"), "/embedded_skills.rs"));

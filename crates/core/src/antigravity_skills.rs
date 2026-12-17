@@ -1,5 +1,8 @@
-use crate::antigravity::{SkillExportResult, SKILL_NAMES};
 use crate::error::{CoreError, CoreResult};
+use crate::integrations::files::{read_file, FilePlan};
+use crate::integrations::{SkillExportResult, SKILL_NAMES};
+use chrono::Utc;
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -45,7 +48,7 @@ fn has_all_skills_on_disk(root: &Path) -> bool {
 }
 
 fn has_embedded_skills(files: &[EmbeddedSkillFile]) -> bool {
-    SKILL_NAMES.iter().any(|name| {
+    SKILL_NAMES.iter().all(|name| {
         let expected = format!("{name}/SKILL.md");
         files.iter().any(|f| f.relative_path == expected)
     })
@@ -78,8 +81,7 @@ fn safe_join_rel_path(base: &Path, relative_path: &str) -> CoreResult<PathBuf> {
     let mut dst = base.to_path_buf();
     let mut segment_count = 0usize;
     for part in relative_path.split('/') {
-        if part.is_empty() || part == "." || part == ".." || part.contains('\\') || part.contains(':')
-        {
+        if part.is_empty() || part == "." || part == ".." || part.contains('\\') || part.contains(':') {
             return Err(CoreError::Validation(format!(
                 "Invalid embedded skill relative path: {relative_path}"
             )));
@@ -95,113 +97,113 @@ fn safe_join_rel_path(base: &Path, relative_path: &str) -> CoreResult<PathBuf> {
     Ok(dst)
 }
 
-fn copy_dir_recursive(src: &Path, dst: &Path) -> CoreResult<usize> {
-    fs::create_dir_all(dst)?;
-    let mut count = 0usize;
-    for entry in fs::read_dir(src)? {
-        let entry = entry?;
-        let file_type = entry.file_type()?;
-        let src_path = entry.path();
-        let dst_path = dst.join(entry.file_name());
-        if file_type.is_dir() {
-            count += copy_dir_recursive(&src_path, &dst_path)?;
-        } else if file_type.is_file() {
-            fs::copy(&src_path, &dst_path)?;
-            count += 1;
-        }
-    }
-    Ok(count)
-}
+type SkillFiles = BTreeMap<PathBuf, Vec<u8>>;
 
-fn export_from_directory(
-    bundled_skills_root: &Path,
-    target_skills_dir: &Path,
-) -> CoreResult<SkillExportResult> {
-    if !bundled_skills_root.exists() {
-        return Err(CoreError::NotFound(format!(
-            "Bundled skills directory not found: {}",
-            bundled_skills_root.display()
+fn collect_directory(root: &Path, relative: &Path, files: &mut SkillFiles) -> CoreResult<()> {
+    let dir = root.join(relative);
+    if dir.is_symlink() {
+        return Err(CoreError::Conflict(format!(
+            "技能目录不能是符号链接 {}",
+            dir.display()
         )));
     }
-    fs::create_dir_all(target_skills_dir)?;
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let ty = entry.file_type()?;
+        let path = relative.join(entry.file_name());
+        if ty.is_dir() {
+            collect_directory(root, &path, files)?;
+        } else if ty.is_file() {
+            files.insert(path, fs::read(entry.path())?);
+        }
+    }
+    Ok(())
+}
 
-    let mut exported = Vec::new();
-    let mut files_copied = 0usize;
-
+/// Inspection and installation must agree on the complete set of managed files.
+fn bundled_files(source: BundledSkillsSource<'_>) -> CoreResult<SkillFiles> {
+    let mut files = BTreeMap::new();
+    match resolve_source(source) {
+        ResolvedSource::Directory(root) if has_all_skills_on_disk(root) => {
+            for name in SKILL_NAMES {
+                collect_directory(root, Path::new(name), &mut files)?;
+            }
+        }
+        ResolvedSource::Embedded(embedded) if has_embedded_skills(embedded) => {
+            for file in embedded {
+                let relative = safe_join_rel_path(Path::new(""), file.relative_path)?;
+                if SKILL_NAMES.iter().any(|name| relative.starts_with(name)) {
+                    files.insert(relative, file.contents.to_vec());
+                }
+            }
+        }
+        _ => return Err(CoreError::NotFound("选品与深度调研技能不完整".into())),
+    }
     for name in SKILL_NAMES {
-        let src = bundled_skills_root.join(name);
-        if !src.exists() {
+        if files
+            .get(&Path::new(name).join("SKILL.md"))
+            .is_none_or(Vec::is_empty)
+        {
+            return Err(CoreError::NotFound(format!("缺少 {name}/SKILL.md")));
+        }
+    }
+    Ok(files)
+}
+
+fn target_path(dir: &Path, relative: &Path) -> CoreResult<PathBuf> {
+    let path = dir.join(relative);
+    for parent in path.ancestors().take_while(|p| p.starts_with(dir)) {
+        if parent.is_symlink() {
+            return Err(CoreError::Conflict(format!(
+                "{} 是符号链接，请手动同步技能",
+                parent.display()
+            )));
+        }
+    }
+    Ok(path)
+}
+
+pub(crate) fn prepare_skills(
+    plan: &mut FilePlan,
+    source: BundledSkillsSource<'_>,
+    target: &Path,
+) -> CoreResult<SkillExportResult> {
+    let mut files_copied = 0;
+    let stamp = Utc::now().format("%Y%m%dT%H%M%S%fZ").to_string();
+    let backup_root = target.parent().unwrap_or(target).join(".ozon-skill-backups");
+    for (relative, bytes) in bundled_files(source)? {
+        let path = target_path(target, &relative)?;
+        let before = read_file(&path)?;
+        if before
+            .as_deref()
+            .is_some_and(|old| contents_equal_normalized(old, &bytes))
+        {
             continue;
         }
-        let dst = target_skills_dir.join(name);
-        files_copied += copy_dir_recursive(&src, &dst)?;
-        exported.push(name.to_string());
+        let backup = if before.is_some() {
+            Some(target_path(&backup_root, &Path::new(&stamp).join(&relative))?)
+        } else {
+            None
+        };
+        plan.add(path, before, bytes, backup);
+        files_copied += 1;
     }
-
-    if exported.is_empty() {
-        return Err(CoreError::NotFound(
-            "No bundled Ozon skills found to export".to_string(),
-        ));
-    }
-
     Ok(SkillExportResult {
-        target_dir: target_skills_dir.to_string_lossy().to_string(),
-        exported_skills: exported,
+        target_dir: target.to_string_lossy().to_string(),
+        exported_skills: SKILL_NAMES.iter().map(|s| s.to_string()).collect(),
         files_copied,
     })
 }
 
-fn export_from_embedded(
-    embedded_files: &[EmbeddedSkillFile],
-    target_skills_dir: &Path,
-) -> CoreResult<SkillExportResult> {
-    fs::create_dir_all(target_skills_dir)?;
-
-    let mut exported = Vec::new();
-    let mut files_copied = 0usize;
-
-    for name in SKILL_NAMES {
-        let prefix = format!("{name}/");
-        let mut skill_files = 0usize;
-        for file in embedded_files {
-            if !file.relative_path.starts_with(&prefix) {
-                continue;
-            }
-            let dst = safe_join_rel_path(target_skills_dir, file.relative_path)?;
-            if let Some(parent) = dst.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            fs::write(&dst, file.contents)?;
-            skill_files += 1;
-        }
-        if skill_files > 0 {
-            exported.push(name.to_string());
-            files_copied += skill_files;
-        }
-    }
-
-    if exported.is_empty() {
-        return Err(CoreError::NotFound(
-            "No bundled Ozon skills found to export".to_string(),
-        ));
-    }
-
-    Ok(SkillExportResult {
-        target_dir: target_skills_dir.to_string_lossy().to_string(),
-        exported_skills: exported,
-        files_copied,
-    })
-}
-
-/// Exports bundled skills into `target_skills_dir` from disk or compile-time embedded assets.
+/// Export only canonical files. Preserve unrelated files and back up replaced content.
 pub fn export_skills_from_source(
     source: BundledSkillsSource<'_>,
-    target_skills_dir: &Path,
+    target: &Path,
 ) -> CoreResult<SkillExportResult> {
-    match resolve_source(source) {
-        ResolvedSource::Directory(dir) => export_from_directory(dir, target_skills_dir),
-        ResolvedSource::Embedded(files) => export_from_embedded(files, target_skills_dir),
-    }
+    let mut plan = FilePlan::default();
+    let result = prepare_skills(&mut plan, source, target)?;
+    plan.commit()?;
+    Ok(result)
 }
 
 fn contents_equal_normalized(actual: &[u8], expected: &[u8]) -> bool {
@@ -211,94 +213,35 @@ fn contents_equal_normalized(actual: &[u8], expected: &[u8]) -> bool {
     }
 }
 
-fn dir_matches_installed(bundled_dir: &Path, installed_dir: &Path) -> bool {
-    let Ok(entries) = fs::read_dir(bundled_dir) else {
-        return true;
-    };
-    for entry in entries.flatten() {
-        let Ok(ft) = entry.file_type() else {
-            continue;
-        };
-        let src_path = entry.path();
-        let dst_path = installed_dir.join(entry.file_name());
-        if ft.is_dir() {
-            if !dst_path.is_dir() || !dir_matches_installed(&src_path, &dst_path) {
-                return false;
-            }
-        } else if ft.is_file() {
-            let Ok(actual) = fs::read(&dst_path) else {
-                return false;
-            };
-            let Ok(expected) = fs::read(&src_path) else {
-                return false;
-            };
-            if !contents_equal_normalized(&actual, &expected) {
-                return false;
-            }
-        }
-    }
-    true
-}
-
-/// Inspects installed skills in `skills_dir` against a `BundledSkillsSource`.
-/// Returns `(installed_skills, skills_installed, skills_up_to_date)`.
+/// Returns the installed names, completeness and compatibility with the bundled files.
 pub fn inspect_skills_against_source(
     skills_dir: &Path,
     source: BundledSkillsSource<'_>,
 ) -> (Vec<String>, bool, bool) {
-    let resolved = resolve_source(source);
-    let mut installed_skills = Vec::new();
-    let mut all_skills_match_bundled = true;
-
-    for name in SKILL_NAMES {
-        let installed_md = skills_dir.join(name).join("SKILL.md");
-        if installed_md.exists() {
-            installed_skills.push(name.to_string());
-            match resolved {
-                ResolvedSource::Directory(root) => {
-                    let bundled_skill_dir = root.join(name);
-                    if bundled_skill_dir.is_dir()
-                        && !dir_matches_installed(&bundled_skill_dir, &skills_dir.join(name))
-                    {
-                        all_skills_match_bundled = false;
-                    }
-                }
-                ResolvedSource::Embedded(files) => {
-                    let prefix = format!("{name}/");
-                    for file in files {
-                        if !file.relative_path.starts_with(&prefix) {
-                            continue;
-                        }
-                        let Ok(dst) = safe_join_rel_path(skills_dir, file.relative_path) else {
-                            all_skills_match_bundled = false;
-                            continue;
-                        };
-                        let Ok(actual) = fs::read(&dst) else {
-                            all_skills_match_bundled = false;
-                            continue;
-                        };
-                        if !contents_equal_normalized(&actual, file.contents) {
-                            all_skills_match_bundled = false;
-                        }
-                    }
-                }
-            }
-        } else {
-            all_skills_match_bundled = false;
-        }
-    }
-
-    let skills_installed = installed_skills.len() == SKILL_NAMES.len();
-    let skills_up_to_date = skills_installed && all_skills_match_bundled;
-    (installed_skills, skills_installed, skills_up_to_date)
+    let installed: Vec<_> = SKILL_NAMES
+        .iter()
+        .filter(|name| skills_dir.join(name).join("SKILL.md").is_file())
+        .map(|name| name.to_string())
+        .collect();
+    let complete = installed.len() == SKILL_NAMES.len();
+    let up_to_date = complete
+        && bundled_files(source).is_ok_and(|files| {
+            files.into_iter().all(|(relative, expected)| {
+                target_path(skills_dir, &relative)
+                    .and_then(|p| read_file(&p))
+                    .is_ok_and(|actual| {
+                        actual.is_some_and(|bytes| contents_equal_normalized(&bytes, &expected))
+                    })
+            })
+        });
+    (installed, complete, up_to_date)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::antigravity::{
-        inspect_antigravity_setup_with_source, run_one_click_setup_with_source,
-        AutomationScheduleConfig,
+        inspect_antigravity_setup_with_source, run_one_click_setup_with_source, AutomationScheduleConfig,
     };
     use tempfile::tempdir;
 
@@ -341,8 +284,7 @@ mod tests {
             .join("ozon-deep-research/scripts/keyword_trend_hook.js")
             .is_file());
 
-        let (installed, all_installed, up_to_date) =
-            inspect_skills_against_source(&target_dir, source);
+        let (installed, all_installed, up_to_date) = inspect_skills_against_source(&target_dir, source);
         assert_eq!(installed.len(), 2);
         assert!(all_installed);
         assert!(up_to_date);
@@ -359,11 +301,7 @@ mod tests {
             "# old v1.0\n",
         )
         .unwrap();
-        fs::write(
-            stale_disk_dir.join("ozon-deep-research/SKILL.md"),
-            "# old v1.0\n",
-        )
-        .unwrap();
+        fs::write(stale_disk_dir.join("ozon-deep-research/SKILL.md"), "# old v1.0\n").unwrap();
 
         let target_dir = dir.path().join("skills");
         let source = BundledSkillsSource::EmbeddedOrDirectory {
@@ -373,8 +311,7 @@ mod tests {
 
         let res = export_skills_from_source(source, &target_dir).unwrap();
         assert_eq!(res.files_copied, 4);
-        let written =
-            fs::read_to_string(target_dir.join("seerfar-ozon-product-selection/SKILL.md")).unwrap();
+        let written = fs::read_to_string(target_dir.join("seerfar-ozon-product-selection/SKILL.md")).unwrap();
         assert_eq!(written, "# daily embedded v2.1\n");
     }
 
@@ -403,10 +340,8 @@ mod tests {
         assert_eq!(res.skills.files_copied, 4);
 
         // Removing a nested reference file marks skills as outdated
-        fs::remove_file(
-            config_dir.join("skills/seerfar-ozon-product-selection/references/mcp-contract.md"),
-        )
-        .unwrap();
+        fs::remove_file(config_dir.join("skills/seerfar-ozon-product-selection/references/mcp-contract.md"))
+            .unwrap();
         let after_delete = inspect_antigravity_setup_with_source(&config_dir, &bridge, source);
         assert!(after_delete.skills_installed);
         assert!(!after_delete.skills_up_to_date);

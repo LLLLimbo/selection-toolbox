@@ -1,3 +1,7 @@
+mod assistants;
+mod research_batch;
+
+use crate::integrations::Assistant;
 use crate::credentials::{
     mask_secret, DianxiaomiCredential, GoogleDriveCredential, SecretStore, SeerfarCredential,
     KEY_DIANXIAOMI, KEY_GOOGLE_DRIVE, KEY_SEERFAR,
@@ -63,6 +67,7 @@ pub struct AppService {
     secrets: Arc<dyn SecretStore>,
     images: Option<ImageCache>,
     events: broadcast::Sender<AppEvent>,
+    assistant_gate: Arc<tokio::sync::RwLock<()>>,
     read_only_lock: Arc<RwLock<Option<DeviceLockInfo>>>,
 }
 
@@ -78,6 +83,7 @@ impl AppService {
             secrets,
             images,
             events,
+            assistant_gate: Arc::default(),
             read_only_lock: Arc::new(RwLock::new(None)),
         }
     }
@@ -158,8 +164,9 @@ impl AppService {
         Ok(())
     }
 
-    pub async fn record_cron_heartbeat(
+    async fn record_cron_heartbeat(
         &self,
+        caller: &str,
         job_type: &str,
         tool: &str,
         status: &str,
@@ -175,7 +182,7 @@ impl AppService {
                  last_status = excluded.last_status,
                  last_message = excluded.last_message"#,
         )
-        .bind(job_type)
+        .bind(assistants::heartbeat_key(Assistant::from_caller(caller).unwrap_or_default(), job_type))
         .bind(&now)
         .bind(tool)
         .bind(status)
@@ -487,7 +494,11 @@ impl AppService {
         }
 
         let settings = self.get_settings().await?;
-        let today = Utc::now().date_naive();
+        let prefs = self.assistant_preferences().await?;
+        let timezone = prefs.schedules.get(&prefs.active)
+            .map(|cfg| cfg.timezone.clone())
+            .unwrap_or(settings.timezone);
+        let today = assistants::selection_date(Utc::now(), &timezone)?;
         let run_date = today.format("%Y-%m-%d").to_string();
 
         // Build exclude list from latest active decision per product + open research tasks + developed pool
@@ -652,7 +663,7 @@ impl AppService {
 
         Ok(RunContextResponse {
             run_date,
-            timezone: settings.timezone,
+            timezone,
             settings: ContextSettings {
                 rec_count: settings.rec_count,
                 pass_cooldown_days: settings.pass_cooldown_days,
@@ -753,7 +764,7 @@ impl AppService {
             .unwrap_or_else(Utc::now)
             .to_rfc3339();
 
-        let mut tx = self.db.pool().begin().await?;
+        let mut tx = self.db.pool().begin_with("BEGIN IMMEDIATE").await?;
         let existing: Option<(String, i64)> =
             sqlx::query_as("SELECT holder, until_epoch FROM session_locks WHERE system = ?")
                 .bind(system)
@@ -782,6 +793,8 @@ impl AppService {
             r#"INSERT INTO session_locks (system, holder, until_epoch, updated_at)
                VALUES (?, ?, ?, ?)
                ON CONFLICT(system) DO UPDATE SET
+                 research_claims = CASE WHEN holder = excluded.holder AND until_epoch >= ?
+                     THEN research_claims ELSE 0 END,
                  holder = excluded.holder,
                  until_epoch = excluded.until_epoch,
                  updated_at = excluded.updated_at"#,
@@ -790,6 +803,7 @@ impl AppService {
         .bind(holder)
         .bind(until_epoch)
         .bind(&now_s)
+        .bind(now)
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
@@ -1156,7 +1170,7 @@ impl AppService {
             .execute(self.db.pool())
             .await?;
 
-        self.record_cron_heartbeat("daily", "save_recommendations", "ok", None)
+        self.record_cron_heartbeat(caller, "daily", "save_recommendations", "ok", None)
             .await?;
         let _ = self
             .log_audit(
@@ -1281,123 +1295,6 @@ impl AppService {
         }
     }
 
-    /// Atomic claim implementing Section 7.3 SQL verbatim with IMMEDIATE write transaction.
-    pub async fn claim_research_task(
-        &self,
-        worker_id: &str,
-        lease_seconds: i64,
-        caller: &str,
-    ) -> CoreResult<Option<ClaimedResearchTask>> {
-        self.ensure_writable()?;
-        if worker_id.trim().is_empty() {
-            return Err(CoreError::Validation("worker_id is required".to_string()));
-        }
-        let settings = self.get_settings().await?;
-        let lease_sec = lease_seconds.clamp(120, 3600);
-        let now_epoch = Utc::now().timestamp();
-        let lease_until_epoch = now_epoch + lease_sec;
-        let now_str = Utc::now().to_rfc3339();
-        let new_token = format!("lt_{}", Uuid::new_v4().simple());
-
-        // Acquire IMMEDIATE write transaction to prevent concurrent claim races
-        let mut conn = self.db.pool().acquire().await?;
-        sqlx::query("BEGIN IMMEDIATE").execute(&mut *conn).await?;
-
-        let claimed_row = sqlx::query(
-            r#"UPDATE research_tasks
-               SET status = 'running',
-                   lease_owner = ?,
-                   lease_token = ?,
-                   lease_until = ?,
-                   attempts = attempts + 1,
-                   started_at = COALESCE(started_at, ?),
-                   updated_at = ?
-               WHERE task_id = (
-                 SELECT task_id FROM research_tasks
-                 WHERE (status = 'queued' OR (status = 'running' AND lease_until < ?))
-                   AND attempts < 3
-                   AND (SELECT COUNT(*) FROM research_tasks
-                        WHERE status = 'running' AND lease_until >= ?) < ?
-                 ORDER BY priority DESC, created_at ASC
-                 LIMIT 1
-               )
-               RETURNING task_id, product_key, sku, title_ru, core_keyword_ru,
-                         lease_token, lease_until, attempts, priority, created_at,
-                         user_note, previous_report_version"#,
-        )
-        .bind(worker_id)
-        .bind(&new_token)
-        .bind(lease_until_epoch)
-        .bind(now_epoch)
-        .bind(&now_str)
-        .bind(now_epoch)
-        .bind(now_epoch)
-        .bind(settings.max_running)
-        .fetch_optional(&mut *conn)
-        .await;
-
-        let claimed_row = match claimed_row {
-            Ok(row) => {
-                sqlx::query("COMMIT").execute(&mut *conn).await?;
-                row
-            }
-            Err(e) => {
-                let _ = sqlx::query("ROLLBACK").execute(&mut *conn).await;
-                return Err(CoreError::Database(e));
-            }
-        };
-        drop(conn);
-
-        if let Some(r) = claimed_row {
-            let task_id: String = r.get("task_id");
-            let product_key: String = r.get("product_key");
-            let lease_until_ts: i64 = r.get("lease_until");
-            let lease_until_iso = chrono::DateTime::from_timestamp(lease_until_ts, 0)
-                .unwrap_or_else(Utc::now)
-                .to_rfc3339();
-
-            self.record_cron_heartbeat(
-                "research",
-                "claim_research_task",
-                "ok",
-                Some(&format!("claimed {task_id}")),
-            )
-            .await?;
-            let _ = self
-                .log_audit(caller, "claim_research_task", Some(&task_id), "ok", Some(worker_id))
-                .await;
-
-            self.emit(AppEvent::ResearchTaskUpdated {
-                task_id: task_id.clone(),
-                product_key: product_key.clone(),
-                status: "running".to_string(),
-                progress_pct: 5,
-            });
-
-            Ok(Some(ClaimedResearchTask {
-                task_id,
-                lease_token: r.get("lease_token"),
-                lease_until: lease_until_iso,
-                product_key,
-                sku: r.get("sku"),
-                title_ru: r.get("title_ru"),
-                core_keyword_ru: r.get("core_keyword_ru"),
-                attempt: r.get("attempts"),
-                priority: r.get("priority"),
-                requested_at: r.get("created_at"),
-                user_note: r.get("user_note"),
-                previous_report_version: r.get("previous_report_version"),
-            }))
-        } else {
-            self.record_cron_heartbeat("research", "claim_research_task", "ok", Some("无任务"))
-                .await?;
-            let _ = self
-                .log_audit(caller, "claim_research_task", None, "ok", Some("无任务"))
-                .await;
-            Ok(None)
-        }
-    }
-
     pub async fn heartbeat_research_task(
         &self,
         task_id: &str,
@@ -1452,6 +1349,7 @@ impl AppService {
         .await?;
 
         self.record_cron_heartbeat(
+            caller,
             "research",
             "heartbeat_research_task",
             "ok",
@@ -1612,6 +1510,7 @@ impl AppService {
         tx.commit().await?;
 
         self.record_cron_heartbeat(
+            caller,
             "research",
             "submit_research_report",
             "ok",
@@ -1707,6 +1606,10 @@ impl AppService {
         .execute(self.db.pool())
         .await?;
 
+        if code != "LOCK_BUSY" {
+            self.record_cron_heartbeat(caller, "research", "fail_research_task", "failed", Some(code))
+                .await?;
+        }
         let _ = self
             .log_audit(caller, "fail_research_task", Some(task_id), next_status, Some(error))
             .await;
@@ -2218,6 +2121,10 @@ impl AppService {
         message: Option<&str>,
         caller: &str,
     ) -> CoreResult<()> {
+        self.ensure_writable()?;
+        if run_type != "daily" {
+            return Err(CoreError::Validation("run_type must be daily".into()));
+        }
         if !matches!(status, "ok" | "partial" | "failed") {
             return Err(CoreError::Validation(
                 "status must be ok, partial, or failed".to_string(),
@@ -2234,7 +2141,7 @@ impl AppService {
         .execute(self.db.pool())
         .await?;
 
-        self.record_cron_heartbeat(run_type, "report_run_status", status, message)
+        self.record_cron_heartbeat(caller, run_type, "report_run_status", status, message)
             .await?;
         let _ = self
             .log_audit(caller, "report_run_status", Some(run_date), status, message)
@@ -3470,11 +3377,13 @@ impl AppService {
         let mut warnings = Vec::new();
         let mut crons = Vec::new();
 
-        for (job, max_hours) in [("daily", 48i64), ("research", 1i64)] {
+        let prefs = self.assistant_preferences().await?;
+        let interval = i64::from(prefs.schedule_for(prefs.active).research_interval_minutes);
+        for (job, max_minutes) in [("daily", 48 * 60), ("research", 2 * interval + 5)] {
             let row = sqlx::query(
                 "SELECT last_seen_at, last_tool, last_status, last_message FROM cron_heartbeats WHERE job_type = ?",
             )
-            .bind(job)
+            .bind(assistants::heartbeat_key(prefs.active, job))
             .fetch_optional(self.db.pool())
             .await?;
 
@@ -3483,19 +3392,16 @@ impl AppService {
                     let last_seen: String = r.get("last_seen_at");
                     let last_status: String = r.get("last_status");
                     let overdue = chrono::DateTime::parse_from_rfc3339(&last_seen)
-                        .map(|dt| {
-                            if job == "research" {
-                                (now - dt.with_timezone(&Utc)).num_minutes() > 25
-                            } else {
-                                (now - dt.with_timezone(&Utc)).num_hours() > max_hours
-                            }
-                        })
+                        .map(|dt| (now - dt.with_timezone(&Utc)).num_minutes() > max_minutes)
                         .unwrap_or(false);
+                    let name = if job == "daily" { "每日选品" } else { "深度调研" };
                     if overdue {
-                        warnings.push(format!("定时任务（{job}）已超过 2 个周期未调用，请检查 Antigravity"));
+                        warnings.push(format!("{name}已超过 2 个周期未调用，请检查 {}", prefs.active.label()));
                     }
-                    if last_status == "failed" || last_status == "partial" {
-                        warnings.push(format!("定时任务（{job}）最近一次状态：{last_status}"));
+                    match last_status.as_str() {
+                        "failed" => warnings.push(format!("{name}上次运行失败")),
+                        "partial" => warnings.push(format!("{name}上次仅部分完成")),
+                        _ => {}
                     }
                     crons.push(CronStatusItem {
                         job_type: job.to_string(),

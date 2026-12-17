@@ -9,6 +9,8 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 
+const CALLER: &str = "antigravity-stdio";
+
 const EXPECTED_TOOLS: [&str; 16] = [
     "acquire_session_lock",
     "claim_research_task",
@@ -165,7 +167,7 @@ async fn test_all_16_mcp_tools_end_to_end_lifecycle() {
         .unwrap();
 
     // 1. ping
-    let ping = dispatch_tool(&service, "ping", json!({}), "harness").await;
+    let ping = dispatch_tool(&service, "ping", json!({}), CALLER).await;
     assert_eq!(ping["ok"], json!(true));
 
     // 2. get_run_context
@@ -173,7 +175,7 @@ async fn test_all_16_mcp_tools_end_to_end_lifecycle() {
         &service,
         "get_run_context",
         json!({"purpose": "daily"}),
-        "harness",
+        CALLER,
     )
     .await;
     assert!(ctx["run_date"].is_string());
@@ -181,7 +183,7 @@ async fn test_all_16_mcp_tools_end_to_end_lifecycle() {
     assert_eq!(ctx["settings"]["custom_preferences"], json!("优先轻小件（≤ 500 g）"));
 
     // 2b. get_selection_preferences
-    let prefs = dispatch_tool(&service, "get_selection_preferences", json!({}), "harness").await;
+    let prefs = dispatch_tool(&service, "get_selection_preferences", json!({}), CALLER).await;
     assert_eq!(prefs["category_scope_enabled"], json!(true));
     assert_eq!(prefs["target_categories"][0]["name_zh"], json!("家用照明"));
     assert_eq!(prefs["target_categories"][0]["quota"], json!(5));
@@ -192,7 +194,7 @@ async fn test_all_16_mcp_tools_end_to_end_lifecycle() {
         &service,
         "get_credential",
         json!({"system": "seerfar"}),
-        "harness",
+        CALLER,
     )
     .await;
     assert_eq!(cred_ok["username"], json!("tester@example.com"));
@@ -201,7 +203,7 @@ async fn test_all_16_mcp_tools_end_to_end_lifecycle() {
         &service,
         "get_credential",
         json!({"system": "dianxiaomi"}),
-        "harness",
+        CALLER,
     )
     .await;
     assert!(
@@ -214,7 +216,7 @@ async fn test_all_16_mcp_tools_end_to_end_lifecycle() {
         &service,
         "acquire_session_lock",
         json!({"system": "seerfar", "holder": "worker-a", "ttl_seconds": 300}),
-        "harness",
+        CALLER,
     )
     .await;
     assert_eq!(lock1["acquired"], json!(true));
@@ -223,7 +225,7 @@ async fn test_all_16_mcp_tools_end_to_end_lifecycle() {
         &service,
         "acquire_session_lock",
         json!({"system": "seerfar", "holder": "worker-b", "ttl_seconds": 300}),
-        "harness",
+        CALLER,
     )
     .await;
     assert!(
@@ -236,7 +238,7 @@ async fn test_all_16_mcp_tools_end_to_end_lifecycle() {
         &service,
         "release_session_lock",
         json!({"system": "seerfar", "holder": "worker-a"}),
-        "harness",
+        CALLER,
     )
     .await;
     assert_eq!(released["ok"], json!(true));
@@ -270,7 +272,7 @@ async fn test_all_16_mcp_tools_end_to_end_lifecycle() {
                 "risks": ["关注包装抗压"]
             }]
         }),
-        "harness",
+        CALLER,
     )
     .await;
     assert_eq!(save_recs["ok"], json!(true));
@@ -292,7 +294,7 @@ async fn test_all_16_mcp_tools_end_to_end_lifecycle() {
                 "source": "seerfar"
             }]
         }),
-        "harness",
+        CALLER,
     )
     .await;
     assert_eq!(save_snaps["ok"], json!(true));
@@ -303,7 +305,7 @@ async fn test_all_16_mcp_tools_end_to_end_lifecycle() {
         &service,
         "search_inventory",
         json!({"query_zh": "台灯", "limit": 5}),
-        "harness",
+        CALLER,
     )
     .await;
     assert!(inv.get("error").is_none());
@@ -313,14 +315,14 @@ async fn test_all_16_mcp_tools_end_to_end_lifecycle() {
         &service,
         "get_product_history",
         json!({"product_key": "ozon:1782345678", "days": 30}),
-        "harness",
+        CALLER,
     )
     .await;
     assert!(hist.get("error").is_none());
     assert!(!hist["snapshots"].as_array().unwrap().is_empty());
 
     // 10. get_feedback_summary
-    let fb = dispatch_tool(&service, "get_feedback_summary", json!({}), "harness").await;
+    let fb = dispatch_tool(&service, "get_feedback_summary", json!({}), CALLER).await;
     assert!(fb.get("error").is_none());
 
     // 11. report_run_status
@@ -333,7 +335,7 @@ async fn test_all_16_mcp_tools_end_to_end_lifecycle() {
             "status": "ok",
             "message": "Harness smoke run completed"
         }),
-        "harness",
+        CALLER,
     )
     .await;
     assert_eq!(status["ok"], json!(true));
@@ -348,7 +350,7 @@ async fn test_all_16_mcp_tools_end_to_end_lifecycle() {
         &service,
         "claim_research_task",
         json!({"worker_id": "research-worker-1", "lease_seconds": 900}),
-        "harness",
+        CALLER,
     )
     .await;
     let task_id = claimed["task_id"].as_str().expect("claimed task_id").to_string();
@@ -366,7 +368,7 @@ async fn test_all_16_mcp_tools_end_to_end_lifecycle() {
             "step": "analyzing_top100",
             "progress_pct": 50
         }),
-        "harness",
+        CALLER,
     )
     .await;
     assert!(hb_ok.get("error").is_none());
@@ -380,7 +382,7 @@ async fn test_all_16_mcp_tools_end_to_end_lifecycle() {
             "step": "hijack",
             "progress_pct": 99
         }),
-        "harness",
+        CALLER,
     )
     .await;
     assert_eq!(hb_bad_lease["error"]["code"], json!("LEASE_LOST"));
@@ -399,7 +401,7 @@ async fn test_all_16_mcp_tools_end_to_end_lifecycle() {
             },
             "markdown": "# 深度调研报告\n\n结论：建议推进。"
         }),
-        "harness",
+        CALLER,
     )
     .await;
     assert!(
@@ -416,7 +418,7 @@ async fn test_all_16_mcp_tools_end_to_end_lifecycle() {
         &service,
         "claim_research_task",
         json!({"worker_id": "research-worker-2", "lease_seconds": 900}),
-        "harness",
+        CALLER,
     )
     .await;
     let task_id2 = claimed2["task_id"].as_str().expect("claimed2 task_id");
@@ -434,12 +436,12 @@ async fn test_all_16_mcp_tools_end_to_end_lifecycle() {
             "error": "Seerfar lock held by daily worker",
             "retryable": true
         }),
-        "harness",
+        CALLER,
     )
     .await;
     assert_eq!(failed["ok"], json!(true));
 
     // Unknown tool returns NOT_FOUND
-    let unknown = dispatch_tool(&service, "non_existent_tool", json!({}), "harness").await;
+    let unknown = dispatch_tool(&service, "non_existent_tool", json!({}), CALLER).await;
     assert_eq!(unknown["error"]["code"], json!("NOT_FOUND"));
 }

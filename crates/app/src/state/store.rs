@@ -1,26 +1,15 @@
 use crate::runtime::background::{
     run_drive_snapshot_backup, takeover_device_lock, trigger_dxm_sync, AppRuntime, GlobalRuntime,
 };
-use crate::runtime::bundled_skills::skills_source;
+use crate::runtime::assistants::AssistantOverview;
 use crate::runtime::platform::apply_autostart;
 use crate::runtime::tokio_bridge::TokioBridge;
 use crate::state::navigation::{NavTab, SettingsSection};
 use gpui_kit::*;
-use ozon_sel_core::antigravity::{
-    inspect_antigravity_setup_from_source, AntigravitySetupStatus,
-};
+use ozon_sel_core::integrations::Assistant;
 use ozon_sel_core::models::*;
 use ozon_sel_core::service::AppEvent;
 use std::sync::Arc;
-
-#[derive(Clone, Debug)]
-pub struct LastMcpEvent {
-    #[allow(dead_code)]
-    pub tool_name: String,
-    #[allow(dead_code)]
-    pub result: String,
-    pub ts: String,
-}
 
 #[derive(Clone, Debug)]
 pub struct ToastNotice {
@@ -37,6 +26,7 @@ pub struct AppStore {
     pub focus_research_key: Option<String>,
     pub setup_banner_dismissed: bool,
     pub loading: bool,
+    refresh_generation: u64,
 
     pub settings: AppSettings,
     pub queue: Option<TodayQueueResponse>,
@@ -51,8 +41,7 @@ pub struct AppStore {
     pub feedback: Option<FeedbackSummary>,
     pub credentials: Vec<CredentialStatusItem>,
     pub health: Option<SystemHealthStatus>,
-    pub ag_setup_status: Option<AntigravitySetupStatus>,
-    pub last_mcp_event: Option<LastMcpEvent>,
+    pub assistants: Option<AssistantOverview>,
     pub toast: Option<ToastNotice>,
 }
 
@@ -74,7 +63,6 @@ struct LoadedSnapshot {
     settings: Option<AppSettings>,
     credentials: Vec<CredentialStatusItem>,
     health: Option<SystemHealthStatus>,
-    ag_setup: AntigravitySetupStatus,
 }
 
 impl AppStore {
@@ -212,11 +200,6 @@ async fn load_all_from_runtime(rt: Arc<AppRuntime>) -> LoadedSnapshot {
         svc.get_system_health(),
     );
 
-    let ag_setup = inspect_antigravity_setup_from_source(
-        &rt.bridge_binary_path,
-        skills_source(&rt.bundled_skills_dir),
-    );
-
     LoadedSnapshot {
         queue: queue.ok(),
         tasks: tasks.unwrap_or_default(),
@@ -231,7 +214,6 @@ async fn load_all_from_runtime(rt: Arc<AppRuntime>) -> LoadedSnapshot {
         settings: settings.ok(),
         credentials: credentials.unwrap_or_default(),
         health: health.ok(),
-        ag_setup,
     }
 }
 
@@ -239,15 +221,21 @@ pub fn refresh_store(store: Entity<AppStore>, cx: &mut App) {
     let rt = cx.global::<GlobalRuntime>().0.clone();
     let tokio = cx.global::<TokioBridge>().clone();
 
-    store.update(cx, |s, cx| {
+    let generation = store.update(cx, |s, cx| {
         s.loading = true;
+        s.refresh_generation = s.refresh_generation.wrapping_add(1);
         cx.notify();
+        s.refresh_generation
     });
 
     let rx = tokio.spawn_for_ui(async move { load_all_from_runtime(rt).await });
     cx.spawn(async move |cx| {
         if let Ok(loaded) = rx.await {
             store.update(cx, |s, cx| {
+                // A snapshot started before an assistant switch must not restore old heartbeats.
+                if generation != s.refresh_generation {
+                    return;
+                }
                 s.loading = false;
                 s.queue = loaded.queue;
                 s.tasks = loaded.tasks;
@@ -264,7 +252,6 @@ pub fn refresh_store(store: Entity<AppStore>, cx: &mut App) {
                 }
                 s.credentials = loaded.credentials;
                 s.health = loaded.health;
-                s.ag_setup_status = Some(loaded.ag_setup);
                 cx.notify();
             });
         }
@@ -280,19 +267,15 @@ pub fn subscribe_store_events(store: Entity<AppStore>, cx: &mut App) {
         while let Ok(ev) = rx.recv().await {
             let mut should_refresh = false;
             match ev {
-                AppEvent::McpToolCalled {
-                    tool_name,
-                    result,
-                    ts,
-                    ..
-                } => {
+                AppEvent::McpToolCalled { caller, tool_name, result, ts } if result == "ok" => {
                     store.update(cx, |s, cx| {
-                        s.last_mcp_event = Some(LastMcpEvent {
-                            tool_name,
-                            result,
-                            ts,
-                        });
-                        cx.notify();
+                        if let Some(assistants) = &mut s.assistants {
+                            if Assistant::from_caller(&caller) == Some(assistants.active) {
+                                assistants.last_contact = Some(ts);
+                                should_refresh = tool_name == "claim_research_task";
+                                cx.notify();
+                            }
+                        }
                     });
                 }
                 AppEvent::RecommendationsUpdated { .. }

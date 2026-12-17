@@ -1,11 +1,11 @@
 ---
 name: ozon-deep-research
-description: 对 Ozon 选品客户端队列里的单个商品做深度调研：标杆共性与差异、生命周期阶段、自家货盘匹配、采购价上限、定价、备货与 listing，并通过 ozon-selection MCP 领取任务、续租和提交报告。用于 Antigravity 的「深度调研轮询」定时任务。
+description: 对 Ozon 选品客户端队列里的单个商品做深度调研：标杆共性与差异、生命周期阶段、自家货盘匹配、采购价上限、定价、备货与 listing，并通过 ozon-selection MCP 领取任务、续租和提交报告。用于选品客户端当前助手的「Ozon 深度调研轮询」任务。
 ---
 
 # Ozon 深度调研（v2.1）
 
-本 Skill 由 Antigravity 的定时任务每 10 分钟运行一次，每次最多处理一个任务。用户在 Ozon 选品客户端里点「深度调研」后，任务进入队列。本 Skill 先领取任务，然后在 Seerfar 和货盘数据中完成调研，最后把结构化报告提交回客户端。
+本 Skill 由选定的桌面助手在本机运行。默认每轮处理一件商品。WorkBuddy 批量模式每小时运行一次，每轮最多依次处理 5 件。用户在 Ozon 选品客户端里点「深度调研」后，任务进入队列。本 Skill 先领取任务，然后在 Seerfar 和货盘数据中完成调研，最后把结构化报告提交回客户端。
 
 开始前先读三份参考文件：
 
@@ -24,8 +24,8 @@ description: 对 Ozon 选品客户端队列里的单个商品做深度调研：�
 
 ## 第 0 步：拿锁，领任务
 
-1. 调用 `ping()`。失败就结束。
-2. 生成本次运行的标识：`worker_id = "research-" + 当前时间戳`。
+1. 调用 `ping()`。失败或任一步收到 `ASSISTANT_INACTIVE` 时立即结束，不重试、不登录、不上报失败。
+2. 生成本次运行的标识：`worker_id = "research-" + 随机 UUID`。本轮所有领取、续锁与释放使用同一个标识。
 3. 调用 `acquire_session_lock({system: "seerfar", holder: worker_id, ttl_seconds: 2700})`。返回 `LOCK_HELD` 时立即结束，什么也不做。
 4. 调用 `claim_research_task({worker_id, lease_seconds: 900})`。返回 `null` 时，释放锁后结束。
 5. 记下 `task_id` 和 `lease_token`。之后每次心跳、提交或报告失败都要带上这两个值。
@@ -68,11 +68,17 @@ description: 对 Ozon 选品客户端队列里的单个商品做深度调研：�
    - 返回 `VALIDATION`：按提示修正，再提交一次；
    - 返回 `LEASE_LOST`：说明这个任务已经交给别的执行者，停止，不要重试。
 
+## WorkBuddy 批量模式
+
+- 仅在任务指令指定批量模式时执行。每次只领取一件，使用独立的 `task_id` 和 `lease_token`，逐件完成心跳和报告提交。不要并发执行。
+- 提交成功或单件确定无法恢复并已调用 `fail_research_task(retryable: false)` 后，在同一会话锁下回到第 0 步第 4 项。最多领取 5 件。每件重新读取上下文，已登录且账号一致时沿用本轮会话。
+- 队列为空、已领满 5 件或运行满 40 分钟时不再领取。登录异常、会话失效、租约失效或可重试故障时直接收尾，本轮不要重复领取同一商品。
+
 ## 收尾（任何情况都执行）
 
 - 中途出错、但还持有租约时，调用 `fail_research_task({task_id, lease_token, code, error, retryable})`。页面暂时打不开、Seerfar 掉线这类可以恢复的问题，`retryable` 设为 `true`；商品已下架、关键词完全查不到数据这类无法恢复的问题，设为 `false`。
-- 调用 `release_session_lock({system: "seerfar", holder: worker_id})`。
-- 单次运行接近 40 分钟仍未完成时，先用同一个 `holder` 调用 `acquire_session_lock` 续期，并继续按时心跳。
+- 运行期间，每当持锁接近 40 分钟且当前商品尚未完成，用原 `holder` 调用 `acquire_session_lock` 续期，继续按时心跳。
+- 已处理的任务不要重复上报。整轮结束时只释放一次会话锁，调用 `release_session_lock({system: "seerfar", holder: worker_id})`。
 
 ## 常见问题
 

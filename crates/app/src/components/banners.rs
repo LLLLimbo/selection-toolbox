@@ -55,17 +55,12 @@ pub fn render_top_banners(
         );
     }
 
-    // 2. Antigravity one-click setup reminder banner
+    // 2. Only the active assistant contributes a setup reminder.
     let on_wizard = state.active_tab == NavTab::Settings
         && state.settings_section == SettingsSection::Wizard;
     if !state.setup_banner_dismissed && !on_wizard {
-        if let Some(ag) = &state.ag_setup_status {
-            if !ag.all_ready {
-                let reason = ag
-                    .needs_attention_reasons
-                    .first()
-                    .cloned()
-                    .unwrap_or_else(|| "点击右侧按钮即可一键自动完成".to_string());
+        if let Some(assistants) = &state.assistants {
+            if let Some(reason) = assistants.setup_reminder() {
                 let store_go = store.clone();
                 let store_dismiss = store.clone();
                 return Some(

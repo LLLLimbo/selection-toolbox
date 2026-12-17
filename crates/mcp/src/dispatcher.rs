@@ -27,6 +27,7 @@ async fn dispatch_inner(
     args: Value,
     caller: &str,
 ) -> Result<Value, CoreError> {
+    let _access = service.authorize_assistant(caller, tool_name).await?;
     match tool_name {
         "ping" => {
             let res = service.ping(caller).await?;

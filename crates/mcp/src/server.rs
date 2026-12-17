@@ -1,5 +1,6 @@
 use crate::dispatcher::dispatch_tool;
-use crate::ipc::call_ipc_tool;
+use crate::ipc::call_ipc_tool_for;
+use ozon_sel_core::integrations::Assistant;
 use async_trait::async_trait;
 use ozon_sel_core::credentials::{SecretStore, KEY_MCP_TOKEN};
 use ozon_sel_core::service::AppService;
@@ -20,6 +21,7 @@ pub trait ToolExecutor: Send + Sync {
 /// Forwards every MCP tool call over authenticated local IPC to the running Tauri desktop app.
 /// Automatically refreshes the IPC access token from the OS keyring if the desktop app starts after the bridge.
 pub struct IpcToolExecutor {
+    assistant: Assistant,
     endpoint: String,
     token: RwLock<String>,
     secret_store: Option<Arc<dyn SecretStore>>,
@@ -28,6 +30,7 @@ pub struct IpcToolExecutor {
 impl IpcToolExecutor {
     pub fn new(endpoint: String, token: String) -> Self {
         Self {
+            assistant: Assistant::default(),
             endpoint,
             token: RwLock::new(token),
             secret_store: None,
@@ -40,10 +43,16 @@ impl IpcToolExecutor {
         secret_store: Arc<dyn SecretStore>,
     ) -> Self {
         Self {
+            assistant: Assistant::default(),
             endpoint,
             token: RwLock::new(initial_token),
             secret_store: Some(secret_store),
         }
+    }
+
+    pub fn for_assistant(mut self, assistant: Assistant) -> Self {
+        self.assistant = assistant;
+        self
     }
 
     fn current_token(&self) -> String {
@@ -74,7 +83,7 @@ impl IpcToolExecutor {
 impl ToolExecutor for IpcToolExecutor {
     async fn execute(&self, tool_name: &str, args: Value) -> Value {
         let tok = self.current_token();
-        match call_ipc_tool(&self.endpoint, &tok, tool_name, args.clone()).await {
+        match call_ipc_tool_for(self.assistant, &self.endpoint, &tok, tool_name, args.clone()).await {
             Ok(val) => {
                 // If desktop app rotated/initialized the keyring token after bridge startup, reload once and retry
                 if val["error"]["code"].as_str() == Some("UNAUTHORIZED")
@@ -83,7 +92,7 @@ impl ToolExecutor for IpcToolExecutor {
                     let fresh = self.refresh_token_from_store();
                     if !fresh.is_empty() && fresh != tok {
                         if let Ok(retry_val) =
-                            call_ipc_tool(&self.endpoint, &fresh, tool_name, args).await
+                            call_ipc_tool_for(self.assistant, &self.endpoint, &fresh, tool_name, args).await
                         {
                             return retry_val;
                         }
@@ -114,7 +123,7 @@ impl DirectToolExecutor {
 #[async_trait]
 impl ToolExecutor for DirectToolExecutor {
     async fn execute(&self, tool_name: &str, args: Value) -> Value {
-        dispatch_tool(&self.service, tool_name, args, "direct-mcp").await
+        dispatch_tool(&self.service, tool_name, args, Assistant::Antigravity.stdio_caller()).await
     }
 }
 
@@ -184,7 +193,7 @@ pub struct SaveRecommendationsParams {
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 pub struct ClaimResearchTaskParams {
-    /// Worker identifier
+    /// Worker identifier. In WorkBuddy reuse the current Seerfar lock holder for up to five sequential tasks.
     pub worker_id: String,
     /// Lease duration in seconds (recommended: 900)
     pub lease_seconds: i64,

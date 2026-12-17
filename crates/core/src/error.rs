@@ -35,6 +35,9 @@ pub enum CoreError {
     #[error("Read-only mode active: {0}")]
     ReadOnly(String),
 
+    #[error("{0}")]
+    InactiveAssistant(String),
+
     #[error("Unauthorized: {0}")]
     Unauthorized(String),
 
@@ -64,6 +67,7 @@ impl CoreError {
             CoreError::NotFound(_) => "NOT_FOUND",
             CoreError::Conflict(_) => "CONFLICT",
             CoreError::ReadOnly(_) => "READ_ONLY",
+            CoreError::InactiveAssistant(_) => "ASSISTANT_INACTIVE",
             CoreError::Unauthorized(_) => "UNAUTHORIZED",
             CoreError::ExternalApi { .. } => "EXTERNAL_API",
             CoreError::Database(_) => "DB_ERROR",

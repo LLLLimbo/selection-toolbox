@@ -2,12 +2,13 @@ pub mod credentials_cloud;
 pub mod general_econ;
 pub mod selection_prefs;
 pub mod target_category;
+mod assistant_actions;
+mod wizard;
 pub mod wizard_audit;
 
 use crate::runtime::background::{
     list_drive_snapshots, restore_drive_snapshot, test_dxm_connection, GlobalRuntime,
 };
-use crate::runtime::bundled_skills::skills_source;
 use crate::runtime::oauth::connect_google_drive;
 use crate::runtime::tokio_bridge::TokioBridge;
 use crate::state::navigation::SettingsSection;
@@ -16,19 +17,15 @@ use crate::state::theme::{animate_card_in, Palette};
 use crate::views::settings::credentials_cloud::{render_cloud_section, render_credentials_section};
 use crate::views::settings::general_econ::{render_economics_section, render_general_section};
 use crate::views::settings::selection_prefs::toggle_preference_preset;
-use crate::views::settings::wizard_audit::{render_audit_section, render_wizard_section};
+use self::wizard::render_wizard_section;
+use self::wizard_audit::render_audit_section;
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::theme::ActiveTheme as _;
 use gpui_kit::component::{h_flex, v_flex, Icon, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use ozon_sel_core::antigravity::{
-    build_templates, default_mcp_config_path, default_skills_target_dir,
-    export_skills_from_source, inspect_antigravity_setup_from_source,
-    run_one_click_setup_from_source, write_antigravity_automations, write_mcp_config,
-    AntigravitySetupStatus, AntigravityTemplates, AutomationScheduleConfig,
-};
+use ozon_sel_core::integrations::{Assistant, AutomationScheduleConfig};
 use ozon_sel_core::credentials::{DianxiaomiCredential, SeerfarCredential};
 use ozon_sel_core::drive::DriveSnapshotEntry;
 use ozon_sel_core::models::{AppSettings, AuditLogEntry, LogisticsGroup};
@@ -69,10 +66,10 @@ pub struct SettingsView {
     pub daily_hour_in: Entity<InputState>,
     pub daily_min_in: Entity<InputState>,
     pub research_interval_in: Entity<InputState>,
-    pub ag_status: Option<AntigravitySetupStatus>,
-    pub ag_templates: Option<AntigravityTemplates>,
+    pub wizard_selection: Option<Assistant>,
+    pub wizard_loaded: Option<(Assistant, AutomationScheduleConfig)>,
     pub wizard_busy: bool,
-    pub setup_just_completed: bool,
+    pub wizard_message: Option<(bool, String)>,
     pub show_advanced_details: bool,
 
     // Cloud & Audit data
@@ -160,10 +157,10 @@ impl SettingsView {
             daily_hour_in,
             daily_min_in,
             research_interval_in,
-            ag_status: None,
-            ag_templates: None,
+            wizard_selection: None,
+            wizard_loaded: None,
             wizard_busy: false,
-            setup_just_completed: false,
+            wizard_message: None,
             show_advanced_details: false,
             snapshots: Vec::new(),
             audit_logs: Vec::new(),
@@ -370,69 +367,6 @@ impl SettingsView {
         }).detach();
     }
 
-    fn schedule_cfg(&self, cx: &App) -> AutomationScheduleConfig {
-        AutomationScheduleConfig {
-            daily_hour: self.daily_hour_in.read(cx).value().trim().parse::<u8>().unwrap_or(7).min(23),
-            daily_minute: self.daily_min_in.read(cx).value().trim().parse::<u8>().unwrap_or(30).min(59),
-            research_interval_minutes: self.research_interval_in.read(cx).value().trim().parse::<u8>().unwrap_or(10).clamp(5, 60),
-            timezone: self.draft.timezone.clone(),
-        }
-    }
-
-    pub fn refresh_wizard_status(&mut self, cx: &mut Context<Self>) {
-        let rt = cx.global::<GlobalRuntime>().0.clone();
-        self.ag_status = Some(inspect_antigravity_setup_from_source(
-            &rt.bridge_binary_path,
-            skills_source(&rt.bundled_skills_dir),
-        ));
-        self.ag_templates = Some(build_templates(&rt.bridge_binary_path));
-        cx.notify();
-    }
-
-    pub fn run_one_click_setup(&mut self, cx: &mut Context<Self>) {
-        let rt = cx.global::<GlobalRuntime>().0.clone();
-        let cfg = self.schedule_cfg(cx);
-        self.wizard_busy = true;
-        let res = run_one_click_setup_from_source(&rt.bridge_binary_path, skills_source(&rt.bundled_skills_dir), &cfg);
-        self.wizard_busy = false;
-        match res {
-            Ok(r) => {
-                self.setup_just_completed = true;
-                self.store.update(cx, |s, cx| {
-                    s.show_toast(format!("一键配置完成！已同步连接、{} 套选品方案与 {} 个定时任务。", r.skills.exported_skills.len(), r.automations.automations.len()), false, false);
-                    cx.notify();
-                });
-                self.refresh_wizard_status(cx);
-                refresh_store(self.store.clone(), cx);
-            }
-            Err(e) => self.store.update(cx, |s, cx| { s.show_toast(format!("一键配置失败：{e}"), true, false); cx.notify(); }),
-        }
-    }
-
-    pub fn apply_mcp_only(&mut self, cx: &mut Context<Self>) {
-        let rt = cx.global::<GlobalRuntime>().0.clone();
-        let res = write_mcp_config(&default_mcp_config_path(), &rt.bridge_binary_path);
-        let msg = res.map(|r| format!("已单独写入连接配置：{}", r.config_path)).unwrap_or_else(|e| format!("写入失败：{e}"));
-        self.store.update(cx, |s, cx| { s.show_toast(msg, false, false); cx.notify(); });
-        self.refresh_wizard_status(cx);
-    }
-
-    pub fn export_skills_only(&mut self, cx: &mut Context<Self>) {
-        let rt = cx.global::<GlobalRuntime>().0.clone();
-        let res = export_skills_from_source(skills_source(&rt.bundled_skills_dir), &default_skills_target_dir());
-        let msg = res.map(|r| format!("已同步 {}（共 {} 个文件）", r.exported_skills.join("、"), r.files_copied)).unwrap_or_else(|e| format!("同步失败：{e}"));
-        self.store.update(cx, |s, cx| { s.show_toast(msg, false, false); cx.notify(); });
-        self.refresh_wizard_status(cx);
-    }
-
-    pub fn write_automations_only(&mut self, cx: &mut Context<Self>) {
-        let cfg = self.schedule_cfg(cx);
-        let res = write_antigravity_automations(&cfg);
-        let msg = res.map(|r| format!("已重新生成 {} 个定时任务文件。", r.automations.len())).unwrap_or_else(|e| format!("写入失败：{e}"));
-        self.store.update(cx, |s, cx| { s.show_toast(msg, false, false); cx.notify(); });
-        self.refresh_wizard_status(cx);
-    }
-
     pub fn load_audit_logs(&mut self, cx: &mut Context<Self>) {
         let filter = self.audit_filter.clone();
         let rt = cx.global::<GlobalRuntime>().0.clone();
@@ -452,6 +386,7 @@ impl SettingsView {
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_hydrated_settings(window, cx);
+        self.sync_wizard_inputs(window, cx);
         let pal = Palette::for_mode(cx.theme().is_dark());
         let section = self.store.read(cx).settings_section;
 

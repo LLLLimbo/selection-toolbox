@@ -414,7 +414,9 @@ impl Render for DeepResearchView {
                                 let title = task.title_zh.as_deref().filter(|s| !s.is_empty()).unwrap_or(&task.title_ru).to_string();
                                 let desc = match task.status.as_str() {
                                     "running" => format!("正在自动分析中：{}（{}%）", step_label(task.step.as_deref()), task.progress_pct),
-                                    "queued" => "任务正在排队中，系统每 10 分钟会自动领取分析。如需插队，可在左侧点击「置顶优先」。".into(),
+                                    "queued" => self.store.read(cx).assistants.as_ref().map(|a| {
+                                        format!("{} {}检查一次队列。可在左侧点击「置顶优先」。", a.active.label(), a.research_frequency())
+                                    }).unwrap_or_else(|| "任务正在排队，可在左侧点击「置顶优先」。".into()),
                                     _ => task.last_error.clone().unwrap_or_else(|| "尚未生成调研报告。".into()),
                                 };
                                 pal.card().max_w(px(700.)).mx_auto().p_8().items_center().gap_3()

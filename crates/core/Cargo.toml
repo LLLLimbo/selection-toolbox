@@ -9,6 +9,7 @@ chrono.workspace = true
 directories.workspace = true
 hex.workspace = true
 hmac.workspace = true
+jiff = "0.2"
 keyring.workspace = true
 rand.workspace = true
 reqwest.workspace = true
@@ -16,6 +17,7 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 sqlx.workspace = true
+tempfile = "3"
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
@@ -26,5 +28,4 @@ uuid.workspace = true
 zstd.workspace = true
 
 [dev-dependencies]
-tempfile = "3"
 wiremock = "0.6"

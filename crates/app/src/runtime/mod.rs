@@ -1,3 +1,4 @@
+pub mod assistants;
 pub mod background;
 pub mod bundled_skills;
 pub mod categories;
