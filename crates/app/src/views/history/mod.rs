@@ -85,7 +85,7 @@ impl HistoryReportsView {
         self.export_res = None;
         cx.notify();
 
-        let rt = cx.global::<GlobalRuntime>().0.clone();
+        let Some(rt) = GlobalRuntime::active(cx) else { return; };
         let tokio = cx.global::<TokioBridge>().clone();
         let rx = tokio.spawn_for_ui(async move { rt.service.get_rec_run_detail(&run_date).await });
 
@@ -124,7 +124,7 @@ impl HistoryReportsView {
         }
         self.exporting = true;
         cx.notify();
-        let rt = cx.global::<GlobalRuntime>().0.clone();
+        let Some(rt) = GlobalRuntime::active(cx) else { return; };
         let tokio = cx.global::<TokioBridge>().clone();
         let store = self.store.clone();
         let rx = tokio.spawn_for_ui(async move {

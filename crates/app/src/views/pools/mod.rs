@@ -82,7 +82,7 @@ impl SelectionPoolsView {
     }
 
     fn update_stage(&mut self, pk: String, stage: &'static str, cx: &mut Context<Self>) {
-        let rt = cx.global::<GlobalRuntime>().0.clone();
+        let Some(rt) = GlobalRuntime::active(cx) else { return; };
         let tokio = cx.global::<TokioBridge>().clone();
         let store = self.store.clone();
         let rx = tokio.spawn_for_ui(async move { rt.service.update_candidate_stage(&pk, stage, None).await });
@@ -103,7 +103,7 @@ impl SelectionPoolsView {
         if dxm.is_empty() && ozon.is_empty() {
             return;
         }
-        let rt = cx.global::<GlobalRuntime>().0.clone();
+        let Some(rt) = GlobalRuntime::active(cx) else { return; };
         let tokio = cx.global::<TokioBridge>().clone();
         let store = self.store.clone();
         let rx = tokio.spawn_for_ui(async move {
@@ -131,7 +131,7 @@ impl SelectionPoolsView {
     }
 
     fn restore_passed(&mut self, pk: String, cx: &mut Context<Self>) {
-        let rt = cx.global::<GlobalRuntime>().0.clone();
+        let Some(rt) = GlobalRuntime::active(cx) else { return; };
         let tokio = cx.global::<TokioBridge>().clone();
         let store = self.store.clone();
         let rx = tokio.spawn_for_ui(async move { rt.service.restore_passed_item(&pk).await });

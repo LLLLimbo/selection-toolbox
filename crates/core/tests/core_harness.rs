@@ -147,7 +147,8 @@ fn test_economics_four_tier_golden_boundaries_and_margin_consistency() {
 async fn test_read_only_device_lock_blocks_writes() {
     let db = Database::open_in_memory().await.unwrap();
     let secrets = Arc::new(MemorySecretStore::new());
-    let service = AppService::new(db, secrets, None);
+    let service = AppService::new(db, secrets, None,
+        ozon_sel_core::session::Session::until(chrono::DateTime::<chrono::Utc>::MAX_UTC));
 
     service.set_read_only_lock(Some(DeviceLockInfo {
         device_id: "dev_other".to_string(),
@@ -184,7 +185,8 @@ async fn test_read_only_device_lock_blocks_writes() {
 async fn test_dianxiaomi_credential_sanitizes_copy_paste_whitespace_on_save_and_load() {
     let db = Database::open_in_memory().await.unwrap();
     let secrets = Arc::new(MemorySecretStore::new());
-    let service = AppService::new(db, secrets.clone(), None);
+    let service = AppService::new(db, secrets.clone(), None,
+        ozon_sel_core::session::Session::until(chrono::DateTime::<chrono::Utc>::MAX_UTC));
 
     // 1. Saving credentials with spaces, newlines, BOM, and zero-width chars sanitizes both keyring and masked_hint
     service
@@ -199,7 +201,7 @@ async fn test_dianxiaomi_credential_sanitizes_copy_paste_whitespace_on_save_and_
         .await
         .unwrap();
 
-    let loaded = service.load_dianxiaomi_credential().unwrap().unwrap();
+    let loaded = service.load_dianxiaomi_credential().await.unwrap().unwrap();
     assert_eq!(loaded.app_id, "f2abc987d43");
     assert_eq!(loaded.app_secret, "sec_123");
     assert_eq!(loaded.access_token, "acc_tok");
@@ -216,7 +218,7 @@ async fn test_dianxiaomi_credential_sanitizes_copy_paste_whitespace_on_save_and_
             r#"{"app_id":" f2legacy9d43","app_secret":" sec_legacy ","access_token":" tok_legacy\n","refresh_token":" ref_legacy ","access_token_expires_at":null,"refresh_token_expires_at":null}"#,
         )
         .unwrap();
-    let healed = service.load_dianxiaomi_credential().unwrap().unwrap();
+    let healed = service.load_dianxiaomi_credential().await.unwrap().unwrap();
     assert_eq!(healed.app_id, "f2legacy9d43");
     assert_eq!(healed.app_secret, "sec_legacy");
     assert_eq!(healed.access_token, "tok_legacy");
@@ -336,7 +338,8 @@ async fn test_configurable_insight_interval_days_and_due_calculation() {
     let db = Database::open_in_memory().await.unwrap();
     let pool = db.pool().clone();
     let secrets = Arc::new(MemorySecretStore::new());
-    let service = AppService::new(db, secrets, None);
+    let service = AppService::new(db, secrets, None,
+        ozon_sel_core::session::Session::until(chrono::DateTime::<chrono::Utc>::MAX_UTC));
 
     // 1. Default settings: insight_interval_days = 7, category_scope_enabled = false
     let defaults = service.get_settings().await.unwrap();

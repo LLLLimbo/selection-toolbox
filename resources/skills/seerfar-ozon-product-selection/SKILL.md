@@ -22,7 +22,7 @@ description: 每日 Ozon 选品：读取 Ozon 选品客户端的设置、排除�
 
 ## 第 0 步：连接客户端，读取上下文
 
-1. 调用 `ping()`。失败或任一步收到 `ASSISTANT_INACTIVE` 时立即结束，不重试、不登录、不上报失败。
+1. 调用 `ping()`。失败或任一步收到 `AUTH_REQUIRED` 或 `ASSISTANT_INACTIVE` 时立即结束，不重试、不登录、不上报失败。
 2. 调用 `get_run_context({purpose: "daily"})` 与 `get_selection_preferences()`，记下：
    - **选品偏好**（来自 `get_selection_preferences()`）：
      - `category_scope_enabled` 与 `target_categories`：若 `category_scope_enabled` 为 `true` 且 `target_categories` 非空，进入**限定类目模式（白名单）**，今天要写入的新推荐总目标 `N = Σ quota`（逐类目按各自 `quota` 选品）；否则走全类目模式，`N = settings.rec_count`；

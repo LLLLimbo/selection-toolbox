@@ -1,11 +1,23 @@
 use auto_launch::AutoLaunchBuilder;
 use std::path::{Path, PathBuf};
 
-pub fn resolve_data_dir() -> PathBuf {
-    if let Some(dirs) = directories::ProjectDirs::from("com", "OzonSelection", "Toolbox") {
-        return dirs.data_local_dir().to_path_buf();
+pub fn app_title() -> &'static str {
+    if cfg!(debug_assertions) {
+        "Ozon 智能选品 · 开发版"
+    } else {
+        "Ozon 智能选品"
     }
-    PathBuf::from("ozon_selection_data")
+}
+
+pub fn resolve_data_dir() -> PathBuf {
+    let root = directories::ProjectDirs::from("com", "OzonSelection", "Toolbox")
+        .map(|dirs| dirs.data_local_dir().to_path_buf())
+        .unwrap_or_else(|| PathBuf::from("ozon_selection_data"));
+    if cfg!(debug_assertions) {
+        root.join("development")
+    } else {
+        root
+    }
 }
 
 pub fn load_or_create_device_id(data_dir: &Path) -> String {
@@ -84,8 +96,7 @@ pub fn resolve_bridge_binary_path() -> PathBuf {
 }
 
 pub fn open_local_path(path: impl AsRef<Path>) -> anyhow::Result<()> {
-    open::that_detached(path.as_ref())
-        .map_err(|e| anyhow::anyhow!("无法打开本地路径：{}", e))
+    open::that_detached(path.as_ref()).map_err(|e| anyhow::anyhow!("无法打开本地路径：{}", e))
 }
 
 pub fn open_external_url(url: &str) -> anyhow::Result<()> {
@@ -93,18 +104,15 @@ pub fn open_external_url(url: &str) -> anyhow::Result<()> {
 }
 
 pub fn send_desktop_notification(title: &str, body: &str) {
-    let title = title.to_string();
-    let body = body.to_string();
-    std::thread::spawn(move || {
-        if let Err(e) = notify_rust::Notification::new()
-            .summary(&title)
-            .body(&body)
-            .appname("OzonSelection")
-            .show()
-        {
-            tracing::debug!("Desktop notification failed: {e}");
-        }
-    });
+    if notify_rust::Notification::new()
+        .summary(title)
+        .body(body)
+        .appname("OzonSelection")
+        .show()
+        .is_err()
+    {
+        tracing::debug!("Desktop notification failed");
+    }
 }
 
 pub fn apply_autostart(enabled: bool) -> anyhow::Result<()> {
@@ -112,7 +120,11 @@ pub fn apply_autostart(enabled: bool) -> anyhow::Result<()> {
     let exe_str = exe.to_string_lossy().to_string();
     let mut builder = AutoLaunchBuilder::new();
     builder
-        .set_app_name("OzonSelection")
+        .set_app_name(if cfg!(debug_assertions) {
+            "OzonSelectionDev"
+        } else {
+            "OzonSelection"
+        })
         .set_app_path(&exe_str)
         .set_args(&["--minimized"]);
     #[cfg(target_os = "macos")]

@@ -1,4 +1,5 @@
 use gpui_kit::Global;
+use ozon_sel_core::session::Session;
 use std::future::Future;
 use std::sync::Arc;
 use tokio::runtime::{Builder, Handle, Runtime};
@@ -11,6 +12,7 @@ use tokio::sync::oneshot;
 #[derive(Clone)]
 pub struct TokioBridge {
     runtime: Arc<Runtime>,
+    session: Option<Session>,
 }
 
 impl Global for TokioBridge {}
@@ -24,6 +26,7 @@ impl TokioBridge {
             .build()?;
         Ok(Self {
             runtime: Arc::new(runtime),
+            session: None,
         })
     }
 
@@ -31,8 +34,11 @@ impl TokioBridge {
         self.runtime.handle().clone()
     }
 
-    pub fn block_on<F: Future>(&self, future: F) -> F::Output {
-        self.runtime.block_on(future)
+    pub fn for_session(&self, session: &Session) -> Self {
+        Self {
+            runtime: self.runtime.clone(),
+            session: Some(session.clone()),
+        }
     }
 
     /// Spawns a Tokio future and returns a runtime-agnostic `oneshot::Receiver`
@@ -43,9 +49,13 @@ impl TokioBridge {
         T: Send + 'static,
     {
         let (tx, rx) = oneshot::channel();
+        let Some(session) = self.session.clone() else {
+            return rx;
+        };
         self.runtime.spawn(async move {
-            let output = future.await;
-            let _ = tx.send(output);
+            if let Ok(output) = session.run(future).await {
+                let _ = tx.send(output);
+            }
         });
         rx
     }

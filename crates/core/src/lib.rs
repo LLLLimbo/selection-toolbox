@@ -12,6 +12,8 @@ pub mod images;
 pub mod integrations;
 pub mod models;
 pub mod service;
+pub mod session;
+pub mod workspace;
 
 use std::fs;
 use std::path::Path;

@@ -177,7 +177,8 @@ mod tests {
     async fn test_antigravity_server_discover_before_and_after_initialize() {
         let db = Database::open_in_memory().await.unwrap();
         let secrets = Arc::new(MemorySecretStore::new());
-        let service = ozon_sel_core::service::AppService::new(db, secrets, None);
+        let service = ozon_sel_core::service::AppService::new(db, secrets, None,
+            ozon_sel_core::session::Session::until(chrono::DateTime::<chrono::Utc>::MAX_UTC));
         let server = OzonSelectionMcpServer::new(Arc::new(DirectToolExecutor::new(service)));
 
         let (mut client_write, srv_read) = tokio::io::duplex(64 * 1024);

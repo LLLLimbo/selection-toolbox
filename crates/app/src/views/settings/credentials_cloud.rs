@@ -24,6 +24,15 @@ pub fn render_credentials_section(
         .max_w(px(640.))
         .mx_auto()
         .gap_5()
+        .when_some(crate::login::account_label(cx), |el, account| {
+            el.child(
+                pal.card().p_5().gap_1()
+                    .child(div().text_xs().text_color(pal.text_secondary).child("本机工作区 · Google 登录"))
+                    .child(div().text_size(px(16.)).font_semibold().child(account))
+                    .child(div().text_size(px(12.5)).text_color(pal.text_secondary)
+                        .child("退出登录后，自动选品和同步将暂停。使用此账号重新登录即可继续。"))
+            )
+        })
         .child(div().text_size(px(18.)).font_semibold().child("凭证与系统钥匙串"))
         .child(div().text_size(px(12.5)).text_color(pal.text_secondary).child(
             "所有明文凭证均保存在操作系统钥匙串（macOS Keychain / Windows 凭据管理器），绝不写入本地数据库或日志。店小秘仅保存开放平台密钥与 Token，不保存账号密码。",
@@ -123,7 +132,7 @@ pub fn render_credentials_section(
                         )),
                 )
                 .child(div().text_xs().text_color(pal.text_secondary).child(
-                    "客户端已内置 Google OAuth 桌面应用凭证，仅申请应用专属隐藏目录（drive.appdata）与报告归档（drive.file）权限，点击下方按钮一键登录即可自动完成授权。",
+                    "单独授权 Google Drive 后，可备份选品库和归档报告。云盘账号可以与工具箱账号不同，退出工具箱会暂停同步并保留授权。",
                 ))
                 .child(
                     h_flex().gap_2()
@@ -131,7 +140,7 @@ pub fn render_credentials_section(
                             div().id("gd-connect").px_4().py_2().rounded_xl().bg(pal.accent_emerald).text_color(rgb(0xffffff))
                                 .text_size(px(12.5)).font_semibold().cursor_pointer().hover(|s| s.opacity(0.88))
                                 .on_click(cx.listener(|this, _, _, cx| this.connect_google_drive(cx)))
-                                .child(if gd_ok { "重新授权 Google Drive" } else { "一键登录 Google Drive" }),
+                                .child(if gd_ok { "重新授权 Google Drive" } else { "授权 Google Drive" }),
                         )
                         .when(gd_ok, |el| {
                             el.child(
@@ -180,11 +189,14 @@ pub fn render_cloud_section(
                 } else {
                     view.snapshots.iter().enumerate().map(|(i, s)| {
                         let fid = s.file_id.clone();
+                        let legacy = view.legacy_snapshot.as_ref() == Some(&fid);
                         h_flex()
                             .justify_between().items_center().px_3p5().py_2p5().rounded_xl().bg(pal.pill_bg).text_size(px(12.5))
                             .child(
                                 v_flex()
                                     .child(div().font_medium().child(s.name.clone()))
+                                    .when(legacy, |el| el.child(div().text_xs().text_color(pal.accent_amber)
+                                        .child("旧备份无账号信息。确认来源后，将替换本机数据并绑定到当前账号。")))
                                     .child(div().text_size(px(11.)).text_color(pal.text_muted).child(format!(
                                         "{} · {}",
                                         s.created_time.chars().take(19).collect::<String>().replace('T', " "),
@@ -196,7 +208,7 @@ pub fn render_cloud_section(
                                     .bg(pal.pill_active).border_1().border_color(pal.border_subtle)
                                     .text_xs().text_color(pal.accent_blue).cursor_pointer()
                                     .on_click(cx.listener(move |this, _, _, cx| this.restore_snapshot(fid.clone(), cx)))
-                                    .child("恢复此快照"),
+                                    .child(if legacy { "确认导入旧备份" } else { "恢复此快照" }),
                             )
                             .into_any_element()
                     }).collect()

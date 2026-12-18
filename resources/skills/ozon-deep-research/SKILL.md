@@ -24,7 +24,7 @@ description: 对 Ozon 选品客户端队列里的单个商品做深度调研：�
 
 ## 第 0 步：拿锁，领任务
 
-1. 调用 `ping()`。失败或任一步收到 `ASSISTANT_INACTIVE` 时立即结束，不重试、不登录、不上报失败。
+1. 调用 `ping()`。失败或任一步收到 `AUTH_REQUIRED` 或 `ASSISTANT_INACTIVE` 时立即结束，不重试、不登录、不上报失败。
 2. 生成本次运行的标识：`worker_id = "research-" + 随机 UUID`。本轮所有领取、续锁与释放使用同一个标识。
 3. 调用 `acquire_session_lock({system: "seerfar", holder: worker_id, ttl_seconds: 2700})`。返回 `LOCK_HELD` 时立即结束，什么也不做。
 4. 调用 `claim_research_task({worker_id, lease_seconds: 900})`。返回 `null` 时，释放锁后结束。

@@ -51,6 +51,8 @@ jobs:
           cargo test -p ozon-selection-app -- --nocapture
       - name: Build release binaries (desktop app + MCP sidecar)
         env:
+          LOGTO_ISSUER: ${{ vars.LOGTO_ISSUER }}
+          LOGTO_APP_ID: ${{ vars.LOGTO_APP_ID }}
           GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
           GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
         run: cargo build --release -p ozon-selection-app -p ozon-sel-mcp

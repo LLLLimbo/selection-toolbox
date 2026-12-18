@@ -59,10 +59,13 @@ pub enum AppEvent {
     GoogleDriveConnected {
         email: Option<String>,
     },
+    DeviceLockChanged,
 }
 
 #[derive(Clone)]
 pub struct AppService {
+    session: crate::session::Session,
+    desktop_run: String,
     db: Database,
     secrets: Arc<dyn SecretStore>,
     images: Option<ImageCache>,
@@ -76,9 +79,12 @@ impl AppService {
         db: Database,
         secrets: Arc<dyn SecretStore>,
         images: Option<ImageCache>,
+        session: crate::session::Session,
     ) -> Self {
         let (events, _) = broadcast::channel(256);
         Self {
+            session,
+            desktop_run: Uuid::new_v4().to_string(),
             db,
             secrets,
             images,
@@ -92,8 +98,8 @@ impl AppService {
         &self.db
     }
 
-    pub fn secrets(&self) -> &Arc<dyn SecretStore> {
-        &self.secrets
+    pub fn session(&self) -> &crate::session::Session {
+        &self.session
     }
 
     pub fn images(&self) -> Option<&ImageCache> {
@@ -105,12 +111,20 @@ impl AppService {
     }
 
     pub fn emit(&self, ev: AppEvent) {
-        let _ = self.events.send(ev);
+        if self.session.active() {
+            let _ = self.events.send(ev);
+        }
     }
 
     pub fn set_read_only_lock(&self, lock: Option<DeviceLockInfo>) {
         if let Ok(mut g) = self.read_only_lock.write() {
+            let changed = g.as_ref().map(|info| &info.device_id)
+                != lock.as_ref().map(|info| &info.device_id);
             *g = lock;
+            drop(g);
+            if changed {
+                self.emit(AppEvent::DeviceLockChanged);
+            }
         }
     }
 
@@ -118,7 +132,12 @@ impl AppService {
         self.read_only_lock.read().ok().and_then(|g| g.clone())
     }
 
-    fn ensure_writable(&self) -> CoreResult<()> {
+    pub fn drive_unverified(&self) -> bool {
+        self.get_read_only_lock().is_some_and(|l| l.is_other_device && l.device_id.is_empty())
+    }
+
+    pub fn ensure_writable(&self) -> CoreResult<()> {
+        self.session.check()?;
         if let Some(lock) = self.get_read_only_lock() {
             if lock.is_other_device {
                 return Err(CoreError::ReadOnly(format!(
@@ -142,6 +161,7 @@ impl AppService {
         result: &str,
         detail: Option<&str>,
     ) -> CoreResult<()> {
+        self.session.check()?;
         let ts = Utc::now().to_rfc3339();
         sqlx::query(
             "INSERT INTO audit_log (ts, caller, tool_name, target, result, detail) VALUES (?, ?, ?, ?, ?, ?)",
@@ -197,6 +217,7 @@ impl AppService {
         tool_filter: Option<&str>,
         limit: i64,
     ) -> CoreResult<Vec<AuditLogEntry>> {
+        self.session.check()?;
         let rows = if let Some(tf) = tool_filter {
             sqlx::query(
                 "SELECT id, ts, caller, tool_name, target, result, detail FROM audit_log WHERE tool_name = ? ORDER BY id DESC LIMIT ?",
@@ -233,6 +254,7 @@ impl AppService {
     // ============================================================
 
     pub async fn get_settings(&self) -> CoreResult<AppSettings> {
+        self.session.check()?;
         let row: Option<(String,)> =
             sqlx::query_as("SELECT value_json FROM settings WHERE key = 'app_settings'")
                 .fetch_optional(self.db.pool())
@@ -282,8 +304,7 @@ impl AppService {
             ));
         }
         let hint = mask_secret(&cred.username);
-        self.secrets
-            .set_secret(KEY_SEERFAR, &serde_json::to_string(&cred)?)?;
+        self.save_secret(KEY_SEERFAR, serde_json::to_string(&cred)?).await?;
         let now = Utc::now().to_rfc3339();
         sqlx::query(
             r#"INSERT INTO credentials_meta (system, configured, masked_hint, password_updated_at, updated_at)
@@ -321,8 +342,7 @@ impl AppService {
             cred.refresh_token_expires_at = Some((now + Duration::days(365)).to_rfc3339());
         }
         let hint = mask_secret(&cred.app_id);
-        self.secrets
-            .set_secret(KEY_DIANXIAOMI, &serde_json::to_string(&cred)?)?;
+        self.save_secret(KEY_DIANXIAOMI, serde_json::to_string(&cred)?).await?;
         let now_s = now.to_rfc3339();
         sqlx::query(
             r#"INSERT INTO credentials_meta (system, configured, masked_hint, token_expires_at, refresh_token_expires_at, updated_at)
@@ -344,14 +364,18 @@ impl AppService {
     }
 
     pub async fn save_google_drive_credential(&self, cred: GoogleDriveCredential) -> CoreResult<()> {
+        // Reauthorization can repair an expired Drive grant. Do not modify
+        // the business database until the device lock can be checked again.
+        if self.drive_unverified() {
+            return self.save_secret(KEY_GOOGLE_DRIVE, serde_json::to_string(&cred)?).await;
+        }
         self.ensure_writable()?;
         let hint = cred
             .account_email
             .as_deref()
             .map(mask_secret)
             .unwrap_or_else(|| mask_secret(&cred.client_id));
-        self.secrets
-            .set_secret(KEY_GOOGLE_DRIVE, &serde_json::to_string(&cred)?)?;
+        self.save_secret(KEY_GOOGLE_DRIVE, serde_json::to_string(&cred)?).await?;
         let now_s = Utc::now().to_rfc3339();
         sqlx::query(
             r#"INSERT INTO credentials_meta (system, configured, masked_hint, token_expires_at, updated_at)
@@ -370,8 +394,19 @@ impl AppService {
         Ok(())
     }
 
-    pub fn load_dianxiaomi_credential(&self) -> CoreResult<Option<DianxiaomiCredential>> {
-        match self.secrets.get_secret(KEY_DIANXIAOMI)? {
+    async fn save_secret(&self, key: &'static str, encoded: String) -> CoreResult<()> {
+        let vault = self.secrets.clone();
+        self.session.blocking(move || vault.set_secret(key, &encoded)).await?;
+        self.session.check()
+    }
+
+    async fn load_secret(&self, key: &'static str) -> CoreResult<Option<String>> {
+        let vault = self.secrets.clone();
+        self.session.blocking(move || vault.get_secret(key)).await
+    }
+
+    pub async fn load_dianxiaomi_credential(&self) -> CoreResult<Option<DianxiaomiCredential>> {
+        match self.load_secret(KEY_DIANXIAOMI).await? {
             Some(raw) => Ok(Some(
                 serde_json::from_str::<DianxiaomiCredential>(&raw)?.sanitized(),
             )),
@@ -379,8 +414,8 @@ impl AppService {
         }
     }
 
-    pub fn load_google_drive_credential(&self) -> CoreResult<Option<GoogleDriveCredential>> {
-        match self.secrets.get_secret(KEY_GOOGLE_DRIVE)? {
+    pub async fn load_google_drive_credential(&self) -> CoreResult<Option<GoogleDriveCredential>> {
+        match self.load_secret(KEY_GOOGLE_DRIVE).await? {
             Some(raw) => Ok(Some(serde_json::from_str(&raw)?)),
             None => Ok(None),
         }
@@ -394,7 +429,9 @@ impl AppService {
             "google_drive" => KEY_GOOGLE_DRIVE,
             _ => return Err(CoreError::Validation(format!("Unknown system: {system}"))),
         };
-        self.secrets.delete_secret(key)?;
+        let vault = self.secrets.clone();
+        self.session.blocking(move || vault.delete_secret(key)).await?;
+        self.session.check()?;
         sqlx::query("DELETE FROM credentials_meta WHERE system = ?")
             .bind(system)
             .execute(self.db.pool())
@@ -403,6 +440,7 @@ impl AppService {
     }
 
     pub async fn list_credential_statuses(&self) -> CoreResult<Vec<CredentialStatusItem>> {
+        self.session.check()?;
         let rows = sqlx::query(
             "SELECT system, configured, masked_hint, token_expires_at, refresh_token_expires_at, password_updated_at, updated_at FROM credentials_meta",
         )
@@ -473,6 +511,7 @@ impl AppService {
     // ============================================================
 
     pub async fn ping(&self, caller: &str) -> CoreResult<PingResponse> {
+        self.session.check()?;
         let _one: (i64,) = sqlx::query_as("SELECT 1").fetch_one(self.db.pool()).await?;
         let _ = self.log_audit(caller, "ping", None, "ok", None).await;
         Ok(PingResponse {
@@ -487,6 +526,7 @@ impl AppService {
     // ============================================================
 
     pub async fn get_run_context(&self, purpose: &str, caller: &str) -> CoreResult<RunContextResponse> {
+        self.session.check()?;
         if purpose != "daily" && purpose != "research" {
             return Err(CoreError::Validation(
                 "purpose must be 'daily' or 'research'".to_string(),
@@ -695,6 +735,7 @@ impl AppService {
         system: &str,
         caller: &str,
     ) -> CoreResult<CredentialResponse> {
+        self.session.check()?;
         // Section 8.1: ONLY Seerfar may ever be dispatched to Agent!
         if system != "seerfar" {
             let _ = self
@@ -711,7 +752,7 @@ impl AppService {
             )));
         }
 
-        let raw = self.secrets.get_secret(KEY_SEERFAR)?.ok_or_else(|| {
+        let raw = self.load_secret(KEY_SEERFAR).await?.ok_or_else(|| {
             CoreError::NotFound("Seerfar credential is not configured in keychain".to_string())
         })?;
         let cred: SeerfarCredential = serde_json::from_str(&raw)?;
@@ -730,6 +771,7 @@ impl AppService {
             caller: caller.to_string(),
         });
 
+        self.session.check()?;
         Ok(CredentialResponse {
             username: cred.username,
             password: cred.password,
@@ -790,12 +832,13 @@ impl AppService {
         }
 
         sqlx::query(
-            r#"INSERT INTO session_locks (system, holder, until_epoch, updated_at)
-               VALUES (?, ?, ?, ?)
+            r#"INSERT INTO session_locks (system, holder, until_epoch, updated_at, desktop_run)
+               VALUES (?, ?, ?, ?, ?)
                ON CONFLICT(system) DO UPDATE SET
                  research_claims = CASE WHEN holder = excluded.holder AND until_epoch >= ?
                      THEN research_claims ELSE 0 END,
                  holder = excluded.holder,
+                 desktop_run = excluded.desktop_run,
                  until_epoch = excluded.until_epoch,
                  updated_at = excluded.updated_at"#,
         )
@@ -803,6 +846,7 @@ impl AppService {
         .bind(holder)
         .bind(until_epoch)
         .bind(&now_s)
+        .bind(&self.desktop_run)
         .bind(now)
         .execute(&mut *tx)
         .await?;
@@ -825,6 +869,7 @@ impl AppService {
         holder: &str,
         caller: &str,
     ) -> CoreResult<bool> {
+        self.ensure_writable()?;
         let res = sqlx::query("DELETE FROM session_locks WHERE system = ? AND holder = ?")
             .bind(system)
             .bind(holder)
@@ -1627,6 +1672,7 @@ impl AppService {
     /// Background reaper: returns expired running tasks to `queued` (or `failed` if attempts >= 3)
     /// and cleans expired session locks.
     pub async fn reap_expired_leases(&self) -> CoreResult<u64> {
+        self.ensure_writable()?;
         let now = Utc::now().timestamp();
         let now_s = Utc::now().to_rfc3339();
 
@@ -1679,6 +1725,7 @@ impl AppService {
         limit: usize,
         caller: &str,
     ) -> CoreResult<Vec<InventoryMatchResult>> {
+        self.session.check()?;
         let tokens = extract_search_tokens(&[query_zh, query_ru, query_en]);
         if tokens.is_empty() && category.map(|c| c.trim().is_empty()).unwrap_or(true) {
             return Err(CoreError::Validation(
@@ -1819,6 +1866,7 @@ impl AppService {
         days: i64,
         caller: &str,
     ) -> CoreResult<ProductHistoryResponse> {
+        self.session.check()?;
         let since = (Utc::now().date_naive() - Duration::days(days.clamp(1, 1095)))
             .format("%Y-%m-%d")
             .to_string();
@@ -1906,6 +1954,7 @@ impl AppService {
     // ============================================================
 
     pub async fn get_calibration(&self) -> CoreResult<CalibrationData> {
+        self.session.check()?;
         let rows = sqlx::query(
             r#"SELECT COALESCE(f.category, 'General') AS cat,
                       COUNT(DISTINCT f.order_id) AS orders,
@@ -1943,6 +1992,7 @@ impl AppService {
     }
 
     pub async fn get_feedback_summary(&self) -> CoreResult<FeedbackSummary> {
+        self.session.check()?;
         let dev_summary = self.get_developed_pool_summary().await?;
 
         // Aggregate hit rates by tier, category, price band
@@ -2161,6 +2211,7 @@ impl AppService {
     // ============================================================
 
     pub async fn get_today_queue(&self) -> CoreResult<TodayQueueResponse> {
+        self.session.check()?;
         let settings = self.get_settings().await?;
         let fx = settings.economics.fx_rub_per_cny.max(0.01);
 
@@ -2311,6 +2362,7 @@ impl AppService {
     // ============================================================
 
     pub async fn list_rec_runs(&self, limit: i64) -> CoreResult<Vec<RecRunSummary>> {
+        self.session.check()?;
         let rows = sqlx::query(
             r#"SELECT run_id, run_date, requested, actual_count, skill_version, status, insight_json, created_at
                FROM rec_runs
@@ -2392,6 +2444,7 @@ impl AppService {
     }
 
     pub async fn get_rec_run_detail(&self, run_date: &str) -> CoreResult<RecRunDetailResponse> {
+        self.session.check()?;
         let settings = self.get_settings().await?;
         let fx = settings.economics.fx_rub_per_cny.max(0.01);
 
@@ -2474,6 +2527,7 @@ impl AppService {
     }
 
     pub async fn list_insight_history(&self, limit: i64) -> CoreResult<Vec<InsightHistoryEntry>> {
+        self.session.check()?;
         let rows = sqlx::query(
             r#"SELECT run_id, run_date, insight_json, created_at
                FROM rec_runs
@@ -2512,6 +2566,7 @@ impl AppService {
     }
 
     pub async fn list_passed_pool(&self, limit: i64) -> CoreResult<Vec<PassedPoolItem>> {
+        self.session.check()?;
         let rows = sqlx::query(
             r#"SELECT d.product_key, d.reason_code, d.reason_note, d.decided_at,
                       d.price_rub_at_decision, d.sales_30d_at_decision,
@@ -2579,6 +2634,7 @@ impl AppService {
     }
 
     pub async fn list_latest_research_reports(&self) -> CoreResult<Vec<ResearchReportView>> {
+        self.session.check()?;
         let rows = sqlx::query(
             r#"SELECT r.report_id, r.task_id, r.product_key, r.version, r.verdict,
                       r.verdict_label, r.one_liner, r.report_json, r.markdown,
@@ -2626,6 +2682,7 @@ impl AppService {
         run_date: &str,
         output_dir: &Path,
     ) -> CoreResult<HtmlExportResult> {
+        self.session.check()?;
         let detail = self.get_rec_run_detail(run_date).await?;
         let settings = self.get_settings().await?;
 
@@ -2865,6 +2922,7 @@ impl AppService {
     // ============================================================
 
     pub async fn list_research_tasks(&self) -> CoreResult<Vec<ResearchTaskView>> {
+        self.session.check()?;
         let rows = sqlx::query(
             r#"SELECT t.task_id, t.product_key, t.sku, t.title_ru, p.title_zh,
                       t.core_keyword_ru, t.status, t.priority, t.step, t.progress_pct,
@@ -2970,6 +3028,7 @@ impl AppService {
         &self,
         product_key: &str,
     ) -> CoreResult<Vec<ResearchReportView>> {
+        self.session.check()?;
         let rows = sqlx::query(
             "SELECT report_id, task_id, product_key, version, verdict, verdict_label, one_liner, report_json, markdown, is_orphan_draft, created_at FROM research_reports WHERE product_key = ? ORDER BY is_orphan_draft ASC, version DESC, created_at DESC",
         )
@@ -3001,6 +3060,7 @@ impl AppService {
     // ============================================================
 
     pub async fn list_watch_pool(&self) -> CoreResult<Vec<WatchPoolItem>> {
+        self.session.check()?;
         let settings = self.get_settings().await?;
         let decisions = self.fetch_latest_active_decisions().await?;
         let mut out = Vec::new();
@@ -3067,6 +3127,7 @@ impl AppService {
     }
 
     pub async fn list_candidate_pool(&self) -> CoreResult<Vec<CandidatePoolItem>> {
+        self.session.check()?;
         let rows = sqlx::query(
             r#"SELECT d.product_key, p.sku, p.title_zh, p.title_ru, d.stage,
                       d.purchase_ceiling_cny, d.reference_cost_cny, d.predicted_margin_pct,
@@ -3163,6 +3224,7 @@ impl AppService {
     }
 
     pub async fn get_developed_pool_summary(&self) -> CoreResult<DevelopedPoolSummary> {
+        self.session.check()?;
         let rows = sqlx::query(
             r#"SELECT d.product_key, p.sku, p.title_zh, p.title_ru, d.stage,
                       d.dxm_sku_code, d.ozon_product_id, d.predicted_sales_30d,
@@ -3373,6 +3435,7 @@ impl AppService {
     // ============================================================
 
     pub async fn get_system_health(&self) -> CoreResult<SystemHealthStatus> {
+        self.session.check()?;
         let now = Utc::now();
         let mut warnings = Vec::new();
         let mut crons = Vec::new();
@@ -3477,6 +3540,7 @@ impl AppService {
     }
 
     pub async fn record_drive_backup_result(&self, ok: bool) -> CoreResult<()> {
+        self.ensure_writable()?;
         let now = Utc::now().to_rfc3339();
         if ok {
             sqlx::query(
@@ -3812,7 +3876,7 @@ mod tests {
     async fn setup_service() -> AppService {
         let db = Database::open_in_memory().await.unwrap();
         let secrets = Arc::new(MemorySecretStore::new());
-        AppService::new(db, secrets, None)
+        AppService::new(db, secrets, None, crate::session::Session::until(chrono::DateTime::<chrono::Utc>::MAX_UTC))
     }
 
     fn sample_rec_item(sku: &str, title_zh: &str) -> RecItemInput {

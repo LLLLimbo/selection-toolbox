@@ -20,21 +20,31 @@ impl Database {
     /// Opens a file-backed SQLite database in WAL mode, takes a pre-migration backup if the file already exists,
     /// and runs embedded forward-only migrations.
     pub async fn open(db_path: impl AsRef<Path>) -> CoreResult<Self> {
-        let path = db_path.as_ref().to_path_buf();
+        Self::open_file(db_path.as_ref(), true).await
+    }
+
+    pub(crate) async fn open_file(db_path: &Path, backup: bool) -> CoreResult<Self> {
+        let path = db_path.to_path_buf();
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
 
         // Pre-migration safety backup if existing database is non-empty
-        if path.exists() && fs::metadata(&path).map(|m| m.len() > 0).unwrap_or(false) {
+        if backup && path.try_exists()? && fs::metadata(&path)?.len() > 0 {
             if let Some(parent) = path.parent() {
                 let backups_dir = parent.join("pre_migration_backups");
-                let _ = fs::create_dir_all(&backups_dir);
-                let stamp = Utc::now().format("%Y%m%dT%H%M%SZ");
+                fs::create_dir_all(&backups_dir)?;
+                let stamp = Utc::now().format("%Y%m%dT%H%M%S%.9fZ");
                 let backup_file = backups_dir.join(format!("ozon_selection_{stamp}.db.bak"));
-                if !backup_file.exists() {
-                    let _ = fs::copy(&path, &backup_file);
-                }
+                // Include committed WAL pages in the safety copy.
+                use sqlx::{Connection, SqliteConnection};
+                let opts = SqliteConnectOptions::new().filename(&path).read_only(true);
+                let mut source = SqliteConnection::connect_with(&opts).await?;
+                sqlx::query("VACUUM INTO ?")
+                    .bind(backup_file.to_string_lossy().as_ref())
+                    .execute(&mut source)
+                    .await?;
+                source.close().await?;
             }
         }
 
@@ -53,10 +63,7 @@ impl Database {
 
         let migrator = sqlx::migrate!("./migrations");
         reconcile_eol_migration_checksums(&pool, &migrator).await?;
-        migrator
-            .run(&pool)
-            .await
-            .map_err(|e| CoreError::Internal(format!("Migration failed: {e}")))?;
+        migrator.run(&pool).await.map_err(sqlx::Error::from)?;
 
         Ok(Self {
             pool,
@@ -77,10 +84,7 @@ impl Database {
 
         let migrator = sqlx::migrate!("./migrations");
         reconcile_eol_migration_checksums(&pool, &migrator).await?;
-        migrator
-            .run(&pool)
-            .await
-            .map_err(|e| CoreError::Internal(format!("Migration failed: {e}")))?;
+        migrator.run(&pool).await.map_err(sqlx::Error::from)?;
 
         Ok(Self {
             pool,
@@ -94,6 +98,26 @@ impl Database {
 
     pub fn path(&self) -> Option<&Path> {
         self.db_path.as_deref()
+    }
+
+    /// Called after closing the workspace pool, before moving a SQLite file.
+    /// A read-only connection or a previous crash can leave a persistent WAL.
+    /// Never remove a WAL to force a restore past an active reader/writer.
+    pub async fn checkpoint_for_restore(path: &Path) -> CoreResult<()> {
+        use sqlx::{Connection, SqliteConnection};
+        let opts = SqliteConnectOptions::new().filename(path)
+            .create_if_missing(false).busy_timeout(Duration::from_secs(5));
+        let mut conn = SqliteConnection::connect_with(&opts).await?;
+        let (busy, _, _): (i64, i64, i64) = sqlx::query_as("PRAGMA wal_checkpoint(TRUNCATE)")
+            .fetch_one(&mut conn).await?;
+        conn.close().await?;
+        let mut wal = path.as_os_str().to_os_string();
+        wal.push("-wal");
+        let wal = PathBuf::from(wal);
+        if busy != 0 || (wal.try_exists()? && wal.metadata()?.len() > 0) {
+            return Err(CoreError::Conflict("数据库仍在使用，无法安全替换。".into()));
+        }
+        Ok(())
     }
 
     /// Creates a consistent SQLite snapshot via `VACUUM INTO` and compresses it with zstd.

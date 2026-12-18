@@ -51,7 +51,8 @@ async fn read_json_line(
 async fn setup_service() -> AppService {
     let db = Database::open_in_memory().await.unwrap();
     let secrets = Arc::new(MemorySecretStore::new());
-    AppService::new(db, secrets, None)
+    AppService::new(db, secrets, None,
+        ozon_sel_core::session::Session::until(chrono::DateTime::<chrono::Utc>::MAX_UTC))
 }
 
 #[tokio::test]

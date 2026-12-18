@@ -27,7 +27,7 @@ pub fn resolve_product_image(
     remote_url: Option<&str>,
     cx: &mut App,
 ) -> Option<PathBuf> {
-    let rt = cx.global::<GlobalRuntime>().0.clone();
+    let rt = GlobalRuntime::active(cx)?;
 
     if let Some(c) = cached_path.filter(|s| !s.trim().is_empty()) {
         let p = rt

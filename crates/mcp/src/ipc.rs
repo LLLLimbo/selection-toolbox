@@ -1,6 +1,7 @@
-use ozon_sel_core::integrations::Assistant;
-use crate::dispatcher::dispatch_tool;
+use crate::dispatcher::{dispatch_tool, login_required, McpAccess};
 use ozon_sel_core::error::{CoreError, CoreResult};
+use ozon_sel_core::integrations::Assistant;
+#[cfg(test)]
 use ozon_sel_core::service::AppService;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -31,14 +32,17 @@ pub struct IpcResponse {
 /// - macOS / Linux: `<app_data_dir>/ozon-selection-mcp.sock` (0600 permissions)
 /// - Windows: `\\.\pipe\ozon-selection-mcp-<username>`
 pub fn default_ipc_endpoint() -> String {
+    let suffix = if cfg!(debug_assertions) { "-dev" } else { "" };
     #[cfg(unix)]
     {
         if let Some(dirs) = directories::ProjectDirs::from("com", "OzonSelection", "Toolbox") {
-            let p = dirs.data_local_dir().join("ozon-selection-mcp.sock");
+            let p = dirs
+                .data_local_dir()
+                .join(format!("ozon-selection-mcp{suffix}.sock"));
             return p.to_string_lossy().to_string();
         }
         let mut p = std::env::temp_dir();
-        p.push("ozon-selection-mcp.sock");
+        p.push(format!("ozon-selection-mcp{suffix}.sock"));
         p.to_string_lossy().to_string()
     }
     #[cfg(windows)]
@@ -48,15 +52,12 @@ pub fn default_ipc_endpoint() -> String {
             .chars()
             .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
             .collect();
-        format!(r"\\.\pipe\ozon-selection-mcp-{safe_user}")
+        format!(r"\\.\pipe\ozon-selection-mcp-{safe_user}{suffix}")
     }
 }
 
-async fn handle_ipc_stream<S>(
-    stream: S,
-    service: AppService,
-    expected_token: String,
-) where
+async fn handle_ipc_stream<S>(stream: S, access: McpAccess, expected_token: String)
+where
     S: AsyncRead + AsyncWrite + Unpin,
 {
     let (reader, mut writer) = tokio::io::split(stream);
@@ -66,12 +67,22 @@ async fn handle_ipc_stream<S>(
         if line.trim().is_empty() {
             continue;
         }
-        let resp = match serde_json::from_str::<IpcRequest>(&line) {
+        let mut admitted = None;
+        let mut resp = match serde_json::from_str::<IpcRequest>(&line) {
             Ok(req) => {
                 if !constant_time_eq(req.token.as_bytes(), expected_token.as_bytes()) {
-                    let _ = service
-                        .log_audit(&req.caller, &req.tool, None, "denied", Some("Invalid IPC token"))
-                        .await;
+                    if let Some(service) = access.current() {
+                        let _ = service
+                            .session()
+                            .run(service.log_audit(
+                                "ipc",
+                                "authenticate",
+                                None,
+                                "denied",
+                                Some("Invalid IPC token"),
+                            ))
+                            .await;
+                    }
                     IpcResponse {
                         ok: false,
                         payload: json!({
@@ -81,12 +92,18 @@ async fn handle_ipc_stream<S>(
                             }
                         }),
                     }
-                } else {
+                } else if let Some(service) = access.current() {
+                    admitted = Some(service.session().clone());
                     let result = dispatch_tool(&service, &req.tool, req.args, &req.caller).await;
                     let is_ok = result.get("error").is_none();
                     IpcResponse {
                         ok: is_ok,
                         payload: result,
+                    }
+                } else {
+                    IpcResponse {
+                        ok: false,
+                        payload: login_required(),
                     }
                 }
             }
@@ -98,6 +115,12 @@ async fn handle_ipc_stream<S>(
             },
         };
 
+        if admitted.is_some_and(|s| !s.active()) {
+            resp = IpcResponse {
+                ok: false,
+                payload: login_required(),
+            };
+        }
         if let Ok(mut encoded) = serde_json::to_string(&resp) {
             encoded.push('\n');
             if writer.write_all(encoded.as_bytes()).await.is_err() {
@@ -119,16 +142,17 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
-/// Runs the local IPC server inside the Tauri desktop app process.
+/// Runs the local IPC server inside the desktop app process.
 #[cfg(unix)]
 pub async fn run_ipc_server(
     endpoint: String,
-    service: AppService,
+    service: impl Into<McpAccess>,
     expected_token: String,
 ) -> CoreResult<()> {
     use std::os::unix::fs::PermissionsExt;
     use tokio::net::UnixListener;
 
+    let service = service.into();
     let path = PathBuf::from(&endpoint);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -159,16 +183,20 @@ pub async fn run_ipc_server(
     }
 }
 
-/// Runs the Windows Named Pipe IPC server inside the Tauri desktop app process.
+/// Runs the Windows Named Pipe IPC server inside the desktop app process.
 #[cfg(windows)]
 pub async fn run_ipc_server(
     endpoint: String,
-    service: AppService,
+    service: impl Into<McpAccess>,
     expected_token: String,
 ) -> CoreResult<()> {
     use tokio::net::windows::named_pipe::ServerOptions;
 
-    tracing::info!("MCP local Windows Named Pipe server listening at {}", endpoint);
+    let service = service.into();
+    tracing::info!(
+        "MCP local Windows Named Pipe server listening at {}",
+        endpoint
+    );
     let mut first = true;
     loop {
         let server = ServerOptions::new()
@@ -258,10 +286,63 @@ mod tests {
     use std::sync::Arc;
 
     #[tokio::test]
+    async fn existing_stream_loses_access_across_logout_and_expiry() {
+        let access = McpAccess::default();
+        let (client, server) = tokio::io::duplex(8192);
+        let handler = tokio::spawn(handle_ipc_stream(server, access.clone(), "local".into()));
+        let (reader, mut writer) = tokio::io::split(client);
+        let mut lines = BufReader::new(reader).lines();
+        let db = Database::open_in_memory().await.unwrap();
+        for phase in 0..5 {
+            if phase == 1 || phase == 3 {
+                access
+                    .activate(AppService::new(
+                        db.clone(),
+                        Arc::new(MemorySecretStore::new()),
+                        None,
+                        ozon_sel_core::session::Session::until(
+                            chrono::DateTime::<chrono::Utc>::MAX_UTC,
+                        ),
+                    ))
+                    .unwrap();
+            } else if phase == 2 {
+                access.lock();
+            } else if phase == 4 {
+                access.current().unwrap().session().revoke();
+            }
+            let locked = phase % 2 == 0;
+            for &tool in crate::dispatcher::TOOLS {
+                let req = json!({"token":"local", "tool":tool, "args":{"system":"seerfar"}});
+                writer
+                    .write_all(format!("{req}\n").as_bytes())
+                    .await
+                    .unwrap();
+                let reply: IpcResponse =
+                    serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+                if locked {
+                    assert!(!reply.ok);
+                    assert_eq!(reply.payload["error"]["code"], "AUTH_REQUIRED", "{tool}");
+                } else {
+                    assert!(reply.ok);
+                    break;
+                }
+            }
+        }
+        drop(writer);
+        drop(lines);
+        handler.await.unwrap();
+    }
+
+    #[tokio::test]
     async fn test_ipc_roundtrip_and_token_rejection() {
         let db = Database::open_in_memory().await.unwrap();
         let secrets = Arc::new(MemorySecretStore::new());
-        let service = AppService::new(db, secrets, None);
+        let service = AppService::new(
+            db,
+            secrets,
+            None,
+            ozon_sel_core::session::Session::until(chrono::DateTime::<chrono::Utc>::MAX_UTC),
+        );
 
         #[cfg(unix)]
         let dir = tempfile::tempdir().unwrap();

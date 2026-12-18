@@ -46,31 +46,32 @@ pub async fn inspect_assistants(rt: Arc<AppRuntime>) -> CoreResult<AssistantOver
     let last_contact = rt.service.last_assistant_contact(active).await?;
     let has_schedule = prefs.schedules.contains_key(&active);
     let timezone = rt.service.get_settings().await?.timezone;
-    tokio::task::spawn_blocking(move || {
-        let mut profiles = BTreeMap::new();
-        for assistant in Assistant::ALL {
-            let mut cfg = prefs.schedule_for(assistant);
-            if !prefs.schedules.contains_key(&assistant) {
-                cfg.timezone.clone_from(&timezone);
+    let session = rt.service.session().clone();
+    session
+        .blocking(move || {
+            let mut profiles = BTreeMap::new();
+            for assistant in Assistant::ALL {
+                let mut cfg = prefs.schedule_for(assistant);
+                if !prefs.schedules.contains_key(&assistant) {
+                    cfg.timezone.clone_from(&timezone);
+                }
+                let profile = inspect(
+                    assistant,
+                    &assistant.config_dir()?,
+                    &rt.bridge_binary_path,
+                    skills_source(&rt.bundled_skills_dir),
+                    cfg,
+                );
+                profiles.insert(assistant, profile);
             }
-            let profile = inspect(
-                assistant,
-                &assistant.config_dir()?,
-                &rt.bridge_binary_path,
-                skills_source(&rt.bundled_skills_dir),
-                cfg,
-            );
-            profiles.insert(assistant, profile);
-        }
-        Ok(AssistantOverview {
-            active,
-            profiles,
-            last_contact,
-            has_schedule,
+            Ok(AssistantOverview {
+                active,
+                profiles,
+                last_contact,
+                has_schedule,
+            })
         })
-    })
-    .await
-    .map_err(|e| CoreError::Internal(e.to_string()))?
+        .await
 }
 
 pub async fn configure(
@@ -102,9 +103,8 @@ pub async fn configure(
             .configure_assistant(assistant, schedule, write_files)
             .await?;
     } else {
-        tokio::task::spawn_blocking(write_files)
-            .await
-            .map_err(|e| CoreError::Internal(e.to_string()))??;
+        rt.service.ensure_writable()?;
+        rt.service.session().blocking(write_files).await?;
     }
     inspect_assistants(rt).await
 }

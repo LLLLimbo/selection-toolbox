@@ -74,6 +74,7 @@ pub struct SettingsView {
 
     // Cloud & Audit data
     pub snapshots: Vec<DriveSnapshotEntry>,
+    pub legacy_snapshot: Option<String>,
     pub audit_logs: Vec<AuditLogEntry>,
     pub audit_filter: String,
     _subs: Vec<Subscription>,
@@ -163,6 +164,7 @@ impl SettingsView {
             wizard_message: None,
             show_advanced_details: false,
             snapshots: Vec::new(),
+            legacy_snapshot: None,
             audit_logs: Vec::new(),
             audit_filter: String::new(),
             _subs: subs,
@@ -251,7 +253,7 @@ impl SettingsView {
         if username.is_empty() || password.is_empty() {
             return;
         }
-        let rt = cx.global::<GlobalRuntime>().0.clone();
+        let Some(rt) = GlobalRuntime::active(cx) else { return; };
         let tokio = cx.global::<TokioBridge>().clone();
         let store = self.store.clone();
         let rx = tokio.spawn_for_ui(async move {
@@ -280,7 +282,7 @@ impl SettingsView {
         if cred.app_id.is_empty() || cred.app_secret.is_empty() {
             return;
         }
-        let rt = cx.global::<GlobalRuntime>().0.clone();
+        let Some(rt) = GlobalRuntime::active(cx) else { return; };
         let tokio = cx.global::<TokioBridge>().clone();
         let store = self.store.clone();
         let rx = tokio.spawn_for_ui(async move { rt.service.save_dianxiaomi_credential(cred).await });
@@ -296,7 +298,7 @@ impl SettingsView {
     }
 
     pub fn test_dxm(&mut self, cx: &mut Context<Self>) {
-        let rt = cx.global::<GlobalRuntime>().0.clone();
+        let Some(rt) = GlobalRuntime::active(cx) else { return; };
         let tokio = cx.global::<TokioBridge>().clone();
         let store = self.store.clone();
         let rx = tokio.spawn_for_ui(async move { test_dxm_connection(&rt).await });
@@ -311,7 +313,7 @@ impl SettingsView {
     }
 
     pub fn delete_cred(&mut self, system: &'static str, cx: &mut Context<Self>) {
-        let rt = cx.global::<GlobalRuntime>().0.clone();
+        let Some(rt) = GlobalRuntime::active(cx) else { return; };
         let tokio = cx.global::<TokioBridge>().clone();
         let store = self.store.clone();
         let rx = tokio.spawn_for_ui(async move { rt.service.delete_credential(system).await });
@@ -327,22 +329,22 @@ impl SettingsView {
     }
 
     pub fn connect_google_drive(&mut self, cx: &mut Context<Self>) {
-        let rt = cx.global::<GlobalRuntime>().0.clone();
+        let Some(rt) = GlobalRuntime::active(cx) else { return; };
         let tokio = cx.global::<TokioBridge>().clone();
         let store = self.store.clone();
         let rx = tokio.spawn_for_ui(async move { connect_google_drive(rt).await });
         cx.spawn(async move |_, cx| {
             if let Ok(res) = rx.await {
                 cx.update(|cx| match res {
-                    Ok(_) => store.update(cx, |s, cx| { s.show_toast("已打开浏览器进入 Google 授权页，完成登录后客户端将自动保存授权。", false, false); cx.notify(); }),
-                    Err(e) => store.update(cx, |s, cx| { s.show_toast(format!("发起授权失败：{e}"), true, false); cx.notify(); }),
+                    Ok(_) => store.update(cx, |s, cx| { s.show_toast("Google Drive 已授权。", false, false); cx.notify(); }),
+                    Err(e) => store.update(cx, |s, cx| { s.show_toast(format!("授权失败：{e}"), true, false); cx.notify(); }),
                 });
             }
         }).detach();
     }
 
     pub fn load_drive_snapshots(&mut self, cx: &mut Context<Self>) {
-        let rt = cx.global::<GlobalRuntime>().0.clone();
+        let Some(rt) = GlobalRuntime::active(cx) else { return; };
         let tokio = cx.global::<TokioBridge>().clone();
         let rx = tokio.spawn_for_ui(async move { list_drive_snapshots(&rt).await });
         cx.spawn(async move |this, cx| {
@@ -353,12 +355,19 @@ impl SettingsView {
     }
 
     pub fn restore_snapshot(&mut self, file_id: String, cx: &mut Context<Self>) {
-        let rt = cx.global::<GlobalRuntime>().0.clone();
+        let Some(rt) = GlobalRuntime::active(cx) else { return; };
         let tokio = cx.global::<TokioBridge>().clone();
         let store = self.store.clone();
-        let rx = tokio.spawn_for_ui(async move { restore_drive_snapshot(&rt, &file_id).await });
-        cx.spawn(async move |_, cx| {
+        let confirmed = self.legacy_snapshot.take().as_ref() == Some(&file_id);
+        let selected = file_id.clone();
+        let rx = tokio.spawn_for_ui(async move { restore_drive_snapshot(&rt, &file_id, confirmed).await });
+        cx.spawn(async move |this, cx| {
             if let Ok(res) = rx.await {
+                if matches!(res.as_ref().err().and_then(|e|e.downcast_ref::<ozon_sel_core::error::CoreError>()),
+                    Some(ozon_sel_core::error::CoreError::LegacySnapshot)){
+                    let _ = this.update(cx, |v,cx| { v.legacy_snapshot=Some(selected); cx.notify(); });
+                    return;
+                }
                 cx.update(|cx| match res {
                     Ok(msg) => store.update(cx, |s, cx| { s.show_toast(msg, false, false); cx.notify(); }),
                     Err(e) => store.update(cx, |s, cx| { s.show_toast(format!("恢复失败：{e}"), true, false); cx.notify(); }),
@@ -369,7 +378,7 @@ impl SettingsView {
 
     pub fn load_audit_logs(&mut self, cx: &mut Context<Self>) {
         let filter = self.audit_filter.clone();
-        let rt = cx.global::<GlobalRuntime>().0.clone();
+        let Some(rt) = GlobalRuntime::active(cx) else { return; };
         let tokio = cx.global::<TokioBridge>().clone();
         let rx = tokio.spawn_for_ui(async move {
             let f = (!filter.is_empty()).then_some(filter);

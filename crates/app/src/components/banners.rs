@@ -15,6 +15,7 @@ pub fn render_top_banners(
     // 1. Multi-device read-only lock banner (highest priority)
     if let Some(lock) = state.read_only_lock() {
         let host = lock.hostname.clone();
+        let retry = lock.device_id.is_empty();
         let store_btn = store.clone();
         return Some(
             h_flex()
@@ -33,7 +34,11 @@ pub fn render_top_banners(
                         .items_center()
                         .font_semibold()
                         .child(Icon::new(IconName::Lock).size(px(13.)))
-                        .child(format!("只读模式：另一台电脑（{host}）正在使用中")),
+                        .child(if retry {
+                            "暂时只读。请检查网络或在设置中重新授权 Google Drive。".to_owned()
+                        } else {
+                            format!("只读模式，另一台电脑（{host}）正在使用中")
+                        }),
                 )
                 .child(
                     div()
@@ -49,7 +54,7 @@ pub fn render_top_banners(
                         .on_click(move |_, _, cx| {
                             dispatch_takeover_lock(store_btn.clone(), cx);
                         })
-                        .child("同步最新数据并切换为本机操作"),
+                        .child(if retry { "重新检查云盘" } else { "同步最新数据并切换为本机操作" }),
                 )
                 .into_any_element(),
         );

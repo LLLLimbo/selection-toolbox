@@ -218,7 +218,7 @@ async fn load_all_from_runtime(rt: Arc<AppRuntime>) -> LoadedSnapshot {
 }
 
 pub fn refresh_store(store: Entity<AppStore>, cx: &mut App) {
-    let rt = cx.global::<GlobalRuntime>().0.clone();
+    let Some(rt) = GlobalRuntime::active(cx) else { return; };
     let tokio = cx.global::<TokioBridge>().clone();
 
     let generation = store.update(cx, |s, cx| {
@@ -260,11 +260,21 @@ pub fn refresh_store(store: Entity<AppStore>, cx: &mut App) {
 }
 
 pub fn subscribe_store_events(store: Entity<AppStore>, cx: &mut App) {
-    let rt = cx.global::<GlobalRuntime>().0.clone();
+    let Some(rt) = GlobalRuntime::active(cx) else { return; };
     let mut rx = rt.service.subscribe();
+    let session = rt.service.session().clone();
 
     cx.spawn(async move |cx| {
-        while let Ok(ev) = rx.recv().await {
+        loop {
+            let ev = match rx.recv().await {
+                Ok(event) => event,
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => AppEvent::DeviceLockChanged,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            };
+            if !session.active() { break; }
+            if matches!(&ev, AppEvent::DeviceLockChanged) {
+                cx.update(|cx| crate::update_tray(cx));
+            }
             let mut should_refresh = false;
             match ev {
                 AppEvent::McpToolCalled { caller, tool_name, result, ts } if result == "ok" => {
@@ -279,6 +289,7 @@ pub fn subscribe_store_events(store: Entity<AppStore>, cx: &mut App) {
                     });
                 }
                 AppEvent::RecommendationsUpdated { .. }
+                | AppEvent::DeviceLockChanged
                 | AppEvent::ResearchTaskUpdated { .. }
                 | AppEvent::ResearchReportSubmitted { .. }
                 | AppEvent::RunStatusReported { .. }
@@ -302,7 +313,7 @@ pub fn dispatch_decision(
     toast_label: String,
     cx: &mut App,
 ) {
-    let rt = cx.global::<GlobalRuntime>().0.clone();
+    let Some(rt) = GlobalRuntime::active(cx) else { return; };
     let tokio = cx.global::<TokioBridge>().clone();
     let rx = tokio.spawn_for_ui(async move { rt.service.submit_decision(input).await });
 
@@ -329,7 +340,7 @@ pub fn dispatch_decision(
 }
 
 pub fn dispatch_undo(store: Entity<AppStore>, cx: &mut App) {
-    let rt = cx.global::<GlobalRuntime>().0.clone();
+    let Some(rt) = GlobalRuntime::active(cx) else { return; };
     let tokio = cx.global::<TokioBridge>().clone();
     let rx = tokio.spawn_for_ui(async move { rt.service.undo_last_decision().await });
 
@@ -362,7 +373,7 @@ pub fn dispatch_undo(store: Entity<AppStore>, cx: &mut App) {
 }
 
 pub fn dispatch_save_settings(store: Entity<AppStore>, next: AppSettings, cx: &mut App) {
-    let rt = cx.global::<GlobalRuntime>().0.clone();
+    let Some(rt) = GlobalRuntime::active(cx) else { return; };
     let tokio = cx.global::<TokioBridge>().clone();
     let autostart = next.autostart;
     let rx = tokio.spawn_for_ui(async move {
@@ -395,7 +406,7 @@ pub fn dispatch_save_settings(store: Entity<AppStore>, next: AppSettings, cx: &m
 }
 
 pub fn dispatch_dxm_sync(store: Entity<AppStore>, cx: &mut App) {
-    let rt = cx.global::<GlobalRuntime>().0.clone();
+    let Some(rt) = GlobalRuntime::active(cx) else { return; };
     let tokio = cx.global::<TokioBridge>().clone();
     let rx = tokio.spawn_for_ui(async move { trigger_dxm_sync(&rt).await });
 
@@ -429,7 +440,7 @@ pub fn dispatch_dxm_sync(store: Entity<AppStore>, cx: &mut App) {
 }
 
 pub fn dispatch_drive_backup(store: Entity<AppStore>, cx: &mut App) {
-    let rt = cx.global::<GlobalRuntime>().0.clone();
+    let Some(rt) = GlobalRuntime::active(cx) else { return; };
     let tokio = cx.global::<TokioBridge>().clone();
     let rx = tokio.spawn_for_ui(async move { run_drive_snapshot_backup(&rt, "manual").await });
 
@@ -456,23 +467,34 @@ pub fn dispatch_drive_backup(store: Entity<AppStore>, cx: &mut App) {
 }
 
 pub fn dispatch_takeover_lock(store: Entity<AppStore>, cx: &mut App) {
-    let rt = cx.global::<GlobalRuntime>().0.clone();
+    let Some(rt) = GlobalRuntime::active(cx) else { return; };
     let tokio = cx.global::<TokioBridge>().clone();
-    let rx = tokio.spawn_for_ui(async move { takeover_device_lock(&rt).await });
+    let retry = rt.service.drive_unverified();
+    let rx = tokio.spawn_for_ui(async move {
+        if retry {
+            crate::runtime::background::check_drive_lock(&rt, false).await;
+            if rt.service.drive_unverified() {
+                anyhow::bail!("请检查网络或重新授权 Google Drive。");
+            }
+            Ok(())
+        } else {
+            takeover_device_lock(&rt).await
+        }
+    });
 
     cx.spawn(async move |cx| {
         if let Ok(res) = rx.await {
             cx.update(|cx| match res {
                 Ok(()) => {
                     store.update(cx, |s, cx| {
-                        s.show_toast("已接管设备锁并切换为本机可写模式", false, false);
+                        s.show_toast(if retry {"已更新设备状态"} else {"设备接管请求已完成"}, false, false);
                         cx.notify();
                     });
                     refresh_store(store, cx);
                 }
                 Err(e) => {
                     store.update(cx, |s, cx| {
-                        s.show_toast(format!("接管设备锁失败：{e}"), true, false);
+                        s.show_toast(format!("设备状态更新失败：{e}"), true, false);
                         cx.notify();
                     });
                 }

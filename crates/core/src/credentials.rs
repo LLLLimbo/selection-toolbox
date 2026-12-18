@@ -5,12 +5,18 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::RwLock;
 
-pub const KEYRING_SERVICE: &str = "com.ozon-selection.toolbox";
+pub const KEYRING_SERVICE: &str = if cfg!(debug_assertions) {
+    "com.ozon-selection.toolbox.development"
+} else {
+    "com.ozon-selection.toolbox"
+};
 
 pub const KEY_SEERFAR: &str = "seerfar_credential";
 pub const KEY_DIANXIAOMI: &str = "dianxiaomi_credential";
 pub const KEY_GOOGLE_DRIVE: &str = "google_drive_credential";
 pub const KEY_MCP_TOKEN: &str = "mcp_ipc_access_token";
+pub const KEY_WORKSPACE_OWNER: &str = "workspace_owner_v1";
+pub const KEY_LOGTO_REFRESH: &str = "logto_refresh_v1";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SeerfarCredential {

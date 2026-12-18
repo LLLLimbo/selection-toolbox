@@ -6,6 +6,7 @@ use tokio::sync::RwLockReadGuard;
 
 impl AppService {
     pub async fn assistant_preferences(&self) -> CoreResult<AssistantPreferences> {
+        self.session().check()?;
         let json: Option<String> =
             sqlx::query_scalar("SELECT value_json FROM settings WHERE key = 'automation_assistants'")
                 .fetch_optional(self.db.pool())
@@ -19,6 +20,7 @@ impl AppService {
 
     /// Keep the guard through dispatch, including credential access and all side effects.
     pub async fn authorize_assistant(&self, caller: &str, tool: &str) -> CoreResult<RwLockReadGuard<'_, ()>> {
+        self.session().check()?;
         let guard = self.assistant_gate.read().await;
         let assistant = Assistant::from_caller(caller)
             .ok_or_else(|| CoreError::Unauthorized("无法识别自动选品助手".into()))?;
@@ -58,9 +60,7 @@ impl AppService {
                 ));
             }
         }
-        tokio::task::spawn_blocking(install)
-            .await
-            .map_err(|e| CoreError::Internal(e.to_string()))??;
+        self.session().blocking(install).await?;
         prefs.active = assistant;
         prefs.schedules.insert(assistant, schedule);
         self.ensure_writable()?;
@@ -76,6 +76,7 @@ impl AppService {
     }
 
     pub async fn last_assistant_contact(&self, assistant: Assistant) -> CoreResult<Option<String>> {
+        self.session().check()?;
         Ok(sqlx::query_scalar(
             "SELECT ts FROM audit_log WHERE caller IN (?, ?) AND result = 'ok' ORDER BY id DESC LIMIT 1",
         )

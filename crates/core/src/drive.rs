@@ -444,16 +444,15 @@ impl GoogleDriveClient {
                 message: e.to_string(),
             })?;
         if !resp.status().is_success() {
-            return Ok(None);
+            return Err(lock_unavailable());
         }
-        let payload: DeviceLockPayload = match resp.json().await {
-            Ok(p) => p,
-            Err(_) => return Ok(None),
-        };
-
-        let is_active = DateTime::parse_from_rfc3339(&payload.heartbeat_at)
-            .map(|dt| Utc::now() - dt.with_timezone(&Utc) < Duration::minutes(LOCK_TTL_MINUTES))
-            .unwrap_or(false);
+        let payload: DeviceLockPayload = resp.json().await.map_err(|_| lock_unavailable())?;
+        if payload.device_id.is_empty() {
+            return Err(lock_unavailable());
+        }
+        let heartbeat = DateTime::parse_from_rfc3339(&payload.heartbeat_at)
+            .map_err(|_| lock_unavailable())?;
+        let is_active = Utc::now() - heartbeat.with_timezone(&Utc) < Duration::minutes(LOCK_TTL_MINUTES);
 
         if !is_active {
             return Ok(None);
@@ -539,14 +538,14 @@ impl GoogleDriveClient {
                 message: e.to_string(),
             })?;
         if !resp.status().is_success() {
-            return Ok(None);
+            return Err(lock_unavailable());
         }
-        let body: Value = resp.json().await.unwrap_or_else(|_| json!({}));
-        Ok(body["files"]
-            .as_array()
-            .and_then(|arr| arr.first())
-            .and_then(|f| f["id"].as_str())
-            .map(|s| s.to_string()))
+        let body: Value = resp.json().await.map_err(|_| lock_unavailable())?;
+        let files = body["files"].as_array().ok_or_else(lock_unavailable)?;
+        files.first().map(|f| {
+            f["id"].as_str().filter(|id| !id.is_empty()).map(str::to_owned)
+                .ok_or_else(lock_unavailable)
+        }).transpose()
     }
 
     async fn upload_appdata_file(
@@ -605,6 +604,13 @@ impl GoogleDriveClient {
         let url = format!("{}/files/{}", self.api_base, file_id);
         let _ = self.http.delete(&url).bearer_auth(access_token).send().await;
         Ok(())
+    }
+}
+
+fn lock_unavailable() -> CoreError {
+    CoreError::ExternalApi {
+        code: "DRIVE_LOCK".into(),
+        message: "无法核实 Google Drive 设备锁，请检查网络和云盘授权。".into(),
     }
 }
 

@@ -7,12 +7,22 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  LOGTO_ISSUER: ${{ vars.LOGTO_ISSUER }}
+  LOGTO_APP_ID: ${{ vars.LOGTO_APP_ID }}
 
 jobs:
   verify-release:
     name: Verify Version, Tag & Contracts
     runs-on: ubuntu-latest
     steps:
+      - name: Require a production Logto Native application
+        shell: bash
+        run: |
+          if [[ ! "$LOGTO_ISSUER" =~ ^https://[a-z0-9.-]+/oidc$ || "$LOGTO_ISSUER" == "https://la3ni0.logto.app/oidc" ||
+                ! "$LOGTO_APP_ID" =~ ^[A-Za-z0-9_-]+$ || "$LOGTO_APP_ID" == "tidfap11o3uw1twspoggn" ]]; then
+            echo "::error::Set the production LOGTO_ISSUER and LOGTO_APP_ID repository variables before publishing."
+            exit 1
+          fi
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
@@ -36,6 +46,18 @@ jobs:
           GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
           GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
         run: cargo build --release -p ozon-selection-app -p ozon-sel-mcp
+      - name: Verify the production issuer and Native app ID in the desktop binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          binary=target/release/ozon-selection-app
+          if [[ "$RUNNER_OS" == Windows ]]; then binary+=.exe; fi
+          for value in "$LOGTO_ISSUER" "$LOGTO_APP_ID"; do
+            if ! LC_ALL=C grep -aFq -- "$value" "$binary"; then
+              echo "::error::The desktop binary is missing its production sign-in configuration."
+              exit 1
+            fi
+          done
       - name: Install NSIS (Windows)
         if: runner.os == 'Windows'
         run: choco install nsis -y --no-progress
@@ -52,9 +74,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: release-${{ matrix.os }}
+          if-no-files-found: error
           path: |
-            target/release/ozon-sel-mcp*
-            target/release/bundle/**
+            target/release/bundle/nsis/*-setup.exe
+            target/release/bundle/dmg/*.dmg
 
   publish-release:
     name: Publish GitHub Release
@@ -72,13 +95,28 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
           mkdir -p release-assets
           find dist -type f \( -name "*setup.exe" -o -name "*.dmg" \) -exec cp {} release-assets/ \;
+          (
+            cd release-assets
+            shopt -s nullglob
+            windows="OzonSelection_${version}_x64-setup.exe"
+            macos=(OzonSelection_"${version}"_*.dmg)
+            [[ -s "$windows" && ${#macos[@]} -eq 1 && -s "${macos[0]}" ]]
+            sha256sum "$windows" "${macos[0]}" > SHA256SUMS.txt
+            sha256sum --check SHA256SUMS.txt
+          )
+          awk -v heading="[$version]" '
+            $1 == "##" { if (printing) exit; printing = ($2 == heading); next }
+            printing { print }
+          ' CHANGELOG.md > release-notes.md
+          grep -q '[^[:space:]]' release-notes.md
           ls -lh release-assets/
           if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
             gh release upload "${GITHUB_REF_NAME}" release-assets/* --clobber
           else
             gh release create "${GITHUB_REF_NAME}" release-assets/* \
               --title "Ozon 智能选品 ${GITHUB_REF_NAME}" \
-              --generate-notes
+              --verify-tag --notes-file release-notes.md
           fi

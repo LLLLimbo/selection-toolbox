@@ -21,12 +21,12 @@ pub fn task_instructions(assistant: Assistant, schedule: &AutomationScheduleConf
 1.「{DAILY_DISPLAY_NAME}」每天 {hour:02}:{minute:02}（{tz}）
 FREQ=DAILY;BYHOUR={hour};BYMINUTE={minute}
 运行指令
-用内置技能功能加载 seerfar-ozon-product-selection，按该技能完成今日 Ozon 选品。先调用 ozon-selection 的 ping，失败立即结束。用 get_run_context 和 get_selection_preferences 获取选品日期、类目配额和偏好。取得 Seerfar 会话锁后再登录。用 save_snapshots 和 save_recommendations 写回结果，按技能要求上报运行状态并释放锁。
+用内置技能功能加载 seerfar-ozon-product-selection，按该技能完成今日 Ozon 选品。先调用 ozon-selection 的 ping，失败立即结束。任何调用返回 AUTH_REQUIRED 时立即结束，不重试、不代登录、不上报失败。用 get_run_context 和 get_selection_preferences 获取选品日期、类目配额和偏好。取得 Seerfar 会话锁后再登录。用 save_snapshots 和 save_recommendations 写回结果，按技能要求上报运行状态并释放锁。
 
 2.「{RESEARCH_DISPLAY_NAME}」每隔 1 小时，全天每天
 FREQ=HOURLY;INTERVAL=1
 运行指令
-用内置技能功能加载 ozon-deep-research，按该技能的 WorkBuddy 批量模式执行。先调用 ozon-selection 的 ping，失败立即结束。每轮使用唯一 worker_id，先取得 Seerfar 会话锁，再逐个领取、心跳和提交，最多 {WORKBUDDY_BATCH_LIMIT} 件。队列为空、登录异常或租约失效时立即收尾，不等待下一次。最后释放会话锁。
+用内置技能功能加载 ozon-deep-research，按该技能的 WorkBuddy 批量模式执行。先调用 ozon-selection 的 ping，失败立即结束。任何调用返回 AUTH_REQUIRED 时立即结束，不重试、不代登录、不上报失败。每轮使用唯一 worker_id，先取得 Seerfar 会话锁，再逐个领取、心跳和提交，最多 {WORKBUDDY_BATCH_LIMIT} 件。队列为空、登录异常或租约失效时立即收尾，不等待下一次。最后释放会话锁。
 
 完成后请核对两条任务的时间、技能名称、连接器和启用状态，列出仍需我确认的权限或开关。"#
     ))

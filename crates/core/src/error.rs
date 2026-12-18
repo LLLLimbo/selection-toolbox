@@ -38,6 +38,15 @@ pub enum CoreError {
     #[error("{0}")]
     InactiveAssistant(String),
 
+    #[error("请先在选品工具箱登录。自动任务请结束本轮，不要重试。")]
+    AuthRequired,
+
+    #[error("本机工作区已绑定其他账号，请使用原账号登录。")]
+    OwnerMismatch,
+
+    #[error("此备份没有账号归属信息，请确认来源后手动恢复。")]
+    LegacySnapshot,
+
     #[error("Unauthorized: {0}")]
     Unauthorized(String),
 
@@ -68,6 +77,9 @@ impl CoreError {
             CoreError::Conflict(_) => "CONFLICT",
             CoreError::ReadOnly(_) => "READ_ONLY",
             CoreError::InactiveAssistant(_) => "ASSISTANT_INACTIVE",
+            CoreError::AuthRequired => "AUTH_REQUIRED",
+            CoreError::OwnerMismatch => "OWNER_MISMATCH",
+            CoreError::LegacySnapshot => "LEGACY_SNAPSHOT",
             CoreError::Unauthorized(_) => "UNAUTHORIZED",
             CoreError::ExternalApi { .. } => "EXTERNAL_API",
             CoreError::Database(_) => "DB_ERROR",

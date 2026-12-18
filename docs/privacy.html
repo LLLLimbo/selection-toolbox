@@ -29,28 +29,42 @@
     <main class="container">
       <article class="card">
         <h1>Privacy Policy / 隐私权政策</h1>
-        <p class="meta">Effective Date: December 15, 2026 · Application: Ozon Selection Toolbox</p>
+        <p class="meta">Last updated December 18, 2026 · Ozon Selection Toolbox</p>
 
         <p>
           This Privacy Policy explains how <strong>Ozon Selection Toolbox</strong> ("the Application", "we") accesses,
-          uses, stores, and protects information when you use the desktop application, including its optional Google
-          Drive cloud backup feature.
+          uses, stores and protects information during Google sign-in through Logto Cloud and optional Google Drive backup.
         </p>
         <p>
-          本隐私权政策说明 <strong>Ozon Selection Toolbox</strong>（以下简称“本应用”）在您使用桌面端程序及可选的 Google Drive 云端备份功能时，如何访问、使用、存储与保护您的信息。
+          本隐私权政策说明 <strong>Ozon Selection Toolbox</strong>（以下简称“本应用”）在 Google 登录、使用本机工作区及可选的 Google Drive 备份时，如何处理您的信息。
         </p>
 
-        <h2>1. Local-First Architecture (No Developer Backend Server)</h2>
+        <h2>1. Required sign-in and local ownership / 登录与本机工作区</h2>
         <p>
-          Ozon Selection Toolbox is a local-first desktop application running on your Windows or macOS computer. We do
-          not operate cloud servers that collect, track, analyze, or store your personal information, product selection
-          records, API credentials, or Google Drive files.
+          Google authenticates you in your browser. Logto Cloud receives your Google account identifier and basic
+          profile information, including your email address, to register or recognize your account and issue a
+          session. The production Logto Cloud tenant is hosted in the United States.
+          The Application requests openid, profile, email and offline_access from Logto for identification,
+          account display and session renewal. Signing in does not grant access to Google Drive.
+          The Application does not send product records or platform credentials to Logto.
         </p>
         <p>
-          本应用采用本地优先架构，运行在您的个人电脑上。开发者不运营任何收集、分析或托管用户业务数据、账号凭证或 Google Drive 文件的远程服务器。
+          使用工作区需要 Google 登录。Google 在浏览器中验证身份，Logto Cloud 接收账号标识、邮箱和基础资料，用于注册、识别账号和签发会话。
+          生产环境的 Logto Cloud 租户位于美国。本应用使用账号标识核验工作区归属，使用邮箱或名称展示当前账号。
+          登录不授予云盘权限，选品记录和平台凭据不会作为登录信息发送给 Logto。
+        </p>
+        <p>
+          Your device keeps a digest of the Logto issuer and account ID in the OS keyring and the workspace database.
+          Database snapshots include that digest. Local databases and compressed snapshots have no additional
+          application-level encryption. Protect your operating system account and backup files. The Application
+          keeps Logto access and ID tokens in memory and uses the OS keyring for the refresh credential.
+        </p>
+        <p>
+          本机系统钥匙串与选品库保存 Logto 签发方和用户标识的摘要，压缩快照包含该摘要。本机数据库和压缩快照未额外加密。
+          工具箱登录的访问令牌与身份令牌只在内存中使用，恢复登录的刷新凭据保存在系统钥匙串。
         </p>
 
-        <h2>2. Google User Data Accessed</h2>
+        <h2>2. Optional Google Drive access / 可选的云盘授权</h2>
         <p>
           If you choose to connect your Google account to enable cloud backup and multi-device synchronization, the
           Application uses Google OAuth 2.0 (Authorization Code Flow with PKCE) and requests only the following
@@ -70,7 +84,7 @@
                 Create, read, list, update, and delete backup files strictly inside the hidden
                 <code>appDataFolder</code> belonging to Ozon Selection Toolbox (compressed SQLite database snapshots
                 <code>ozon_snapshot_*.db.zst</code> and multi-device lock metadata <code>device_lock.json</code>). The
-                Application cannot access any other files or folders in your Google Drive.
+                separate drive.file scope covers reports created by the Application.
               </td>
             </tr>
             <tr>
@@ -97,14 +111,12 @@
             lock checks occur directly between your desktop device and Google's official APIs over HTTPS/TLS.
           </li>
           <li>
-            <strong>OS Keyring Token Storage:</strong> OAuth access tokens and refresh tokens are stored exclusively
-            in your operating system's native secure credential store (Windows Credential Manager or macOS Keychain).
-            Tokens are never logged, exported in reports, or transmitted to any third party.
+            <strong>Drive credential storage</strong> uses Windows Credential Manager or macOS Keychain.
+            Drive credentials are separate from the Logto session and are excluded from snapshots and reports.
           </li>
           <li>
-            <strong>No Sharing, Selling, or Advertising:</strong> We never sell, rent, transfer, or disclose Google
-            user data to third parties, and we never use Google user data for advertising, profiling, or training
-            generalized AI/ML models.
+            <strong>Google user data</strong> is used for authentication and the Drive features you authorize.
+            We do not sell or rent it or use it for advertising, profiling or training generalized AI/ML models.
           </li>
         </ul>
 
@@ -124,6 +136,16 @@
 
         <h2>4. Data Retention, Deletion, and Revoking Access</h2>
         <ul>
+          <li>
+            Signing out locks the workspace, pauses MCP and background work, disables automatic sign-in and
+            requests removal and revocation of the Logto refresh credential. Retry if the system reports a cleanup
+            error. Signing out keeps your account, workspace binding, local data, Drive authorization and browser
+            sessions. Closing the window keeps an active session running in the system tray.
+          </li>
+          <li>
+            退出登录会锁定工作区，暂停 MCP 和后台业务，停止自动恢复，并尝试清理和撤销刷新凭据。若系统提示清理失败，请重试。
+            退出登录会保留账号、工作区绑定、本地数据、云盘授权和浏览器会话。需要重新访问工作区时，请先恢复原账号。
+          </li>
           <li>
             <strong>Automatic Snapshot Retention:</strong> To minimize storage usage in your Google Drive
             <code>appDataFolder</code>, the Application automatically keeps up to the 14 most recent daily snapshots
@@ -151,8 +173,10 @@
         <h2>5. Other Third-Party Integrations</h2>
         <p>
           If you optionally configure third-party e-commerce tool credentials (such as Seerfar or Dianxiaomi Open API)
-          inside the Application, those credentials are likewise stored only in your local OS keyring and transmitted
-          solely to their respective official endpoints when you trigger a sync or research workflow.
+          inside the Application, credentials are stored in your OS keyring. During a signed-in session, the selected
+          local assistant can request Seerfar credentials through authenticated MCP for automated research.
+          The Application uses Dianxiaomi credentials for synchronization. MCP does not provide Google, Logto or
+          Dianxiaomi credentials to assistants.
         </p>
 
         <h2>6. Changes to This Policy</h2>

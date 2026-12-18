@@ -86,7 +86,7 @@ impl DeepResearchView {
         self.calculator = None;
         cx.notify();
 
-        let rt = cx.global::<GlobalRuntime>().0.clone();
+        let Some(rt) = GlobalRuntime::active(cx) else { return; };
         let tokio = cx.global::<TokioBridge>().clone();
         let rx = tokio.spawn_for_ui(async move { rt.service.list_reports_for_product(&product_key).await });
 
@@ -107,7 +107,7 @@ impl DeepResearchView {
     }
 
     fn run_task_op(&mut self, op: &'static str, id: String, cx: &mut Context<Self>) {
-        let rt = cx.global::<GlobalRuntime>().0.clone();
+        let Some(rt) = GlobalRuntime::active(cx) else { return; };
         let tokio = cx.global::<TokioBridge>().clone();
         let store = self.store.clone();
         let rx = tokio.spawn_for_ui(async move {

@@ -16,6 +16,7 @@ async fn service() -> AppService {
         Database::open_in_memory().await.unwrap(),
         Arc::new(MemorySecretStore::new()),
         None,
+        ozon_sel_core::session::Session::until(chrono::DateTime::<chrono::Utc>::MAX_UTC),
     )
 }
 
@@ -35,6 +36,7 @@ async fn only_selected_assistant_can_use_tools_and_switches_are_durable() {
             Database::open(&path).await.unwrap(),
             Arc::new(MemorySecretStore::new()),
             None,
+            ozon_sel_core::session::Session::until(chrono::DateTime::<chrono::Utc>::MAX_UTC),
         )
     };
     let service = open().await;

@@ -1,8 +1,11 @@
 pub mod assistants;
+pub mod auth;
 pub mod background;
+pub mod callback;
 pub mod bundled_skills;
 pub mod categories;
 pub mod oauth;
 pub mod platform;
+pub mod restore;
 pub mod tokio_bridge;
 pub mod tray;

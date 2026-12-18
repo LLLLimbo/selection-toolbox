@@ -1,0 +1,59 @@
+.logto_page-container {
+  --sky: #f4f9fd;
+  --wash: #c7e7ff;
+  --mint: #c1f1e7;
+  --panel: #ffffff;
+  --edge: #dbe9ef;
+  --ink: #142f45;
+  --muted: #526878;
+  --contour: rgba(29,125,171,.075);
+  background: repeating-radial-gradient(ellipse 55% 75% at -8% 119%,transparent 0 30px,var(--contour) 31px,transparent 32px 48px,transparent 49px 58px),radial-gradient(ellipse 68% 95% at 99% 6%,var(--wash),transparent 74%),radial-gradient(ellipse 59% 75% at 8% 97%,var(--mint),transparent 77%),var(--sky);
+}
+#app .logto_page-container .logto_main-content {
+  width: min(468px,100%);
+  min-height: 412px;
+  height: auto;
+  padding: 28px clamp(20px,4vw,54px);
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: 26px;
+  box-shadow: 0 22px 64px -25px rgba(16,69,95,.24),0 4px 12px -6px rgba(16,69,95,.10);
+}
+#app .logto_main-content .logto_branding-header {
+  gap: 8px;
+  margin-bottom: 28px;
+  text-align: center;
+}
+.logto_branding-header::before {
+  content: "";
+  display: block;
+  width: 62px;
+  height: 62px;
+  margin: 0 auto 10px;
+  border-radius: 50%;
+  background: radial-gradient(circle,transparent 28%,white 29% 42%,transparent 43%), linear-gradient(137deg,#3689ed 5%,#14b39b 95%);
+  box-shadow: 0 7px 14px -5px rgba(12,126,160,.32);
+  order: -2;
+}
+.logto_branding-header::after {
+  content: "Ozon 智能选品";
+  order: -1;
+  font: 650 25px/1.4 system-ui,"Microsoft YaHei",sans-serif;
+  color: var(--ink);
+}
+#app .logto_branding-header > div { color: var(--muted); font-size: 15px; font-weight: 400; }
+.logto_main-content button:has(img[alt="google"]) {
+  height: 50px;
+  border: 1px solid #a7bcc8;
+  border-radius: 12px;
+  box-shadow: 0 2px 4px rgba(26,63,84,.05);
+}
+.logto_main-content button:has(img[alt="google"]):hover { border-color: #268ea8; box-shadow: 0 3px 12px rgba(13,114,149,.13); }
+body[class*="_dark"] .logto_page-container {
+  --sky: #0f1c2a; --wash: #173d59; --mint: #124448; --panel: #162838; --edge: #284657;
+  --ink: #f3f9ff; --muted: #b1c6d8; --contour: rgba(99,194,224,.065);
+}
+@media(max-width: 520px) {
+  #app .logto_page-container {padding: 16px;}
+  #app .logto_page-container .logto_main-content { min-height: 376px; padding: 22px; border-radius: 20px; }
+}

@@ -86,7 +86,7 @@ impl SettingsView {
             return;
         }
         self.wizard_busy = true;
-        let rt = cx.global::<GlobalRuntime>().0.clone();
+        let Some(rt) = GlobalRuntime::active(cx) else { return; };
         let rx = cx.global::<TokioBridge>().spawn_for_ui(inspect_assistants(rt));
         cx.spawn(async move |this, cx| {
             let result = rx
@@ -116,7 +116,7 @@ impl SettingsView {
                 }
             },
         };
-        let rt = cx.global::<GlobalRuntime>().0.clone();
+        let Some(rt) = GlobalRuntime::active(cx) else { return; };
         self.wizard_busy = true;
         self.wizard_message = None;
         let rx = cx

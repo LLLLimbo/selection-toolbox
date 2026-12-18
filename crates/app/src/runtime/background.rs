@@ -1,20 +1,24 @@
-use crate::runtime::oauth::PendingOAuth;
+use super::restore::Staged;
 use crate::runtime::platform::{
     load_or_create_device_id, local_hostname, resolve_bridge_binary_path,
-    resolve_bundled_skills_dir, resolve_data_dir, send_desktop_notification,
+    resolve_bundled_skills_dir, send_desktop_notification,
 };
-use crate::runtime::tokio_bridge::TokioBridge;
 use chrono::{Datelike, Duration, Utc};
 use gpui_kit::Global;
-use ozon_sel_core::credentials::{get_or_create_mcp_token, GoogleDriveCredential, OsKeyringStore};
-use ozon_sel_core::db::Database;
+use ozon_sel_core::credentials::{get_or_create_mcp_token, GoogleDriveCredential, SecretStore};
 use ozon_sel_core::dianxiaomi::{DianxiaomiClient, DxmSyncReport};
 use ozon_sel_core::drive::{DriveSnapshotEntry, GoogleDriveClient};
 use ozon_sel_core::images::ImageCache;
+use ozon_sel_core::models::DeviceLockInfo;
 use ozon_sel_core::service::{AppEvent, AppService};
-use ozon_sel_mcp::ipc::{default_ipc_endpoint, run_ipc_server};
+use ozon_sel_core::workspace::Owner;
+use ozon_sel_mcp::{
+    dispatcher::McpAccess,
+    ipc::{default_ipc_endpoint, run_ipc_server},
+};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::Arc;
+use tokio::sync::{mpsc, Mutex};
 
 pub struct AppRuntime {
     pub service: AppService,
@@ -25,86 +29,131 @@ pub struct AppRuntime {
     pub data_dir: PathBuf,
     pub bundled_skills_dir: PathBuf,
     pub bridge_binary_path: PathBuf,
-    pub mcp_status: RwLock<String>,
-    #[allow(dead_code)]
-    pub pending_oauth: Mutex<Option<PendingOAuth>>,
+    pub owner: Owner,
+    pub restore: mpsc::Sender<Staged>,
+    pub drive_authorization: Mutex<()>,
 }
 
 #[derive(Clone)]
 pub struct GlobalRuntime(pub Arc<AppRuntime>);
 impl Global for GlobalRuntime {}
 
-pub fn init_runtime(tokio: &TokioBridge) -> anyhow::Result<Arc<AppRuntime>> {
-    let data_dir = resolve_data_dir();
-    let db_path = data_dir.join("ozon_selection.db");
-    let images_dir = data_dir.join("images");
+impl GlobalRuntime {
+    pub fn active(cx: &gpui_kit::App) -> Option<Arc<AppRuntime>> {
+        let rt = &cx.try_global::<Self>()?.0;
+        rt.service.session().active().then(|| rt.clone())
+    }
+}
 
-    let db = tokio.block_on(Database::open(&db_path))?;
-    let image_cache = ImageCache::new(&images_dir).ok();
-    let secrets = Arc::new(OsKeyringStore::new());
-    let service = AppService::new(db, secrets, image_cache.clone());
-
-    let runtime = Arc::new(AppRuntime {
+pub fn workspace(
+    service: AppService,
+    data_dir: PathBuf,
+    owner: Owner,
+    restore: mpsc::Sender<Staged>,
+) -> Arc<AppRuntime> {
+    Arc::new(AppRuntime {
+        image_cache: service.images().cloned(),
         service,
-        image_cache,
         drive: GoogleDriveClient::new(),
         device_id: load_or_create_device_id(&data_dir),
         hostname: local_hostname(),
         data_dir,
         bundled_skills_dir: resolve_bundled_skills_dir(),
         bridge_binary_path: resolve_bridge_binary_path(),
-        mcp_status: RwLock::new("正在启动 MCP IPC 服务...".to_string()),
-        pending_oauth: Mutex::new(None),
-    });
-
-    spawn_background_services(tokio, runtime.clone());
-    Ok(runtime)
+        owner,
+        restore,
+        drive_authorization: Mutex::new(()),
+    })
 }
 
-fn spawn_background_services(tokio: &TokioBridge, state: Arc<AppRuntime>) {
-    let handle = tokio.handle();
-
-    // 1. Authenticated local MCP IPC server (Named Pipe / Unix Socket)
+/// The transport stays available while locked, with no business service.
+pub async fn serve_mcp(store: Arc<dyn SecretStore>, access: McpAccess) {
+    let Ok(Ok(token)) =
+        tokio::task::spawn_blocking(move || get_or_create_mcp_token(store.as_ref())).await
+    else {
+        tracing::error!("无法初始化本机 MCP 凭据");
+        return;
+    };
+    if run_ipc_server(default_ipc_endpoint(), access, token)
+        .await
+        .is_err()
     {
-        let st = state.clone();
-        handle.spawn(async move {
-            let token = match get_or_create_mcp_token(st.service.secrets().as_ref()) {
-                Ok(t) => t,
-                Err(e) => {
-                    tracing::error!("Failed to initialize MCP IPC token: {}", e);
-                    if let Ok(mut g) = st.mcp_status.write() {
-                        *g = format!("MCP Token 初始化失败: {e}");
-                    }
-                    return;
-                }
-            };
-            let endpoint = default_ipc_endpoint();
-            if let Ok(mut g) = st.mcp_status.write() {
-                *g = format!("MCP IPC 监听中 ({endpoint})");
-            }
-            if let Err(e) = run_ipc_server(endpoint, st.service.clone(), token).await {
-                tracing::error!("MCP IPC server stopped with error: {}", e);
-                if let Ok(mut g) = st.mcp_status.write() {
-                    *g = format!("MCP IPC 未独占: {e}");
-                }
-            }
-        });
+        tracing::error!("本机 MCP 通道已停止");
     }
+}
 
-    // 2. AppEvent watcher: native desktop notifications + Google Drive report archive upload
+pub async fn check_drive_lock(st: &AppRuntime, takeover: bool) {
+    let checked = async {
+        let Some(cred) = ensure_fresh_drive_cred(&st.service, &st.drive).await? else {
+            return Ok::<_, anyhow::Error>(None);
+        };
+        if !takeover {
+            if let Some(lock) = st
+                .drive
+                .check_device_lock(&cred.access_token, &st.device_id)
+                .await?
+            {
+                if lock.is_other_device {
+                    return Ok(Some(lock));
+                }
+            }
+        }
+        st.service.session().check()?;
+        st.drive
+            .write_device_lock(&cred.access_token, &st.device_id, &st.hostname)
+            .await?;
+        Ok(None)
+    };
+    let lock = match tokio::time::timeout(std::time::Duration::from_secs(15), checked).await {
+        Ok(Ok(lock)) => lock,
+        _ => Some(DeviceLockInfo {
+            device_id: String::new(),
+            hostname: "暂时无法核实云盘设备状态".into(),
+            heartbeat_at: Utc::now().to_rfc3339(),
+            is_other_device: true,
+        }),
+    };
+    st.service.set_read_only_lock(lock);
+}
+
+fn spawn(service: &AppService, task: impl std::future::Future<Output = ()> + Send + 'static) {
+    let session = service.session().clone();
+    tokio::spawn(async move {
+        let _ = session.run(task).await;
+    });
+}
+
+async fn notify(service: &AppService, title: &str, message: &str) {
+    let (title, message) = (title.to_owned(), message.to_owned());
+    let _ = service
+        .session()
+        .blocking(move || {
+            send_desktop_notification(&title, &message);
+            Ok(())
+        })
+        .await;
+}
+
+pub fn spawn_background_services(state: Arc<AppRuntime>) {
+    // Notifications and Google Drive report archive upload
     {
         let mut rx = state.service.subscribe();
         let st = state.clone();
-        handle.spawn(async move {
-            while let Ok(ev) = rx.recv().await {
+        spawn(&state.service, async move {
+            loop {
+                let ev = match rx.recv().await {
+                    Ok(event) => event,
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                };
                 match &ev {
                     AppEvent::CredentialAccessed { system, caller } => {
-                        send_desktop_notification(
+                        notify(
+                            &st.service,
                             "Ozon 选品 · 凭证访问提醒",
-                            &format!(
-                                "Agent ({caller}) 读取了 {system} 登录凭证，已写入审计日志。"
-                            ),
-                        );
+                            &format!("Agent ({caller}) 读取了 {system} 登录凭证，已写入审计日志。"),
+                        )
+                        .await;
                     }
                     AppEvent::RunStatusReported {
                         run_type,
@@ -113,10 +162,12 @@ fn spawn_background_services(tokio: &TokioBridge, state: Arc<AppRuntime>) {
                         ..
                     } if status == "partial" || status == "failed" => {
                         let msg = message.as_deref().unwrap_or("请查看运行状态面板");
-                        send_desktop_notification(
+                        notify(
+                            &st.service,
                             &format!("Ozon 选品 · {run_type} 任务异常 ({status})"),
                             msg,
-                        );
+                        )
+                        .await;
                     }
                     AppEvent::ResearchReportSubmitted {
                         product_key,
@@ -126,7 +177,7 @@ fn spawn_background_services(tokio: &TokioBridge, state: Arc<AppRuntime>) {
                         let st_up = st.clone();
                         let pk = product_key.clone();
                         let ver = *version;
-                        tokio::spawn(async move {
+                        spawn(&st.service, async move {
                             let _ = upload_report_to_drive_if_configured(&st_up, &pk, ver).await;
                         });
                     }
@@ -136,13 +187,16 @@ fn spawn_background_services(tokio: &TokioBridge, state: Arc<AppRuntime>) {
         });
     }
 
-    // 3. Expired research lease & session lock reaper (every 30s)
+    // Expired research lease & session lock reaper (every 30s)
     {
         let svc = state.service.clone();
-        handle.spawn(async move {
+        spawn(&state.service, async move {
             let mut interval = tokio::time::interval(std::time::Duration::from_secs(30));
             loop {
                 interval.tick().await;
+                if is_read_only(&svc) {
+                    continue;
+                }
                 if let Err(e) = svc.reap_expired_leases().await {
                     tracing::warn!("Lease reaper error: {}", e);
                 }
@@ -150,68 +204,43 @@ fn spawn_background_services(tokio: &TokioBridge, state: Arc<AppRuntime>) {
         });
     }
 
-    // 4. Google Drive multi-device lock check + 5-min heartbeat + 6-hour snapshot backup
+    // Google Drive multi-device lock check + 5-min heartbeat + 6-hour snapshot backup
     {
         let st = state.clone();
-        handle.spawn(async move {
-            if let Ok(Some(cred)) = ensure_fresh_drive_cred(&st.service, &st.drive).await {
-                match st
-                    .drive
-                    .check_device_lock(&cred.access_token, &st.device_id)
-                    .await
-                {
-                    Ok(Some(lock)) if lock.is_other_device => {
-                        tracing::warn!(
-                            "Active Drive lock held by another device: {}",
-                            lock.hostname
-                        );
-                        st.service.set_read_only_lock(Some(lock));
-                    }
-                    _ => {
-                        let _ = st
-                            .drive
-                            .write_device_lock(&cred.access_token, &st.device_id, &st.hostname)
-                            .await;
-                    }
-                }
-            }
-
+        spawn(&state.service, async move {
             let mut hb_interval = tokio::time::interval(std::time::Duration::from_secs(300));
             let mut ticks: u64 = 0;
             loop {
                 hb_interval.tick().await;
                 ticks += 1;
+                if ticks > 1 {
+                    check_drive_lock(&st, false).await;
+                }
                 if is_read_only(&st.service) {
                     continue;
                 }
-                if let Ok(Some(cred)) = ensure_fresh_drive_cred(&st.service, &st.drive).await {
-                    let _ = st
-                        .drive
-                        .write_device_lock(&cred.access_token, &st.device_id, &st.hostname)
-                        .await;
-                    if ticks.is_multiple_of(72) {
-                        let kind = if Utc::now().weekday() == chrono::Weekday::Sun {
-                            "weekly"
-                        } else {
-                            "daily"
-                        };
-                        match run_drive_snapshot_backup(&st, kind).await {
-                            Ok(_) => {
-                                let _ = st.service.record_drive_backup_result(true).await;
-                            }
-                            Err(e) => {
-                                tracing::error!("Scheduled Drive backup failed: {}", e);
-                                let _ = st.service.record_drive_backup_result(false).await;
-                                if let Ok(h) = st.service.get_system_health().await {
-                                    if h.drive_consecutive_failures >= 3 {
-                                        send_desktop_notification(
-                                            "Ozon 选品 · 云端备份连续失败",
-                                            &format!(
-                                                "Google Drive 备份已连续失败 {} 次，请检查授权。",
-                                                h.drive_consecutive_failures
-                                            ),
-                                        );
-                                    }
+                if ticks.is_multiple_of(72) {
+                    let kind = if Utc::now().weekday() == chrono::Weekday::Sun {
+                        "weekly"
+                    } else {
+                        "daily"
+                    };
+                    match run_drive_snapshot_backup(&st, kind).await {
+                        Ok(_) => {}
+                        Err(e) => {
+                            tracing::error!("Scheduled Drive backup failed: {}", e);
+                            let _ = st.service.record_drive_backup_result(false).await;
+                            if let Ok(h) = st.service.get_system_health().await {
+                                if h.drive_consecutive_failures >= 3 {
+                                    notify(
+                                        &st.service,
+                                        "Ozon 选品 · 云端备份连续失败",
+                                        &format!(
+                                            "Google Drive 备份已连续失败 {} 次，请检查授权。",
+                                            h.drive_consecutive_failures
+                                        ),
+                                    )
+                                    .await;
                                 }
                             }
                         }
@@ -221,10 +250,10 @@ fn spawn_background_services(tokio: &TokioBridge, state: Arc<AppRuntime>) {
         });
     }
 
-    // 5. Periodic Dianxiaomi token auto-refresh & incremental sync (every 6h)
+    // Periodic Dianxiaomi token auto-refresh & incremental sync (every 6h)
     {
         let st = state.clone();
-        handle.spawn(async move {
+        spawn(&state.service, async move {
             let mut interval = tokio::time::interval(std::time::Duration::from_secs(3600 * 6));
             tokio::time::sleep(std::time::Duration::from_secs(20)).await;
             loop {
@@ -232,7 +261,7 @@ fn spawn_background_services(tokio: &TokioBridge, state: Arc<AppRuntime>) {
                 if is_read_only(&st.service) {
                     continue;
                 }
-                if let Ok(Some(cred)) = st.service.load_dianxiaomi_credential() {
+                if let Ok(Some(cred)) = st.service.load_dianxiaomi_credential().await {
                     let client = DianxiaomiClient::new(cred.clone());
                     let needs_refresh = cred
                         .access_token_expires_at
@@ -264,7 +293,7 @@ fn spawn_background_services(tokio: &TokioBridge, state: Arc<AppRuntime>) {
     }
 }
 
-fn is_read_only(service: &AppService) -> bool {
+pub fn is_read_only(service: &AppService) -> bool {
     service
         .get_read_only_lock()
         .map(|l| l.is_other_device)
@@ -275,7 +304,7 @@ pub async fn ensure_fresh_drive_cred(
     service: &AppService,
     drive: &GoogleDriveClient,
 ) -> anyhow::Result<Option<GoogleDriveCredential>> {
-    let Some(cred) = service.load_google_drive_credential()? else {
+    let Some(cred) = service.load_google_drive_credential().await? else {
         return Ok(None);
     };
     let expiring = cred
@@ -287,28 +316,37 @@ pub async fn ensure_fresh_drive_cred(
 
     if expiring && !cred.refresh_token.is_empty() {
         let refreshed = drive.refresh_access_token(&cred).await?;
-        service.save_google_drive_credential(refreshed.clone()).await?;
+        if !is_read_only(service) {
+            service
+                .save_google_drive_credential(refreshed.clone())
+                .await?;
+        }
         return Ok(Some(refreshed));
     }
     Ok(Some(cred))
 }
 
 pub async fn run_drive_snapshot_backup(state: &AppRuntime, kind: &str) -> anyhow::Result<String> {
+    state.service.ensure_writable()?;
     let Some(cred) = ensure_fresh_drive_cred(&state.service, &state.drive).await? else {
         anyhow::bail!("Google Drive 未授权");
     };
-    let snap_dir = state.data_dir.join("snapshots");
-    let snap_file = snap_dir.join(format!("backup_{}.db.zst", Utc::now().format("%Y%m%d%H%M%S")));
+    let snap_dir = tempfile::tempdir_in(&state.data_dir)?;
+    let snap_file = snap_dir.path().join(format!(
+        "backup_{}.db.zst",
+        Utc::now().format("%Y%m%d%H%M%S")
+    ));
     state
         .service
         .db()
         .create_compressed_snapshot(&snap_file)
         .await?;
+    state.service.ensure_writable()?;
     let file_id = state
         .drive
         .upload_snapshot(&cred.access_token, &snap_file, kind)
         .await?;
-    let _ = std::fs::remove_file(&snap_file);
+    state.service.ensure_writable()?;
     state.service.record_drive_backup_result(true).await?;
     Ok(file_id)
 }
@@ -320,56 +358,14 @@ pub async fn list_drive_snapshots(state: &AppRuntime) -> anyhow::Result<Vec<Driv
     Ok(state.drive.list_snapshots(&cred.access_token).await?)
 }
 
-pub async fn restore_drive_snapshot(state: &AppRuntime, file_id: &str) -> anyhow::Result<String> {
-    let cred = ensure_fresh_drive_cred(&state.service, &state.drive)
-        .await?
-        .ok_or_else(|| anyhow::anyhow!("Google Drive 未授权"))?;
-    let tmp_zst = state.data_dir.join("restore_download.db.zst");
-    state
-        .drive
-        .download_file(&cred.access_token, file_id, &tmp_zst)
-        .await?;
-    let db_path = state
-        .service
-        .db()
-        .path()
-        .ok_or_else(|| anyhow::anyhow!("当前数据库为内存模式，无法覆盖恢复"))?;
-    Database::restore_compressed_snapshot(&tmp_zst, db_path)?;
-    let _ = std::fs::remove_file(&tmp_zst);
-    Ok("快照已恢复，请重启客户端以加载最新数据。".to_string())
-}
-
-pub async fn takeover_device_lock(state: &AppRuntime) -> anyhow::Result<()> {
-    let cred = ensure_fresh_drive_cred(&state.service, &state.drive)
-        .await?
-        .ok_or_else(|| anyhow::anyhow!("Google Drive 未授权"))?;
-    let snaps = state.drive.list_snapshots(&cred.access_token).await?;
-    if let Some(latest) = snaps.first() {
-        let tmp_zst = state.data_dir.join("takeover_latest.db.zst");
-        if state
-            .drive
-            .download_file(&cred.access_token, &latest.file_id, &tmp_zst)
-            .await
-            .is_ok()
-        {
-            if let Some(db_path) = state.service.db().path() {
-                let _ = Database::restore_compressed_snapshot(&tmp_zst, db_path);
-            }
-            let _ = std::fs::remove_file(&tmp_zst);
-        }
-    }
-    state
-        .drive
-        .write_device_lock(&cred.access_token, &state.device_id, &state.hostname)
-        .await?;
-    state.service.set_read_only_lock(None);
-    Ok(())
-}
+pub use super::restore::{restore_drive_snapshot, takeover_device_lock};
 
 pub async fn trigger_dxm_sync(state: &AppRuntime) -> anyhow::Result<DxmSyncReport> {
+    state.service.ensure_writable()?;
     let cred = state
         .service
-        .load_dianxiaomi_credential()?
+        .load_dianxiaomi_credential()
+        .await?
         .ok_or_else(|| anyhow::anyhow!("请先配置店小秘开放平台凭证"))?;
     let client = DianxiaomiClient::new(cred);
     let report = client.sync_into_db(state.service.db(), 5).await?;
@@ -381,7 +377,8 @@ pub async fn trigger_dxm_sync(state: &AppRuntime) -> anyhow::Result<DxmSyncRepor
 pub async fn test_dxm_connection(state: &AppRuntime) -> anyhow::Result<usize> {
     let cred = state
         .service
-        .load_dianxiaomi_credential()?
+        .load_dianxiaomi_credential()
+        .await?
         .ok_or_else(|| anyhow::anyhow!("请先保存店小秘开放平台凭证"))?;
     let client = DianxiaomiClient::new(cred);
     let count = client.test_connection().await?;
@@ -398,6 +395,7 @@ async fn upload_report_to_drive_if_configured(
     let Some(cred) = ensure_fresh_drive_cred(&state.service, &state.drive).await? else {
         return Ok(());
     };
+    state.service.ensure_writable()?;
     let reports = state.service.list_reports_for_product(product_key).await?;
     if let Some(rep) = reports
         .into_iter()

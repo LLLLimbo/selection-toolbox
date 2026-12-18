@@ -11,6 +11,13 @@ pub enum TrayCommand {
 
 pub struct TrayHandle {
     _tray: TrayIcon,
+    backup: MenuItem,
+}
+
+impl TrayHandle {
+    pub fn enable_backup(&self, enabled: bool) {
+        self.backup.set_enabled(enabled);
+    }
 }
 
 const APP_ICON_PNG: &[u8] = include_bytes!("../../../../resources/icons/32x32.png");
@@ -26,8 +33,9 @@ pub fn init_tray() -> anyhow::Result<(TrayHandle, mpsc::UnboundedReceiver<TrayCo
     let backup_id = MenuId::new("backup");
     let quit_id = MenuId::new("quit");
 
-    let show_item = MenuItem::with_id(show_id.clone(), "打开 Ozon 智能选品", true, None);
-    let backup_item = MenuItem::with_id(backup_id.clone(), "立即备份到 Google Drive", true, None);
+    let title = super::platform::app_title();
+    let show_item = MenuItem::with_id(show_id.clone(), format!("打开 {title}"), true, None);
+    let backup_item = MenuItem::with_id(backup_id.clone(), "立即备份到 Google Drive", false, None);
     let quit_item = MenuItem::with_id(quit_id.clone(), "退出客户端", true, None);
 
     let menu = Menu::new();
@@ -38,7 +46,7 @@ pub fn init_tray() -> anyhow::Result<(TrayHandle, mpsc::UnboundedReceiver<TrayCo
     let icon = load_tray_icon()?;
     let tray = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
-        .with_tooltip("Ozon 智能选品 · 运行中")
+        .with_tooltip(title)
         .with_icon(icon)
         .build()?;
 
@@ -90,5 +98,11 @@ pub fn init_tray() -> anyhow::Result<(TrayHandle, mpsc::UnboundedReceiver<TrayCo
             })?;
     }
 
-    Ok((TrayHandle { _tray: tray }, rx))
+    Ok((
+        TrayHandle {
+            _tray: tray,
+            backup: backup_item,
+        },
+        rx,
+    ))
 }

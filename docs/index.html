@@ -31,12 +31,11 @@
         <span class="badge">Local-First Desktop App · Windows &amp; macOS</span>
         <h1>Ozon Selection Toolbox</h1>
         <p class="subtitle">
-          A cross-platform desktop workspace built with Tauri 2, Rust, and React for Ozon cross-border e-commerce
-          product selection, unit-economics calculation, deep product research reports, and optional user-owned
-          Google Drive cloud backup.
+          A native Rust and GPUI desktop workspace for Ozon product selection, margin calculations and research
+          reports. Sign in with Google through Logto to open your local workspace. Google Drive backup is optional.
         </p>
         <p class="subtitle">
-          面向 Ozon 跨境电商卖家的本地优先跨平台桌面选品客户端，内置选品决策流、跨境物流与毛利测算模型、深度调研报告管理，以及可选的个人 Google Drive 云端加密快照备份。
+          使用 Google 登录后，在本机完成 Ozon 选品、跨境物流与毛利测算和深度调研。可单独授权个人 Google Drive 备份压缩快照。
         </p>
         <div class="actions">
           <a
@@ -50,6 +49,19 @@
           <a class="btn" href="privacy.html">Privacy Policy / 隐私政策</a>
           <a class="btn" href="terms.html">Terms of Service / 服务条款</a>
         </div>
+      </section>
+
+      <section class="card">
+        <h2>Google sign-in / Google 登录</h2>
+        <p>
+          Sign-in is open to Google users. Confirm the account that will own this operating system user's workspace,
+          including any existing data, connections and tasks. Each launch needs an online identity check.
+          Signing out pauses MCP tools, scheduled work and synchronization. Use the original account to regain access.
+        </p>
+        <p>
+          所有 Google 用户均可注册。首次登录时需确认工作区归属，升级用户请确认已有选品数据、平台连接和自动任务所属的账号。
+          启动时需联网验证。退出登录后，MCP 工具和后台业务暂停。再次打开工作区需使用原账号。
+        </p>
       </section>
 
       <div class="grid">
@@ -116,8 +128,8 @@
           </tbody>
         </table>
         <p>
-          Ozon Selection Toolbox operates without a developer-hosted backend server. All Google Drive API requests are
-          sent directly from your desktop application to Google APIs. Read our full
+          Google and Logto Cloud handle sign-in. The desktop app sends Drive requests directly to Google APIs.
+          Read our full
           <a href="privacy.html">Privacy Policy</a> for details on data handling and Google API Limited Use compliance.
         </p>
       </section>

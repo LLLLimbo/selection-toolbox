@@ -25,7 +25,7 @@ pub const RESEARCH_DISPLAY_NAME: &str = "Ozon 深度调研轮询";
 
 pub const DAILY_PROMPT_TEMPLATE: &str = r#"使用 seerfar-ozon-product-selection Skill，按其中的步骤完成今天的 Ozon 每日选品。
 要点：
-- 先调用 ozon-selection 的 ping 和 get_run_context；
+- 先调用 ozon-selection 的 ping 和 get_run_context。任何调用返回 AUTH_REQUIRED 时立即结束，不重试、不代登录、不上报失败；
 - 调用 get_selection_preferences 获取用户的选品偏好：若启用了限定类目（category_scope_enabled 为 true 且 target_categories 非空），严格仅在指定的 Ozon 类目白名单内按各自 quota 选品，候选不足时有多少选多少，不跨类凑数且正常报 ok；若填写了其他选品偏好（custom_preferences 非空），在筛选、评分与排序时严格遵循；
 - 登录 Seerfar 前取得会话锁，结束前一定释放；
 - 结果用 save_snapshots 和 save_recommendations 写回，最后调用 report_run_status。

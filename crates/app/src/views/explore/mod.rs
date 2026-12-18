@@ -298,7 +298,7 @@ impl ExploreQueueView {
         }
         self.exporting = true;
         cx.notify();
-        let rt = cx.global::<GlobalRuntime>().0.clone();
+        let Some(rt) = GlobalRuntime::active(cx) else { return; };
         let tokio = cx.global::<TokioBridge>().clone();
         let store = self.store.clone();
         let rx = tokio.spawn_for_ui(async move {

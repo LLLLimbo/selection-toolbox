@@ -98,6 +98,8 @@ fn embed_windows_icon() {
 }
 
 fn main() {
+    println!("cargo:rerun-if-env-changed=LOGTO_ISSUER");
+    println!("cargo:rerun-if-env-changed=LOGTO_APP_ID");
     generate_embedded_skills();
     #[cfg(windows)]
     embed_windows_icon();

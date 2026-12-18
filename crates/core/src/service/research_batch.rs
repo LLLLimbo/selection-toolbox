@@ -7,6 +7,33 @@ use sqlx::Row;
 use uuid::Uuid;
 
 impl AppService {
+    /// Teardown is the only write after revocation. Drop all work first, then
+    /// return only this runtime's live leases to the queue without a failed attempt.
+    pub async fn pause_workspace(&self) -> CoreResult<()> {
+        self.session.drain().await;
+        if self.get_read_only_lock().is_some_and(|lock| lock.is_other_device) {
+            return Ok(());
+        }
+        let mut tx = self.db.pool().begin_with("BEGIN IMMEDIATE").await?;
+        sqlx::query(
+            r#"UPDATE research_tasks
+               SET status = 'queued', desktop_run = NULL, lease_token = NULL,
+                   lease_owner = NULL, lease_until = NULL, step = NULL, progress_pct = 0,
+                   attempts = MAX(0, attempts - 1), updated_at = ?
+               WHERE status = 'running' AND desktop_run = ?"#,
+        )
+        .bind(Utc::now().to_rfc3339())
+        .bind(&self.desktop_run)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("DELETE FROM session_locks WHERE desktop_run = ?")
+            .bind(&self.desktop_run)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// Check the session budget, claim one task and debit the budget atomically.
     pub async fn claim_research_task(
         &self,
@@ -49,6 +76,7 @@ impl AppService {
         let claimed_row = sqlx::query(
             r#"UPDATE research_tasks
                SET status = 'running',
+                   desktop_run = ?,
                    lease_owner = ?,
                    lease_token = ?,
                    lease_until = ?,
@@ -68,6 +96,7 @@ impl AppService {
                          lease_token, lease_until, attempts, priority, created_at,
                          user_note, previous_report_version"#,
         )
+        .bind(&self.desktop_run)
         .bind(worker_id)
         .bind(&new_token)
         .bind(lease_until_epoch)

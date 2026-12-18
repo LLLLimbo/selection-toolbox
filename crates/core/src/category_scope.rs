@@ -201,7 +201,8 @@ mod tests {
     #[tokio::test]
     async fn settings_category_scope_roundtrips_into_run_context() {
         let db = Database::open_in_memory().await.expect("db");
-        let svc = AppService::new(db, Arc::new(MemorySecretStore::default()), None);
+        let svc = AppService::new(db, Arc::new(MemorySecretStore::default()), None,
+            crate::session::Session::until(chrono::DateTime::<chrono::Utc>::MAX_UTC));
         let settings = AppSettings {
             category_scope_enabled: true,
             target_categories: vec![

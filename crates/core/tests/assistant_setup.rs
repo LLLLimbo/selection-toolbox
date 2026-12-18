@@ -336,7 +336,8 @@ async fn upgrading_keeps_existing_antigravity_jobs_and_locks() {
             .await
             .unwrap();
     assert_eq!(lock, ("legacy-job".to_string(), 0));
-    let service = AppService::new(db, Arc::new(MemorySecretStore::new()), None);
+    let service = AppService::new(db, Arc::new(MemorySecretStore::new()), None,
+        ozon_sel_core::session::Session::until(chrono::DateTime::<chrono::Utc>::MAX_UTC));
     assert_eq!(
         service.assistant_preferences().await.unwrap().active,
         Assistant::Antigravity

@@ -1,16 +1,15 @@
-use crate::dispatcher::dispatch_tool;
+use crate::dispatcher::{dispatch_tool, login_required, McpAccess};
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::post;
 use axum::{Json, Router};
-use ozon_sel_core::service::AppService;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::net::SocketAddr;
 
 #[derive(Clone)]
 pub struct HttpMcpState {
-    pub service: AppService,
+    pub access: McpAccess,
     pub bearer_token: String,
 }
 
@@ -35,13 +34,21 @@ struct JsonRpcResponse {
 
 /// Validates Origin header to prevent DNS rebinding (Section 8.2).
 fn is_origin_allowed(headers: &HeaderMap) -> bool {
-    let Some(origin) = headers.get("origin").and_then(|v| v.to_str().ok()) else {
+    let Some(header) = headers.get("origin") else {
         // Non-browser local clients (CLI/Antigravity) may omit Origin
         return true;
     };
-    origin.starts_with("http://127.0.0.1")
-        || origin.starts_with("http://localhost")
-        || origin.starts_with("tauri://localhost")
+    let Ok(origin) = header.to_str() else {
+        return false;
+    };
+    let Ok(uri) = origin.parse::<axum::http::Uri>() else {
+        return false;
+    };
+    uri.scheme_str() == Some("http")
+        && matches!(uri.host(), Some("127.0.0.1" | "localhost"))
+        && uri.path() == "/"
+        && uri.query().is_none()
+        && !origin.contains('@')
 }
 
 /// Validates `Authorization: Bearer <token>`.
@@ -102,7 +109,11 @@ async fn handle_mcp_http(
         "tools/call" => {
             let name = req.params["name"].as_str().unwrap_or("");
             let args = req.params["arguments"].clone();
-            let output = dispatch_tool(&state.service, name, args, "antigravity-http").await;
+            let output = if let Some(service) = state.access.current() {
+                dispatch_tool(&service, name, args, "antigravity-http").await
+            } else {
+                login_required()
+            };
             let is_err = output.get("error").is_some();
             (
                 StatusCode::OK,
@@ -123,7 +134,9 @@ async fn handle_mcp_http(
                 jsonrpc: "2.0".to_string(),
                 id,
                 result: None,
-                error: Some(json!({"code": -32601, "message": format!("Method not found: {other}")})),
+                error: Some(
+                    json!({"code": -32601, "message": format!("Method not found: {other}")}),
+                ),
             }),
         ),
     }
@@ -132,11 +145,11 @@ async fn handle_mcp_http(
 /// Optional localhost-only (`127.0.0.1`) Streamable HTTP fallback server (Section 6.2 & 8.2).
 pub async fn run_http_fallback_server(
     port: u16,
-    service: AppService,
+    service: impl Into<McpAccess>,
     bearer_token: String,
 ) -> anyhow::Result<()> {
     let state = HttpMcpState {
-        service,
+        access: service.into(),
         bearer_token,
     };
     let app = Router::new()
@@ -148,4 +161,66 @@ pub async fn run_http_fallback_server(
     tracing::info!("MCP localhost HTTP fallback listening on http://{}", addr);
     axum::serve(listener, app).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn bearer_auth_precedes_login_gate_on_every_tool() {
+        let state = HttpMcpState {
+            access: McpAccess::default(),
+            bearer_token: "local".into(),
+        };
+        let mut headers = HeaderMap::new();
+        let call = |name: &str, h| {
+            handle_mcp_http(
+                State(state.clone()),
+                h,
+                Json(JsonRpcRequest {
+                    jsonrpc: None,
+                    id: Some(json!(1)),
+                    method: "tools/call".into(),
+                    params: json!({"name":name, "arguments": {}}),
+                }),
+            )
+        };
+        assert_eq!(
+            call("ping", headers.clone()).await.0,
+            StatusCode::UNAUTHORIZED
+        );
+        headers.insert("authorization", "Bearer local".parse().unwrap());
+        headers.insert("origin", "http://localhost.example.com".parse().unwrap());
+        assert_eq!(call("ping", headers.clone()).await.0, StatusCode::FORBIDDEN);
+        headers.insert("origin", "http://127.0.0.1:1234".parse().unwrap());
+        for phase in 0..3 {
+            if phase == 1 {
+                state
+                    .access
+                    .activate(ozon_sel_core::service::AppService::new(
+                        ozon_sel_core::db::Database::open_in_memory().await.unwrap(),
+                        std::sync::Arc::new(ozon_sel_core::credentials::MemorySecretStore::new()),
+                        None,
+                        ozon_sel_core::session::Session::until(
+                            chrono::DateTime::<chrono::Utc>::MAX_UTC,
+                        ),
+                    ))
+                    .unwrap();
+                assert_eq!(
+                    call("ping", headers.clone()).await.1 .0.result.unwrap()["isError"],
+                    false
+                );
+                state.access.lock();
+                continue;
+            }
+            for &tool in crate::dispatcher::TOOLS {
+                let reply = call(tool, headers.clone()).await.1 .0.result.unwrap();
+                assert_eq!(reply["isError"], true);
+                let body: Value =
+                    serde_json::from_str(reply["content"][0]["text"].as_str().unwrap()).unwrap();
+                assert_eq!(body["error"]["code"], "AUTH_REQUIRED", "{tool}");
+            }
+        }
+    }
 }

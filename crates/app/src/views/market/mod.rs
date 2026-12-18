@@ -45,7 +45,7 @@ impl MarketDashboardView {
         self.export_err = None;
         cx.notify();
 
-        let rt = cx.global::<GlobalRuntime>().0.clone();
+        let Some(rt) = GlobalRuntime::active(cx) else { return; };
         let tokio = cx.global::<TokioBridge>().clone();
         let rx = tokio.spawn_for_ui(async move {
             let output_dir = directories::UserDirs::new()

@@ -404,13 +404,14 @@ impl Render for Sidebar {
                         },
                     ))),
             )
-            // Bottom: Health Status + Settings + Version
+            // Account and workspace actions
             .child(
                 v_flex()
                     .gap_1p5()
                     .pt_3()
                     .border_t_1()
                     .border_color(pal.border_subtle)
+                    .child(crate::login::account(self.collapsed, &pal, cx))
                     .child(
                         h_flex()
                             .id("sidebar-health-trigger")
