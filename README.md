@@ -1,81 +1,81 @@
-# Ozon 智能选品系统 (`selection-toolbox`)
+# Ozon Selection Toolbox (`selection-toolbox`)
 
-基于 **100% 纯 Rust（GPUI / `gpui-kit` + `sqlx` + `rmcp` + `keyring`）** 构建的跨平台原生 GPU 加速桌面端 Ozon 智能选品客户端与 MCP 桥接程序（零 WebView、零 Node.js 运行时依赖）。
+Cross-platform native GPU-accelerated desktop Ozon smart product selection client and MCP bridge built with **100% Pure Rust (GPUI / `gpui-kit` + `sqlx` + `rmcp` + `keyring`)** — zero WebView and zero Node.js runtime dependencies.
 
-## 登录与工作区
+## Sign-In & Workspace
 
-从 [GitHub Releases](https://github.com/LLLLimbo/selection-toolbox/releases/latest) 下载正式客户端。开发版与正式版使用独立的身份服务和本机工作区，开发版登录状态不会迁移到正式版。
+Download the official client from [GitHub Releases](https://github.com/LLLLimbo/selection-toolbox/releases/latest). Development and release builds use separate identity services and local workspaces; sign-in state from a development build does not migrate to the release build.
 
-点击「使用 Google 登录」，在系统浏览器完成 Logto 登录。所有 Google 用户均可注册。第一次登录时，请核对账号再确认绑定。升级旧版时，绑定范围包括本机选品库、平台连接和自动任务。取消会保留原数据。每个操作系统用户使用一个工作区，绑定后需要原账号才能打开。多人共用电脑时请使用不同的系统用户。
+Click "Sign in with Google" to complete Logto sign-in in your system browser. Any Google account can register. On first sign-in, verify your account before confirming binding. When upgrading from an older version, binding covers your local product selection database, platform connections, and automated tasks. Canceling preserves the original data. Each OS user has one workspace, which requires the original bound account to open afterward. When multiple people share a computer, use separate OS user accounts.
 
-- 启动时联网恢复登录。运行中短暂断网可继续使用到本次会话到期。关闭窗口后，有效会话继续在托盘运行。
-- 点击侧栏底部的账号，可在「平台账号连接」核对本机工作区的登录账号。选择「退出登录」会立即暂停 MCP 工具、选品任务、店小秘同步和云盘备份。下次使用需手动登录。退出客户端会保留可恢复的会话。外部助手的定时器仍由助手管理。
-- Google Drive 备份需在「系统设置 → 平台账号连接」单独授权。恢复前校验快照归属，旧版无归属快照需确认来源后手动导入。退出工具箱不会解除 Drive 授权。
-- 升级后请在「系统设置 → 自动选品任务」重新同步所选助手的两套技能，更新已安装的任务指令。收到 `AUTH_REQUIRED` 时结束本轮，不重试或代登录。不要向助手提供工具箱登录凭据。
+- Sessions are restored online at startup. Brief network drops during use are tolerated until the current session expires. After closing the window, an active session continues running in the system tray.
+- Click the account at the bottom of the sidebar to check the signed-in account for the local workspace under **Settings → Platform Connections**. Choosing **Sign Out** immediately pauses MCP tools, product selection tasks, Dianxiaomi sync, and cloud backups, requiring manual sign-in next time. Quitting the client preserves a recoverable session. External assistant schedules remain managed by the assistant.
+- Google Drive backup must be authorized separately under **Settings → Platform Connections**. Snapshot ownership is verified before restoration; legacy snapshots without ownership metadata must have their source confirmed and be imported manually. Signing out of the toolbox does not revoke Drive authorization.
+- After upgrading, re-sync the two bundled skills for your selected assistant under **Settings → Automated Selection Tasks** to update the installed task instructions. When an assistant receives `AUTH_REQUIRED`, it ends the current run without retrying or signing in on your behalf. Never provide your toolbox sign-in credentials to an assistant.
 
-详细配置与验收见 [Logto 单点登录](LOGTO_SSO.md)。本地 SQLite 数据库和压缩快照未做应用层加密，请保护系统账户与备份。
+See [Logto Single Sign-On](LOGTO_SSO.md) for detailed configuration and verification. The local SQLite database and compressed snapshots are not encrypted at the application layer—please protect your OS user account and backups.
 
-## 架构概览
+## Architecture Overview
 
 - `crates/core` (`ozon-sel-core`):
-  - SQLite WAL 数据库与前向迁移（17 张核心业务与镜像表 + `VACUUM INTO` + zstd 一致性快照）
-  - 选品经济模型（500 g / 1,500 ₽ 物流台阶、采购价上限倒推、实测类目校准）
-  - 店小秘开放平台 API 客户端（HMAC-SHA256 签名、`token_expired` 自动刷新、限速与指数退避）
-  - Google Drive OAuth PKCE 桌面授权、`appDataFolder` 快照备份/恢复、多设备只读锁与接管
-  - 操作系统钥匙串安全存储（macOS Keychain / Windows 凭据管理器）与审计日志
-  - Antigravity、WorkBuddy 国内版和国际版一键接入，支持合并 MCP 配置、同步两套内置技能和配置选品与调研任务
+  - SQLite WAL database and forward-only migrations (17 core business and mirror tables + `VACUUM INTO` + zstd consistent snapshots)
+  - Product selection economics model (500 g / 1,500 ₽ logistics tiers, reverse-calculated max procurement cost, empirical category calibration)
+  - Dianxiaomi Open Platform API client (HMAC-SHA256 signing, automatic `token_expired` refresh, rate limiting, and exponential backoff)
+  - Google Drive OAuth PKCE desktop authorization, `appDataFolder` snapshot backup/restore, multi-device read-only lock, and takeover
+  - OS keyring secure storage (macOS Keychain / Windows Credential Manager) and audit logging
+  - One-click integration for Antigravity, WorkBuddy (China), and WorkBuddy (International), including MCP config merging, syncing both bundled skills, and configuring product selection and deep research tasks
 - `crates/mcp` (`ozon-sel-mcp`):
-  - 独立轻量 `rmcp` MCP stdio Sidecar，暴露全部 16 个工具（与 `resources/skills/*/references/mcp-contract.md` 严格对齐）
-  - 本机加密令牌认证 IPC 桥接（macOS/Linux `0600` Unix Socket / Windows Named Pipe），另含 `127.0.0.1` HTTP 备选传输
+  - Standalone lightweight `rmcp` MCP stdio sidecar exposing all 16 tools (strictly aligned with `resources/skills/*/references/mcp-contract.md`)
+  - Local cryptographic-token authenticated IPC bridge (macOS/Linux `0600` Unix Socket / Windows Named Pipe), plus a `127.0.0.1` HTTP fallback transport
 - `crates/app` (`ozon-selection-app`):
-  - 基于 **GPUI + `gpui-kit`** 的原生 120 FPS 跨平台桌面客户端（Windows DirectX 11 + DirectWrite + Win11 Mica / macOS Metal + Vibrancy）
-  - 常驻系统托盘（`tray-icon` + `muda`），关闭主窗口释放 GPU 表面，有效登录期间保持后台业务
-  - 6 大业务视图：市场大盘、今日选品（卡片精审 + 列表模式 + 全键盘快捷键 + 详情抽屉）、深度调研（原生 GPU 24 个月趋势曲线 + 直连 Core 的利润试算器 + 原生 Markdown 渲染）、历史报告、选品池与系统设置（含自动选品任务与类目定向配额）
+  - Native 120 FPS cross-platform desktop client built on **GPUI + `gpui-kit`** (Windows DirectX 11 + DirectWrite + Win11 Mica / macOS Metal + Vibrancy)
+  - Persistent system tray (`tray-icon` + `muda`): closing the main window releases the GPU surface while keeping background services running during a valid session
+  - 6 core business views: Market Dashboard, Today's Selection (card review + list mode + full keyboard shortcuts + detail drawer), Deep Research (native GPU 24-month trend chart + Core-connected profit calculator + native Markdown renderer), History Reports, Selection Pool, and Settings (including automated selection tasks and category target quotas)
 - `xtask` (`cargo xtask`):
-  - 纯 Rust 工程工具链：契约与护栏检查、确定性 `.skill` 打包、SemVer 同步递增、本地/CI 验证 Harness、Windows 单一 NSIS 安装包构建与 macOS `.app` 组装
+  - Pure-Rust engineering toolchain: contract & guardrail checks, deterministic `.skill` packaging, synchronized SemVer bumping, local/CI verification harness, single-file Windows NSIS installer packaging, and macOS `.app` assembly
 
-## 自动选品任务
+## Automated Selection Tasks
 
-在「系统设置 → 自动选品任务」选择一个助手，同时负责每日选品和深度调研。每日选品默认 07:30，可修改。旧版配置默认使用 Antigravity。请将 `ozon-sel-mcp` 和主程序放在同一目录，运行任务时保持电脑和两个客户端在线。
+Choose one assistant under **Settings → Automated Selection Tasks** to handle both daily product selection and deep research. Daily selection defaults to 07:30 and can be customized. Legacy configurations default to Antigravity. Place `ozon-sel-mcp` in the same directory as the main app, and keep your computer and both clients online while tasks run.
 
-| 助手 | 用户级 MCP 文件 | 深度调研 |
+| Assistant | User-Level MCP File | Deep Research |
 | --- | --- | --- |
-| Antigravity | `~/.gemini/config/mcp_config.json` | 默认每 10 分钟，每轮一件，间隔可调 |
-| WorkBuddy 国内版 | `~/.workbuddy/mcp.json` | 每小时一次，每轮依次处理最多 5 件 |
-| WorkBuddy 国际版 | `~/.workbuddy-ai/mcp.json` | 每小时一次，每轮依次处理最多 5 件 |
+| Antigravity | `~/.gemini/config/mcp_config.json` | Every 10 minutes by default, 1 item per run (interval configurable) |
+| WorkBuddy (China) | `~/.workbuddy/mcp.json` | Once per hour, up to 5 items sequentially per run |
+| WorkBuddy (International) | `~/.workbuddy-ai/mcp.json` | Once per hour, up to 5 items sequentially per run |
 
-一键配置仅更新所选助手的 `ozon-selection` 服务和相应 `skills/` 下的两套技能。已有 MCP 文件变更前在原目录备份，技能中被替换的文件备份到相应助手配置目录的 `.ozon-skill-backups/`。切换助手后请在原助手中暂停两项定时任务，以免继续消耗额度。工具箱会拒绝未选中助手的调用。
+One-click setup only updates the `ozon-selection` server entry and the two bundled skills under `skills/` for the selected assistant. Existing MCP config files are backed up in place before modification, and overwritten skill files are backed up to `.ozon-skill-backups/` in that assistant's config directory. When switching assistants, pause the two scheduled tasks in the previous assistant so they do not keep consuming quota. The toolbox rejects calls from unselected assistants.
 
-- **Antigravity** 会生成两份任务文件。刷新或重启后在 Automations 中确认两项任务已启用。
-- **WorkBuddy** 会打开所选版本并复制任务指令。首次使用时，在「连接器 → 自定义连接器 → 我的 MCP」核对 `ozon-selection` 指向的程序并确认信任。在新对话中粘贴并发送一次指令，确认两项本机任务的时间和权限。修改时间后请更新配置并再次发送，指令会要求更新同名任务。
-- 工具箱显示最近成功调用和任务调用情况。WorkBuddy 中定时任务的启用状态以该客户端的「定时任务」页面为准。
+- **Antigravity** generates two task files. After refreshing or restarting, confirm in Automations that both tasks are enabled.
+- **WorkBuddy** opens the selected edition and copies the task instructions. On first use, check the executable path of `ozon-selection` and mark it trusted under **Connectors → Custom Connectors → My MCP**. Paste and send the instructions once in a new chat, then confirm the schedule and permissions for the two local tasks. After changing the schedule, update the configuration and send the instructions again—they will instruct the assistant to update the tasks with the same names.
+- The toolbox displays the latest successful call and task call status. For WorkBuddy, the enabled status of scheduled tasks is governed by the **Scheduled Tasks** page inside that client.
 
-## 本地开发与验证
+## Local Development & Verification
 
-调试版使用独立的开发租户、`development` 数据子目录、系统钥匙串服务名和 MCP 通道。请配对使用同一构建模式的客户端和桥接程序。Google 登录图标来自 [Google 官方登录素材](https://developers.google.com/identity/branding-guidelines)。
+Debug builds use a separate development tenant, `development` data subdirectory, OS keyring service name, and MCP channel. Always pair the client and bridge binary from the same build profile. The Google sign-in icon is sourced from the [Google Identity Branding Guidelines](https://developers.google.com/identity/branding-guidelines).
 
 ```bash
-# 直接运行原生 GPUI 桌面端
+# Run the native GPUI desktop app directly
 cargo run -p ozon-selection-app
 
-# 快速检查（契约 + core/mcp lint）
+# Fast check (contracts + core/mcp lint)
 cargo xtask harness fast
 
-# 完整验证（契约 + 全工作区编译与单测）
+# Full verification (contracts + full workspace build & unit tests)
 cargo xtask harness full
 
-# 用开发租户验证发现文档和动态回调，无需实际 Google 账号
+# Verify discovery document and loopback callback against the dev tenant (no Google account needed)
 cargo test -p ozon-selection-app development_discovery_and_loopback_redirect -- --ignored
 
-# 打包根目录下 *.skill 归档
+# Package root *.skill archives
 cargo xtask pack-skills
 ```
 
-## CI 与跨平台发布
+## CI & Cross-Platform Releases
 
-发布前在 GitHub Actions 仓库变量中配置生产 `LOGTO_ISSUER`（含 `/oidc`）和 `LOGTO_APP_ID`。本地发布构建使用同名构建环境变量。生产租户需配置 Google Web 连接器并开放外部注册。Google Web 客户端密钥只配置在 Logto。备份使用的 `GOOGLE_OAUTH_CLIENT_ID` 和 `GOOGLE_OAUTH_CLIENT_SECRET` 属于单独的 Drive 桌面客户端。
+Before releasing, configure production `LOGTO_ISSUER` (including `/oidc`) and `LOGTO_APP_ID` in GitHub Actions repository variables. Local release builds use the same build-time environment variables. The production tenant must configure the Google Web connector and allow external sign-ups. The Google Web client secret is configured only in Logto. `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` used for backup belong to the separate Drive desktop client.
 
-构建、测试与打包由 GitHub Actions 自动执行（见 `.github/workflows/ci.yml` 与 `.github/workflows/release.yml`）：
-- **Windows**：构建 `ozon-selection-app.exe` + `ozon-sel-mcp.exe`，经 `cargo xtask package-windows` 产出单一 NSIS 安装包（`OzonSelection_<version>_x64-setup.exe`）。
-- **macOS**：构建原生 Metal 客户端与 sidecar，经 `cargo xtask stage-macos-app` 与 `scripts/macos-sign-and-package.sh` 完成签名、校验与 DMG 打包。
-- **校验安装包**时可使用 Windows 的 `Get-FileHash -Algorithm SHA256` 或 macOS 的 `shasum -a 256`，将结果与同一发布页的 `SHA256SUMS.txt` 比对。Windows 安装包未做发布者签名。macOS 应用使用临时签名，未做 Apple 公证。
+Builds, tests, and packaging are automated via GitHub Actions (see `.github/workflows/ci.yml` and `.github/workflows/release.yml`):
+- **Windows**: Builds `ozon-selection-app.exe` + `ozon-sel-mcp.exe` and runs `cargo xtask package-windows` to produce a single NSIS installer (`OzonSelection_<version>_x64-setup.exe`).
+- **macOS**: Builds the native Metal client and sidecar, then runs `cargo xtask stage-macos-app` and `scripts/macos-sign-and-package.sh` for signing, verification, and DMG packaging.
+- **Verifying installers**: Run `Get-FileHash -Algorithm SHA256` on Windows or `shasum -a 256` on macOS and compare the digest against `SHA256SUMS.txt` on the same release page. The Windows installer does not carry a publisher code signature. The macOS app is ad-hoc signed and not notarized by Apple.
