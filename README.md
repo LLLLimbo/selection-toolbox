@@ -6,8 +6,11 @@ Cross-platform native GPU-accelerated desktop Ozon smart product selection clien
 
 Download the official client from [GitHub Releases](https://github.com/LLLLimbo/selection-toolbox/releases/latest). Development and release builds use separate identity services and local workspaces; sign-in state from a development build does not migrate to the release build.
 
-Click "Sign in with Google" to complete Logto sign-in in your system browser. Any Google account can register. On first sign-in, verify your account before confirming binding. When upgrading from an older version, binding covers your local product selection database, platform connections, and automated tasks. Canceling preserves the original data. Each OS user has one workspace, which requires the original bound account to open afterward. When multiple people share a computer, use separate OS user accounts.
+Choose **Sign in via browser** to open Logto in your system browser. Google sign-in and self-registration remain available. In the 0.3.1 development tenant, an administrator can also provision a lowercase username (letters a–z) or a phone number with a password. Use the correct country code. Enter the password only on the Logto page. Password accounts have no self-registration or SMS sign-in. Production still uses Google only.
 
+Check the email address, username or masked phone number before confirming the first binding. Upgrades include your existing local database, platform connections and automated tasks. Canceling preserves the original data. Each OS user has one workspace. Only the same Logto user can reopen it. To add a password to a Google account, ask the administrator to update the existing user. A second account cannot inherit the workspace. Use separate OS accounts on shared computers.
+
+- To change a password, select **Settings → Platform Connections → Manage password** and verify the account in your browser. For a forgotten password or a new number, contact the administrator to verify your identity and update the original account.
 - Sessions are restored online at startup. Brief network drops during use are tolerated until the current session expires. After closing the window, an active session continues running in the system tray.
 - Click the account at the bottom of the sidebar to check the signed-in account for the local workspace under **Settings → Platform Connections**. Choosing **Sign Out** immediately pauses MCP tools, product selection tasks, Dianxiaomi sync, and cloud backups, requiring manual sign-in next time. Quitting the client preserves a recoverable session. External assistant schedules remain managed by the assistant.
 - Google Drive backup must be authorized separately under **Settings → Platform Connections**. Snapshot ownership is verified before restoration; legacy snapshots without ownership metadata must have their source confirmed and be imported manually. Signing out of the toolbox does not revoke Drive authorization.
@@ -52,7 +55,7 @@ One-click setup only updates the `ozon-selection` server entry and the two bundl
 
 ## Local Development & Verification
 
-Debug builds use a separate development tenant, `development` data subdirectory, OS keyring service name, and MCP channel. Always pair the client and bridge binary from the same build profile. The Google sign-in icon is sourced from the [Google Identity Branding Guidelines](https://developers.google.com/identity/branding-guidelines).
+Debug builds use a separate development tenant, `development` data subdirectory, OS keyring service name, and MCP channel. Always pair the client and bridge binary from the same build profile. See [Password sign-in](LOGTO_PASSWORD_LOGIN.md) for development tenant settings, account provisioning and rollout conditions.
 
 ```bash
 # Run the native GPUI desktop app directly
@@ -66,6 +69,10 @@ cargo xtask harness full
 
 # Verify discovery document and loopback callback against the dev tenant (no Google account needed)
 cargo test -p ozon-selection-app development_discovery_and_loopback_redirect -- --ignored
+
+# Interactive dev-only test. Use a password account without email in the browser.
+# The test uses a temporary database and an in-memory keyring.
+cargo test -p ozon-selection-app development_browser_password_lifecycle -- --ignored --nocapture
 
 # Package root *.skill archives
 cargo xtask pack-skills

@@ -1,30 +1,30 @@
-# 选品工具箱 · Logto 与 Google 单点登录
+# 选品工具箱 · Logto 单点登录
 
-首版只提供「使用 Google 登录」，向所有 Google 用户开放注册。桌面端验证身份并确认本机工作区归属后，才开放选品、MCP 工具和后台业务。退出账号立即锁定工作区，保留本地数据、平台连接和任务配置。
+Google 用户可自助注册和登录。0.3.1 开发环境另支持[管理员开通的密码账号](LOGTO_PASSWORD_LOGIN.md)，生产环境仍仅使用 Google。桌面端验证身份并确认本机工作区归属后，才开放选品、MCP 工具和后台业务。退出账号立即锁定工作区，保留本地数据、平台连接和任务配置。
 
-桌面端作为 Logto 的原生应用，通过系统浏览器使用同一租户的单点登录会话。需要验证身份时，Logto 将用户引导至 Google。桌面端只信任 Logto 签发的身份，选品数据继续保存在本机。[Logto 登录体验](https://docs.logto.io/concepts/sign-in-experience)
+桌面端作为 Logto 的原生应用，通过系统浏览器使用同一租户的单点登录会话。Google 授权与密码验证均在浏览器中完成。桌面端只信任 Logto 签发的身份，选品数据继续保存在本机。[Logto 登录体验](https://docs.logto.io/concepts/sign-in-experience)
 
 ## 1. 用户使用方式
 
 | 场景 | 客户端行为 |
 | --- | --- |
-| 首次打开 | 显示登录页。点击「使用 Google 登录」后打开系统浏览器。可以取消、重试或退出客户端。 |
-| 首次升级 | 在展示任何业务数据之前，显示当前 Google 账号和「将本机已有选品数据、平台连接和自动任务绑定到此账号」。提供「确认绑定」和「换个账号」。 |
+| 首次打开 | 点击「在浏览器中登录」打开系统浏览器，选择租户提供的登录方式。可以取消、重试或退出客户端。 |
+| 首次绑定或升级 | 在展示任何业务数据之前，显示当前账号的邮箱、英文用户名或脱敏手机号。确认绑定后，该账号拥有本机数据、平台连接和自动任务。可选择「换个账号」或「取消」。 |
 | 再次启动 | 先在后台联网恢复会话，成功后进入今日选品。若配置为最小化启动，保持托盘运行。需要用户操作时只提醒一次，定时任务不能唤起浏览器。 |
 | 关闭主窗口 | 有效会话继续运行，MCP、选品任务和同步不受影响。重新打开时检查当前会话。 |
-| 退出账号 | 立即回到登录页，暂停所有工具调用和后台业务。下次需主动点击登录并有机会重新选择 Google 账号。 |
+| 退出账号 | 立即回到登录页，暂停所有工具调用和后台业务。下次需主动点击登录并重新选择账号。 |
 | 退出客户端 | 进程结束，保留有效的登录恢复凭据。仅在会话有效且工作区可写时执行原有的退出前备份。 |
 
-点击侧栏底部的账号可打开「系统设置 → 平台账号连接」，查看本机工作区的完整登录账号。侧栏提供「退出登录」，平台连接页另有「授权 Google Drive」入口，分别显示工具箱账号和备份账号。登录本身不授权云盘，退出账号也不解除云盘授权。
+点击侧栏底部的账号可打开「系统设置 → 平台账号连接」，查看本机工作区账号。已分配用户名或手机号的账号可以选择「管理密码」，先核对浏览器里的账号，再按 Logto 提示验证和改密。忘记密码请联系管理员。侧栏提供「退出登录」，平台连接页另有「授权 Google Drive」入口。登录本身不授权云盘，退出账号也不解除云盘授权。
 
 ## 2. 工作区归属
 
-**每个操作系统用户保留一个工作区，绑定一个 Logto 用户。** 当前 `ozon_selection.db`、系统钥匙串里的平台凭据、助手配置和定时任务都以操作系统用户为范围。仅切换登录邮箱会让另一个账号沿用原有的店铺授权和自动任务。
+**每个操作系统用户保留一个工作区，绑定一个 Logto 用户。** 当前 `ozon_selection.db`、系统钥匙串里的平台凭据、助手配置和定时任务都以操作系统用户为范围。登录标识与登录方式可以变更，工作区只向原 Logto 用户开放。
 
 - **新安装**在用户确认账号后创建空工作区。同一身份在另一台设备登录时，默认打开该设备自己的工作区，跨设备恢复仍需单独授权 Drive。
 - **旧版升级**由当前系统用户确认一次归属。取消时不改库、不读取平台凭据、不启动任务。旧库没有可核验的工具箱身份，首次确认依赖控制该系统账户的人，不能从 Drive 邮箱推断所有者。
-- **账号不匹配**时，即使 Google 登录成功，也只显示「本机工作区已绑定其他账号，请使用原账号登录」。丢弃本次临时会话，不覆盖绑定、不展示原用户资料。多人使用同一电脑时，首版使用不同的操作系统用户。
-- **身份键**采用经验证的 Logto `(iss, sub)`。邮箱、昵称仅用于显示。邮箱变更不影响归属，同邮箱重建账号也不能继承工作区。[OIDC 用户标识规则](https://openid.net/specs/openid-connect-core-1_0.html#ClaimStability)
+- **账号不匹配**时提示使用原账号登录。丢弃本次临时会话，不覆盖绑定、不展示原用户资料。多人使用同一电脑时使用不同的操作系统用户。
+- **身份键**采用经验证的 Logto `(iss, sub)`。修改原用户的手机号、用户名、邮箱、密码或登录方式均不影响归属。用相同标识重建账号不能继承工作区。[OIDC 用户标识规则](https://openid.net/specs/openid-connect-core-1_0.html#ClaimStability)
 
 将身份键规范编码后的 SHA-256 摘要同时保存在系统钥匙串的独立绑定条目和数据库的单行归属表中。前者在退出后保留，后者随快照保存。通过新的前向迁移创建归属表，不修改已发布迁移。归属表仅存摘要，不存邮箱、令牌或授权码。
 
@@ -45,7 +45,8 @@
 | `LOGTO_ISSUER` | `https://la3ni0.logto.app/oidc` |
 | `LOGTO_APP_ID` | `tidfap11o3uw1twspoggn` |
 | 注册回调 | `http://127.0.0.1/oidc/callback`，实际请求使用本次监听的临时端口 |
-| 注册与登录 | 租户开放注册，仅启用 [Google 社交连接器](https://cloud.logto.io/la3ni0/connectors/social/66f2tjvfk570c6yftlzyg)，不自动按邮箱关联账号 |
+| 注册与登录 | 仅 [Google 社交连接器](https://cloud.logto.io/la3ni0/connectors/social/66f2tjvfk570c6yftlzyg) 可注册。预先开通的账号可用手机号或英文小写用户名配合密码登录。禁止自动关联，不启用短信登录。 |
+| 账户中心 | 仅密码可编辑。用户名、手机号只读，用户不能自行分配登录名。 |
 | Google OAuth 客户端 | [Google Auth Platform](https://console.cloud.google.com/auth/clients?project=gen-lang-client-0507119680) 中的 `Ozon Selection Logto`，类型为 Web 应用，受众为外部用户。保留独立的 Drive 桌面客户端 `Ozon Selection Desktop` |
 | Google 授权回调 | `https://la3ni0.logto.app/callback/66f2tjvfk570c6yftlzyg`，只登记在 Web 客户端，使用 `openid profile email` 和 `select_account`，不开启第三方令牌保存 |
 | [应用专属品牌](https://cloud.logto.io/la3ni0/applications/tidfap11o3uw1twspoggn/branding) | 浅色 `#076F93`、深色 `#61CEE3`，蓝绿圆环和标题由[登录页 CSS](resources/logto/sign-in.css)绘制 |
@@ -73,10 +74,10 @@ Google 将浏览器送回 **Logto 的 HTTPS 地址**，Logto 才将浏览器送�
 
 ## 4. 登录与续期
 
-1. **发起登录。** 从固定的 HTTPS 签发方读取 OIDC Discovery 元数据，核对签发方。先监听回环地址，再打开系统浏览器。使用授权码模式、PKCE S256、每次独立生成的 `state` 和 `nonce`。首次交互使用 Logto 品牌页，点击「通过 Google 继续」完成认证。默认不传 `direct_sign_in`，该参数会跳过定制登录页。[Logto 直接登录](https://docs.logto.io/end-user-flows/authentication-parameters/direct-sign-in) · [OAuth 安全实践](https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1)
+1. **发起登录。** 从固定的 HTTPS 签发方读取 OIDC Discovery 元数据，核对签发方。先监听回环地址，再打开系统浏览器。使用授权码模式、PKCE S256、每次独立生成的 `state` 和 `nonce`。首次交互使用 Logto 品牌页，选择密码或「通过 Google 继续」。不传 `direct_sign_in`，保留所有可用的登录方式。[Logto 直接登录](https://docs.logto.io/end-user-flows/authentication-parameters/direct-sign-in) · [OAuth 安全实践](https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1.1)
 2. **接收回调。** 仅接受预期 Host、端口、路径和 GET 方法，核对 `state`，拒绝重复参数与重放。忽略无关请求。一次只允许一笔登录，5 分钟超时，取消或超时后关闭监听，使旧回调失效。仅用相同的回调 URI 和本次 PKCE verifier 向 Logto 换取令牌。
 3. **校验身份。** 使用 Rust [openidconnect](https://docs.rs/openidconnect/latest/openidconnect/) 的异步客户端，保留 `reqwest` 系统代理支持，协议请求禁用自动重定向。用签发方 JWKS 和允许的算法验证 ID Token 签名，检查 `iss`、`aud`、适用时的 `azp`、有效期、`nonce` 和 `sub`。验证成功且归属一致后才开放工作区。[ID Token 校验](https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation)
-4. **恢复登录。** 向 Logto 请求 `openid profile email offline_access`，交互授权包含 `prompt=consent`。只将刷新令牌与必要的会话标识通过 `SecretStore` 存入专用钥匙串条目，访问令牌和 ID Token 仅驻留内存。无刷新令牌时只维持本次有效会话。[离线授权](https://openid.net/specs/openid-connect-core-1_0.html#OfflineAccess)
+4. **恢复登录。** 向 Logto 请求 `openid profile email phone offline_access`，交互授权包含 `prompt=consent`。旧会话不要求补授 `phone` 才能恢复。只将刷新令牌与必要的会话标识通过 `SecretStore` 存入专用钥匙串条目，访问令牌和 ID Token 仅驻留内存。无刷新令牌时只维持本次有效会话。[离线授权](https://openid.net/specs/openid-connect-core-1_0.html#OfflineAccess)
 5. **续期。** 同一时刻只允许一次刷新，轮换后安全替换旧值。新 ID Token 按刷新规则验签并核对原身份。若未返回 ID Token，用新访问令牌从同一签发方的 UserInfo 核对 `sub`。身份不符、凭据被撤销或 `invalid_grant` 时立即锁定，要求重新登录。[刷新响应](https://openid.net/specs/openid-connect-core-1_0.html#RefreshTokenResponse) · [Logto 刷新令牌轮换](https://docs.logto.io/integrate-logto/application-data-structure)
 
 **离线策略**为冷启动须联网验证。运行中短暂断网可用至当前会话到期，按访问令牌有效期和已返回 ID Token 到期时间取较早者。到期仍未续上即锁定。若刷新令牌已轮换而 UserInfo 请求遇到网络故障，仅在钥匙串保留新凭据供联网重试，在核实原身份前不解锁或延长会话。每次业务入口及系统休眠唤醒都检查期限。主动退出后禁止自动恢复。
@@ -106,6 +107,8 @@ Google 将浏览器送回 **Logto 的 HTTPS 地址**，Logto 才将浏览器送�
 **保护范围**为官方客户端及其业务接口。Antigravity 和 WorkBuddy 的定时器仍可能唤起外部助手，工具箱能拒绝后续调用，无法收回此前已交付的凭据或结束外部浏览器会话。应用登录也无法阻止有本机文件权限的人直接读取未加密的 SQLite 文件。首版不增加自建业务后端、数据库加密、付费授权或团队权限。
 
 ## 6. 验收标准
+
+密码账号联调使用 `cargo test -p ozon-selection-app development_browser_password_lifecycle -- --ignored --nocapture`。在系统浏览器中使用开发租户的无邮箱测试账号。测试在临时工作区验证确认绑定、自动恢复、退出锁定和凭据清理，使用内存钥匙串。用户名称和手机号码分别测试。不要在命令行传入密码。
 
 调试版可运行 `cargo run -p ozon-selection-app`。开发租户的匿名发现和动态端口回调检查使用 `cargo test -p ozon-selection-app development_discovery_and_loopback_redirect -- --ignored`。正式租户使用上表两个环境变量，运行 `cargo test -p ozon-selection-app production_discovery_and_loopback_redirect -- --ignored`。这两项检查使用匿名 OIDC 请求，验证登录方式、注册策略、连接器和动态回调，不创建用户，不打开工作区。常规测试使用内存钥匙串、模拟服务、临时密钥和临时选品库。
 

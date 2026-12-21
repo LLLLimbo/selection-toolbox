@@ -29,28 +29,41 @@
     <main class="container">
       <article class="card">
         <h1>Privacy Policy / 隐私权政策</h1>
-        <p class="meta">Last updated December 18, 2026 · Ozon Selection Toolbox</p>
+        <p class="meta">Last updated December 21, 2026 · Ozon Selection Toolbox</p>
 
         <p>
           This Privacy Policy explains how <strong>Ozon Selection Toolbox</strong> ("the Application", "we") accesses,
-          uses, stores and protects information during Google sign-in through Logto Cloud and optional Google Drive backup.
+          uses, stores and protects information during sign-in through Logto Cloud and optional Google Drive backup.
         </p>
         <p>
-          本隐私权政策说明 <strong>Ozon Selection Toolbox</strong>（以下简称“本应用”）在 Google 登录、使用本机工作区及可选的 Google Drive 备份时，如何处理您的信息。
+          本隐私权政策说明 <strong>Ozon Selection Toolbox</strong>（以下简称“本应用”）在通过 Logto Cloud 登录、使用本机工作区及可选的 Google Drive 备份时，如何处理您的信息。
         </p>
 
         <h2>1. Required sign-in and local ownership / 登录与本机工作区</h2>
         <p>
-          Google authenticates you in your browser. Logto Cloud receives your Google account identifier and basic
+          When you use Google, Google authenticates you in your browser. Logto Cloud receives your Google account identifier and basic
           profile information, including your email address, to register or recognize your account and issue a
           session. The production Logto Cloud tenant is hosted in the United States.
-          The Application requests openid, profile, email and offline_access from Logto for identification,
-          account display and session renewal. Signing in does not grant access to Google Drive.
+          Where password sign-in is enabled, the administrator registers your username or phone number with Logto.
+          Logto handles password entry, verification, changes and resets. The desktop client never receives your password.
+          Contact your administrator to verify your identity for account recovery. No SMS code is used for password sign-in.
+        </p>
+        <p>
+          The Application requests <code>openid profile email phone offline_access</code> from Logto for identification,
+          account display and session renewal. The desktop client uses the phone number in memory to display a masked
+          label and determine whether to show password settings. It excludes the full number from the workspace
+          database, logs, reports, backups and MCP responses. Signing in does not grant access to Google Drive.
           The Application does not send product records or platform credentials to Logto.
         </p>
         <p>
-          使用工作区需要 Google 登录。Google 在浏览器中验证身份，Logto Cloud 接收账号标识、邮箱和基础资料，用于注册、识别账号和签发会话。
-          生产环境的 Logto Cloud 租户位于美国。本应用使用账号标识核验工作区归属，使用邮箱或名称展示当前账号。
+          选择 Google 登录时，Google 在浏览器中验证身份，Logto Cloud 接收账号标识、邮箱和基础资料，用于注册、识别账号和签发会话。
+          生产环境的 Logto Cloud 租户位于美国。启用密码登录时，管理员在 Logto 登记用户名或手机号。
+          密码由 Logto 接收、验证、修改和重置，桌面端不接收密码。密码登录不使用短信验证码，忘记密码请联系管理员核验身份。
+        </p>
+        <p>
+          本应用向 Logto 请求 <code>openid profile email phone offline_access</code>，用于核验工作区归属、展示账号和续期。
+          客户端优先显示邮箱或用户名，手机号仅在内存中用于生成脱敏标签和判断是否显示密码管理入口。
+          完整登录号码不会写入选品库、日志、报告、快照或 MCP 响应。
           登录不授予云盘权限，选品记录和平台凭据不会作为登录信息发送给 Logto。
         </p>
         <p>

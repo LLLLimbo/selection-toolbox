@@ -1,5 +1,5 @@
 use super::*;
-use crate::runtime::auth::Login;
+use crate::runtime::auth::{Account, Login};
 use chrono::TimeDelta;
 use ozon_sel_core::credentials::{MemorySecretStore, KEY_LOGTO_REFRESH, KEY_WORKSPACE_OWNER};
 use ozon_sel_core::workspace::Owner;
@@ -10,6 +10,10 @@ use wiremock::{
     matchers::{method, path},
     Mock, MockServer, Request, ResponseTemplate,
 };
+
+#[cfg(debug_assertions)]
+#[path = "development_login.rs"]
+mod development_login;
 
 struct Fixture {
     _directory: tempfile::TempDir,
@@ -69,7 +73,11 @@ impl Fixture {
         };
         Verified {
             owner,
-            label: "test@example.invalid".into(),
+            account: Account {
+                label: "test@example.invalid".into(),
+                password_page: None,
+                identifiable: true,
+            },
             expires: Utc::now() + TimeDelta::minutes(5),
             refresh: Some(refresh),
         }
@@ -186,6 +194,148 @@ async fn binding_requires_confirmation_and_cancel_does_not_claim_the_workspace()
             assert!(fixture.vault.load().await.unwrap().0.is_none());
         }
     }
+}
+
+#[tokio::test]
+async fn an_unidentified_profile_cannot_claim_a_workspace_but_can_resume_its_own() {
+    let fixture = Fixture::new().await;
+    let (mut controller, mut login) = fixture.controller();
+    let provider = controller.provider.clone().unwrap();
+    let unidentified = || {
+        let mut user = fixture.user();
+        user.account.identifiable = false;
+        user.account.label = "工作区账号".into();
+        user
+    };
+    let result = controller.operate(&provider, unidentified(), true).await;
+    assert!(matches!(
+        result,
+        Next::Idle(Some(AuthError::MissingIdentifier))
+    ));
+    assert!(!fixture.vault.dir.join("ozon_selection.db").exists());
+    assert!(fixture.vault.load().await.unwrap().0.is_none());
+    assert!(fixture
+        .server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .any(|request| request.url.path() == "/oidc/revoke"));
+
+    fixture.existing().await;
+    let user = unidentified();
+    let task = tokio::spawn(async move { controller.operate(&provider, user, false).await });
+    let rt = ready(&mut login).await;
+    assert!(rt.service.ping("mcp").await.is_ok());
+    login.send(Command::SignOut);
+    assert!(matches!(task.await.unwrap(), Next::Idle(None)));
+}
+
+#[tokio::test]
+async fn adding_a_login_name_updates_the_password_action_without_reopening_the_database() {
+    let fixture = Fixture::new().await;
+    fixture.existing().await;
+    Mock::given(method("POST"))
+        .and(path("/oidc/token"))
+        .respond_with(Fixture::success())
+        .expect(1)
+        .mount(&fixture.server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/oidc/me"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "sub":"user","email":"test@example.invalid","username":"linmei"
+        })))
+        .with_priority(1)
+        .expect(1)
+        .mount(&fixture.server)
+        .await;
+    let (mut controller, mut login) = fixture.controller();
+    let provider = controller.provider.clone().unwrap();
+    let mut user = fixture.user();
+    user.expires = Utc::now() + TimeDelta::seconds(3);
+    let task = tokio::spawn(async move { controller.operate(&provider, user, true).await });
+    let original = ready(&mut login).await;
+    let state = until(&mut login, |state| {
+        matches!(state, LoginState::Ready { account, .. } if account.password_page.is_some())
+    }).await;
+    let LoginState::Ready { runtime, account } = state else {
+        unreachable!()
+    };
+    assert!(Arc::ptr_eq(&original, &runtime));
+    assert_eq!(account.label, "test@example.invalid");
+    login.send(Command::SignOut);
+    assert!(matches!(task.await.unwrap(), Next::Idle(None)));
+}
+
+#[tokio::test]
+async fn a_new_phone_preserves_the_original_snapshot_but_cannot_transfer_it() {
+    use ozon_sel_core::db::Database;
+
+    let fixture = Fixture::new().await;
+    let vault = &fixture.vault;
+    let original = fixture.user();
+    let db_path = vault.dir.join("ozon_selection.db");
+    let backup = vault.dir.join("before.zst");
+    let staged = vault.dir.join("restore.db");
+    let db = original
+        .owner
+        .open(&db_path, vault.store.clone(), Some(Binding::New))
+        .await
+        .unwrap();
+    db.create_compressed_snapshot(&backup).await.unwrap();
+    db.pool().close().await;
+    vault.save(original.refresh.as_ref(), true).await.unwrap();
+    Mock::given(method("POST"))
+        .and(path("/oidc/token"))
+        .respond_with(Fixture::success())
+        .expect(1)
+        .mount(&fixture.server)
+        .await;
+    let phone = "8613800001234";
+    Mock::given(method("GET"))
+        .and(path("/oidc/me"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "sub":"user","phone_number":phone
+        })))
+        .with_priority(1)
+        .expect(1)
+        .mount(&fixture.server)
+        .await;
+
+    let (mut controller, mut login) = fixture.controller();
+    let task = tokio::spawn(async move { controller.run().await });
+    let runtime = ready(&mut login).await;
+    assert!(
+        matches!(&*login.state.borrow(), LoginState::Ready { account, .. }
+        if account.label == "+86 138****1234" && account.password_page.is_some())
+    );
+    assert!(runtime.owner == original.owner);
+    Database::restore_compressed_snapshot(&backup, &staged).unwrap();
+    runtime
+        .owner
+        .prepare_snapshot(&staged, false)
+        .await
+        .unwrap();
+    login.send(Command::SignOut);
+    until(&mut login, |s| matches!(s, LoginState::SignedOut(None))).await;
+    login.send(Command::Quit);
+    task.await.unwrap();
+    let mut replacement = fixture.user();
+    replacement.owner = Owner::from_subject(&fixture.issuer, "recreated").unwrap();
+    replacement.refresh = None;
+    replacement.account.label = "+86 138****1234".into();
+    assert!(matches!(
+        replacement.owner.prepare_snapshot(&staged, true).await,
+        Err(CoreError::OwnerMismatch)
+    ));
+    let (mut controller, _login) = fixture.controller();
+    let provider = controller.provider.clone().unwrap();
+    let result = controller.operate(&provider, replacement, true).await;
+    assert!(matches!(result, Next::Idle(Some(AuthError::Mismatch))));
+    Database::checkpoint_for_restore(&db_path).await.unwrap();
+    let bytes = std::fs::read(&db_path).unwrap();
+    assert!(!bytes.windows(phone.len()).any(|v| v == phone.as_bytes()));
 }
 
 #[tokio::test]

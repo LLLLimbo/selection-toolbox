@@ -1,9 +1,10 @@
-use super::{AuthError, Refresh, Verified};
+use super::{
+    profile::{LogtoIdToken, Profile},
+    AuthError, Refresh, Verified,
+};
 use crate::runtime::{callback::Callback, platform::open_external_url};
 use chrono::{DateTime, TimeDelta, Utc};
-use openidconnect::core::{
-    CoreIdToken, CoreIdTokenVerifier, CoreJsonWebKeySet, CoreJwsSigningAlgorithm as Alg,
-};
+use openidconnect::core::{CoreIdTokenVerifier, CoreJsonWebKeySet, CoreJwsSigningAlgorithm as Alg};
 use openidconnect::{
     AccessToken, AccessTokenHash, ClientId, CsrfToken, IssuerUrl, Nonce, PkceCodeChallenge,
 };
@@ -20,6 +21,7 @@ mod tests;
 
 const DEV_ISSUER: &str = "https://la3ni0.logto.app/oidc";
 const DEV_CLIENT: &str = "tidfap11o3uw1twspoggn";
+const LOGIN_SCOPE: &str = "openid profile email phone offline_access";
 type Result<T> = std::result::Result<T, AuthError>;
 
 #[derive(Clone)]
@@ -51,15 +53,8 @@ struct TokenResponse {
     token_type: String,
     access_token: String,
     expires_in: i64,
-    id_token: Option<CoreIdToken>,
+    id_token: Option<LogtoIdToken>,
     refresh_token: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct Profile {
-    sub: String,
-    email: Option<String>,
-    name: Option<String>,
 }
 
 /// The token endpoint can invalidate the previous refresh grant before a
@@ -177,7 +172,7 @@ impl Provider {
             ("client_id", self.client.as_str()),
             ("redirect_uri", &redirect),
             ("response_type", "code"),
-            ("scope", "openid profile email offline_access"),
+            ("scope", LOGIN_SCOPE),
             ("code_challenge_method", "S256"),
             ("code_challenge", challenge.as_str()),
             ("state", state.secret()),
@@ -288,8 +283,8 @@ impl Provider {
             }
             Ok(owner)
         };
-        let (owner, label) = if let Some(id) = token.id_token {
-            let (subject, email, exp) = self.verify(
+        let (owner, profile) = if let Some(id) = token.id_token {
+            let (mut profile, exp) = self.verify(
                 meta.keys,
                 &meta.doc,
                 &id,
@@ -297,31 +292,22 @@ impl Provider {
                 nonce,
                 previous.is_some(),
             )?;
-            let owner = check_owner(&subject)?;
+            let owner = check_owner(&profile.sub)?;
             expires = expires.min(exp);
-            let label = match email.filter(|s| !s.is_empty()) {
-                Some(email) => Some(email),
-                None => {
-                    let info = self.profile(&meta.doc, &token.access_token).await?;
-                    if info.sub != subject {
-                        return Err(AuthError::Invalid);
-                    }
-                    info.email.or(info.name)
-                }
-            };
-            (owner, label)
+            if profile.needs_userinfo() {
+                profile.supplement(self.profile(&meta.doc, &token.access_token).await?)?;
+            }
+            (owner, profile)
         } else if previous.is_some() {
             let info = self.profile(&meta.doc, &token.access_token).await?;
-            (check_owner(&info.sub)?, info.email.or(info.name))
+            (check_owner(&info.sub)?, info)
         } else {
             return Err(AuthError::Invalid);
         };
         if expires <= Utc::now() {
             return Err(AuthError::Expired);
         }
-        let label = label
-            .filter(|s| !s.trim().is_empty())
-            .ok_or(AuthError::Invalid)?;
+        let account = profile.into_account(&self.issuer)?;
         let refresh = token
             .refresh_token
             .or_else(|| previous.map(|r| r.token.clone()))
@@ -335,7 +321,7 @@ impl Provider {
             });
         Ok(Verified {
             owner,
-            label,
+            account,
             expires,
             refresh,
         })
@@ -354,11 +340,11 @@ impl Provider {
         &self,
         keys: CoreJsonWebKeySet,
         doc: &Discovery,
-        id: &CoreIdToken,
+        id: &LogtoIdToken,
         access: &str,
         nonce: &str,
         renewing: bool,
-    ) -> Result<(String, Option<String>, DateTime<Utc>)> {
+    ) -> Result<(Profile, DateTime<Utc>)> {
         let allowed =
             doc.id_token_signing_alg_values_supported
                 .iter()
@@ -403,11 +389,7 @@ impl Provider {
                 return Err(AuthError::Invalid);
             }
         }
-        Ok((
-            claims.subject().to_string(),
-            claims.email().map(|e| e.to_string()),
-            claims.expiration(),
-        ))
+        Ok((Profile::from_claims(claims), claims.expiration()))
     }
 }
 

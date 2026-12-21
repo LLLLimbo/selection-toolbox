@@ -1,3 +1,5 @@
+use crate::login::current_account;
+use crate::runtime::{platform::open_external_url, tokio_bridge::TokioBridge};
 use crate::state::store::dispatch_drive_backup;
 use crate::state::theme::Palette;
 use crate::views::settings::SettingsView;
@@ -5,6 +7,88 @@ use gpui_kit::component::input::Input;
 use gpui_kit::component::{h_flex, v_flex, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+
+fn manage_password(view: &SettingsView, cx: &mut Context<SettingsView>) {
+    let Some(page) = current_account(cx).and_then(|account| account.password_page) else {
+        return;
+    };
+    let rx = cx
+        .global::<TokioBridge>()
+        .spawn_for_ui(async move { open_external_url(page.as_str()) });
+    let store = view.store.clone();
+    cx.spawn(async move |_, cx| {
+        if let Ok(Err(_)) = rx.await {
+            cx.update(|cx| {
+                store.update(cx, |s, cx| {
+                    s.show_toast("无法打开密码管理页，请检查默认浏览器。", true, false);
+                    cx.notify();
+                });
+            });
+        }
+    })
+    .detach();
+}
+
+fn workspace_account_card(pal: &Palette, cx: &Context<SettingsView>) -> Option<Div> {
+    let account = current_account(cx)?;
+    let can_manage_password = account.password_page.is_some();
+    let hint = |message: &'static str| {
+        div()
+            .text_size(px(12.5))
+            .text_color(pal.text_secondary)
+            .child(message)
+    };
+    let heading = h_flex()
+        .items_center()
+        .gap_3()
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_size(px(16.))
+                .font_semibold()
+                .child(account.label),
+        )
+        .when(can_manage_password, |row| {
+            row.child(
+                div()
+                    .id("manage-password")
+                    .flex_shrink_0()
+                    .px_4()
+                    .py_2()
+                    .rounded_xl()
+                    .bg(pal.pill_bg)
+                    .border_1()
+                    .border_color(pal.border_subtle)
+                    .text_size(px(12.5))
+                    .font_medium()
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(pal.pill_hover))
+                    .on_click(cx.listener(|this, _, _, cx| manage_password(this, cx)))
+                    .child("管理密码"),
+            )
+        });
+    Some(
+        pal.card()
+            .p_5()
+            .gap_2()
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(pal.text_secondary)
+                    .child("本机工作区账号"),
+            )
+            .child(heading)
+            .child(hint(if can_manage_password {
+                "请先核对浏览器中的账号，再选择「更改」。忘记密码请联系管理员。"
+            } else {
+                "如需开通密码登录，请联系管理员。"
+            }))
+            .child(hint(
+                "退出登录后，自动选品和同步将暂停。使用此账号重新登录即可继续。",
+            )),
+    )
+}
 
 pub fn render_credentials_section(
     view: &SettingsView,
@@ -24,15 +108,7 @@ pub fn render_credentials_section(
         .max_w(px(640.))
         .mx_auto()
         .gap_5()
-        .when_some(crate::login::account_label(cx), |el, account| {
-            el.child(
-                pal.card().p_5().gap_1()
-                    .child(div().text_xs().text_color(pal.text_secondary).child("本机工作区 · Google 登录"))
-                    .child(div().text_size(px(16.)).font_semibold().child(account))
-                    .child(div().text_size(px(12.5)).text_color(pal.text_secondary)
-                        .child("退出登录后，自动选品和同步将暂停。使用此账号重新登录即可继续。"))
-            )
-        })
+        .children(workspace_account_card(pal, cx))
         .child(div().text_size(px(18.)).font_semibold().child("凭证与系统钥匙串"))
         .child(div().text_size(px(12.5)).text_color(pal.text_secondary).child(
             "所有明文凭证均保存在操作系统钥匙串（macOS Keychain / Windows 凭据管理器），绝不写入本地数据库或日志。店小秘仅保存开放平台密钥与 Token，不保存账号密码。",
@@ -222,7 +298,15 @@ fn status_pill(ok: bool, text: String, pal: &Palette) -> Div {
         .py_0p5()
         .rounded_full()
         .text_size(px(11.5))
-        .bg(if ok { pal.soft_tint(pal.accent_emerald, 0.14) } else { pal.pill_bg })
-        .text_color(if ok { pal.accent_emerald } else { pal.text_muted })
+        .bg(if ok {
+            pal.soft_tint(pal.accent_emerald, 0.14)
+        } else {
+            pal.pill_bg
+        })
+        .text_color(if ok {
+            pal.accent_emerald
+        } else {
+            pal.text_muted
+        })
         .child(text)
 }

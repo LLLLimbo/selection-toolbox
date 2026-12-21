@@ -1,5 +1,5 @@
 use crate::app_shell::AppShell;
-use crate::runtime::auth::{AuthError, Command, Login, LoginState};
+use crate::runtime::auth::{Account, AuthError, Command, Login, LoginState};
 use crate::state::{
     navigation::{NavTab, SettingsSection},
     store::GlobalAppStore,
@@ -10,7 +10,6 @@ use gpui_kit::component::{h_flex, v_flex, StyledExt as _, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use ozon_sel_core::session::Session;
-use std::sync::Arc;
 
 pub struct Screen(pub LoginState);
 impl Global for Screen {}
@@ -109,7 +108,7 @@ fn panel(state: &LoginState, dark: bool) -> Div {
         LoginState::Confirm { legacy, .. } => {
             title = "绑定本机工作区";
             (
-                "请确认你的 Google 账号",
+                "请确认你的账号",
                 if *legacy {
                     "本机已有的选品数据、平台连接和自动任务将绑定到此账号。绑定后仅此账号可以访问。"
                 } else {
@@ -117,7 +116,10 @@ fn panel(state: &LoginState, dark: bool) -> Div {
                 },
             )
         }
-        LoginState::SignedOut(None) => ("登录你的选品工作区", "首次登录将自动注册。"),
+        LoginState::SignedOut(None) => (
+            "登录你的选品工作区",
+            "可用 Google 注册或登录，也可用已开通的密码账号。",
+        ),
         LoginState::SignedOut(Some(_)) => ("登录你的选品工作区", ""),
     };
     let mut actions = v_flex().w_full().gap_2().items_center();
@@ -135,7 +137,7 @@ fn panel(state: &LoginState, dark: bool) -> Div {
             if matches!(error, Some(AuthError::Cleanup)) {
                 actions = actions.child(action("重试清理", Command::SignOut, accent, dark));
             } else if !matches!(error, Some(AuthError::Config)) {
-                actions = actions.child(google_button());
+                actions = actions.child(action("在浏览器中登录", Command::SignIn, accent, dark));
                 if matches!(
                     error,
                     Some(
@@ -230,7 +232,7 @@ fn panel(state: &LoginState, dark: bool) -> Div {
                     .text_size(px(12.))
                     .text_color(rgb(muted))
                     .line_height(px(20.))
-                    .child("Logto 使用 Google 账号资料验证身份。")
+                    .child("手机号和英文小写用户名由管理员开通。")
                     .child(div().child("Google Drive 备份需单独授权。")),
             )
         });
@@ -275,30 +277,6 @@ fn panel(state: &LoginState, dark: bool) -> Div {
         )
 }
 
-fn google_button() -> impl IntoElement {
-    // Official neutral, square icon-only asset from Google's sign-in kit.
-    let logo = Arc::new(Image::from_bytes(
-        ImageFormat::Png,
-        include_bytes!("../../../resources/logto/google-neutral.png").to_vec(),
-    ));
-    h_flex()
-        .id("google-sign-in")
-        .w_full()
-        .h(px(48.))
-        .justify_center()
-        .items_center()
-        .rounded(px(10.))
-        .bg(rgb(0xf2f2f2))
-        .text_color(rgb(0x1f1f1f))
-        .hover(|s| s.border_1().border_color(rgb(0x94afbd)))
-        .cursor_pointer()
-        .text_size(px(14.))
-        .font_medium()
-        .on_click(|_, _, cx| cx.global::<Login>().send(Command::SignIn))
-        .child(img(logo).size(px(40.)))
-        .child(div().mr(px(10.)).child("使用 Google 登录"))
-}
-
 fn action(label: &'static str, cmd: Command, color: u32, dark: bool) -> impl IntoElement {
     h_flex()
         .id(label)
@@ -329,17 +307,17 @@ fn link(label: &'static str, cmd: Command, color: u32) -> impl IntoElement {
         .child(label)
 }
 
-pub fn account_label(cx: &App) -> Option<String> {
+pub fn current_account(cx: &App) -> Option<Account> {
     match &cx.global::<Screen>().0 {
-        LoginState::Ready { label, runtime } if runtime.service.session().active() => {
-            Some(label.clone())
+        LoginState::Ready { account, runtime } if runtime.service.session().active() => {
+            Some(account.clone())
         }
         _ => None,
     }
 }
 
 pub fn account(collapsed: bool, pal: &Palette, cx: &App) -> Div {
-    let Some(label) = account_label(cx) else {
+    let Some(account) = current_account(cx) else {
         return div();
     };
     let hover = pal.pill_hover;
@@ -370,7 +348,7 @@ pub fn account(collapsed: bool, pal: &Palette, cx: &App) -> Div {
                             });
                         }
                     })
-                    .child(label),
+                    .child(account.label),
             )
         })
         .child(

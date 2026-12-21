@@ -169,8 +169,12 @@ impl Controller {
             if !interactive {
                 return self.reject(AuthError::Mismatch).await;
             }
+            if !user.account.identifiable {
+                self.revoke(provider, user.refresh.as_ref()).await;
+                return Next::Idle(Some(AuthError::MissingIdentifier));
+            }
             self.publish(LoginState::Confirm {
-                label: user.label.clone(),
+                label: user.account.label.clone(),
                 legacy: binding == Binding::Legacy,
             });
             let until = (user.expires - Utc::now()).to_std().unwrap_or_default();
@@ -227,7 +231,7 @@ impl Controller {
             background::spawn_background_services(runtime.clone());
             self.publish(LoginState::Ready {
                 runtime: runtime.clone(),
-                label: user.label.clone(),
+                account: user.account.clone(),
             });
             let end = self.active(provider, &mut user, &runtime, receive).await;
             if matches!(end, End::Quit) && runtime.service.ensure_writable().is_ok() {
@@ -320,10 +324,10 @@ impl Controller {
                     if session.renew(fresh.expires).is_err() {
                         return End::Expired;
                     }
-                    if fresh.label != user.label {
+                    if fresh.account != user.account {
                         self.changes.send_if_modified(|state| {
-                            if let LoginState::Ready { label, .. } = state {
-                                label.clone_from(&fresh.label);
+                            if let LoginState::Ready { account, .. } = state {
+                                account.clone_from(&fresh.account);
                                 return true;
                             }
                             false

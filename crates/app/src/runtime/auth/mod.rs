@@ -1,4 +1,5 @@
 mod controller;
+mod profile;
 mod provider;
 mod vault;
 
@@ -27,8 +28,10 @@ pub enum AuthError {
     Browser,
     #[error(transparent)]
     Callback(#[from] CallbackError),
-    #[error("本机工作区已绑定其他账号，请使用原账号登录。")]
+    #[error("本机工作区已绑定其他账号，请使用原账号登录。\n如需开通密码登录，请联系管理员。")]
     Mismatch,
+    #[error("缺少可核对的账号信息，请重新登录或联系管理员。")]
+    MissingIdentifier,
     #[error("无法访问系统钥匙串，请解锁后重试。")]
     Keyring,
     #[error("无法打开本机工作区，请检查存储空间和文件权限后重试。")]
@@ -46,9 +49,17 @@ struct Refresh {
     token: String,
 }
 
+/// Only presentation data crosses the UI boundary. Never store it in the vault.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Account {
+    pub label: String,
+    pub password_page: Option<url::Url>,
+    identifiable: bool,
+}
+
 struct Verified {
     owner: Owner,
-    label: String,
+    account: Account,
     expires: DateTime<Utc>,
     refresh: Option<Refresh>,
 }
@@ -65,7 +76,7 @@ pub enum LoginState {
     Opening,
     Ready {
         runtime: Arc<AppRuntime>,
-        label: String,
+        account: Account,
     },
     Closing,
     Stopped,

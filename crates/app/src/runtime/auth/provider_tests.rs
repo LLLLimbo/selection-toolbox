@@ -55,7 +55,7 @@ fn signature_nonce_and_claims_are_mandatory() {
     let provider = Provider::new("https://fixture.example/oidc", "test").unwrap();
     let doc: Discovery = serde_json::from_value(metadata(&provider.issuer)).unwrap();
     let verify = |jwt: String, refresh| {
-        let parsed = jwt.parse::<CoreIdToken>().unwrap();
+        let parsed = jwt.parse::<LogtoIdToken>().unwrap();
         provider.verify(
             serde_json::from_value(jwks(&key)).unwrap(),
             &doc,
@@ -121,7 +121,7 @@ async fn browser_callback_pkce_rotation_userinfo_and_revocation() {
         let fields: HashMap<String, String> =
             rx.await.unwrap().query_pairs().into_owned().collect();
         assert_eq!(fields["prompt"], "login consent");
-        assert_eq!(fields["scope"], "openid profile email offline_access");
+        assert_eq!(fields["scope"], "openid profile email phone offline_access");
         assert!(!fields.contains_key("direct_sign_in"));
         assert_eq!(fields["code_challenge_method"], "S256");
         let redirect = fields["redirect_uri"].clone();
@@ -159,7 +159,8 @@ async fn browser_callback_pkce_rotation_userinfo_and_revocation() {
     let (verified, ()) = tokio::join!(login, browser);
     let verified = verified.unwrap();
     assert!(verified.expires <= Utc::now() + TimeDelta::seconds(301));
-    assert_eq!(verified.label, "test@example.invalid");
+    assert_eq!(verified.account.label, "test@example.invalid");
+    assert!(verified.account.password_page.is_none());
     let original = verified.refresh.unwrap();
     assert_eq!(original.token, "first");
     Mock::given(method("POST"))
@@ -253,6 +254,147 @@ async fn mismatched_subject_invalid_grant_and_service_outage_are_distinct() {
     );
 }
 
+fn issued_token(key: &EcdsaKeyPair, data: &Value) -> TokenResponse {
+    TokenResponse {
+        token_type: "Bearer".to_owned(),
+        access_token: "access".to_owned(),
+        expires_in: 3600,
+        id_token: Some(sign(key, data).parse().unwrap()),
+        refresh_token: Some("initial".to_owned()),
+    }
+}
+
+#[tokio::test]
+async fn signed_password_profiles_open_and_renew_without_email_or_name() {
+    let server = MockServer::start().await;
+    let key = pair();
+    let provider = setup(&server, &key).await;
+    let mut subject = claims(&provider);
+    subject.as_object_mut().unwrap().remove("email");
+    for (field, value, expected) in [
+        ("username", "linmei", "linmei"),
+        ("phone_number", "+8613800001234", "+86 138****1234"),
+    ] {
+        let mut data = subject.clone();
+        data[field] = json!(value);
+        let user = provider
+            .identify(
+                provider.discover().await.unwrap(),
+                Utc::now(),
+                issued_token(&key, &data),
+                "challenge",
+                None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(user.account.label, expected);
+        assert!(user.account.password_page.is_some());
+        let grant = user.refresh.unwrap();
+        let stored = serde_json::to_string(&grant).unwrap();
+        assert!(!stored.contains(value));
+        assert!(!stored.contains(expected));
+        data.as_object_mut().unwrap().remove("nonce");
+        let _token = Mock::given(method("POST"))
+            .and(path("/oidc/token"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "access_token":"access","token_type":"Bearer","expires_in":600,
+                "id_token":sign(&key,&data),"refresh_token":"renewed"
+            })))
+            .expect(1)
+            .mount_as_scoped(&server)
+            .await;
+        let Renewal::Verified(fresh) = provider.refresh(&grant).await.unwrap() else {
+            panic!("expected verified renewal")
+        };
+        assert!(fresh.owner == user.owner);
+        assert!(fresh.account == user.account);
+        assert_eq!(fresh.refresh.unwrap().token, "renewed");
+    }
+    assert!(server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .all(|req| req.url.path() != "/oidc/me"));
+}
+
+#[tokio::test]
+async fn userinfo_can_supply_a_missing_login_only_for_the_signed_subject() {
+    let server = MockServer::start().await;
+    let key = pair();
+    let provider = setup(&server, &key).await;
+    let mut data = claims(&provider);
+    data["preferred_username"] = json!("nickname");
+    for (subject, same_user) in [("account-A", true), ("account-B", false)] {
+        let _me = Mock::given(method("GET"))
+            .and(path("/oidc/me"))
+            .and(wiremock::matchers::header("Authorization", "Bearer access"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "sub":subject,"username":"linmei"
+            })))
+            .expect(1)
+            .mount_as_scoped(&server)
+            .await;
+        let result = provider
+            .identify(
+                provider.discover().await.unwrap(),
+                Utc::now(),
+                issued_token(&key, &data),
+                "challenge",
+                None,
+            )
+            .await;
+        if same_user {
+            let user = result.unwrap();
+            assert_eq!(user.account.label, "test@example.invalid");
+            assert!(user.account.password_page.is_some());
+        } else {
+            assert_eq!(result.err(), Some(AuthError::Invalid));
+        }
+    }
+}
+
+#[tokio::test]
+async fn userinfo_only_renewal_recognizes_phone_login_and_keeps_subject() {
+    let server = MockServer::start().await;
+    let key = pair();
+    let provider = setup(&server, &key).await;
+    let mut data = claims(&provider);
+    data["email"] = json!(null);
+    let _me = Mock::given(method("GET"))
+        .and(path("/oidc/me"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "sub":"account-A","phone_number":"8613800001234"
+        })))
+        .expect(2)
+        .mount_as_scoped(&server)
+        .await;
+    let user = provider
+        .identify(
+            provider.discover().await.unwrap(),
+            Utc::now(),
+            issued_token(&key, &data),
+            "challenge",
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(user.account.label, "+86 138****1234");
+    Mock::given(method("POST"))
+        .and(path("/oidc/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "access_token":"new","token_type":"Bearer","expires_in":600
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let Renewal::Verified(fresh) = provider.refresh(&user.refresh.unwrap()).await.unwrap() else {
+        panic!("expected a verified UserInfo response")
+    };
+    assert!(fresh.owner == user.owner);
+    assert!(fresh.account == user.account);
+}
+
 #[tokio::test]
 #[ignore = "live Logto dev tenant discovery, without user authorization"]
 async fn development_discovery_and_loopback_redirect() {
@@ -287,9 +429,35 @@ async fn verify_tenant(provider: &Provider, development: bool, connector: &str) 
         experience["socialSignInConnectorTargets"],
         json!(["google"])
     );
-    assert_eq!(experience["signIn"]["methods"], json!([]));
+    if development {
+        assert_eq!(
+            experience["signIn"]["methods"],
+            json!([
+                {"identifier":"username","password":true,"verificationCode":false,"isPasswordPrimary":true},
+                {"identifier":"phone","password":true,"verificationCode":false,"isPasswordPrimary":true}
+            ])
+        );
+        assert_eq!(
+            experience["usernamePolicy"],
+            json!({
+                "caseSensitive":true, "minLength":1, "maxLength":128,
+                "allowedChars":{"lowercase":true,"uppercase":false,"numbers":false,"underscore":false}
+            })
+        );
+        assert_eq!(
+            experience["forgotPassword"],
+            json!({"phone":false,"email":false})
+        );
+    } else {
+        // Keep the production contract separate until the password rollout.
+        assert_eq!(experience["signIn"]["methods"], json!([]));
+    }
     assert_eq!(experience["signUp"]["identifiers"], json!([]));
+    assert_eq!(experience["signUp"]["secondaryIdentifiers"], json!([]));
+    assert_eq!(experience["signUp"]["password"], false);
+    assert_eq!(experience["signUp"]["verify"], false);
     assert_eq!(experience["socialSignIn"]["automaticAccountLinking"], false);
+    assert_eq!(experience["socialSignIn"]["skipRequiredIdentifiers"], true);
     assert!(experience["socialConnectors"]
         .as_array()
         .unwrap()
@@ -297,7 +465,6 @@ async fn verify_tenant(provider: &Provider, development: bool, connector: &str) 
         .any(|c| c["target"] == "google" && c["id"] == connector));
     if !development {
         assert_eq!(experience["socialConnectors"].as_array().unwrap().len(), 1);
-        assert_eq!(experience["socialSignIn"]["skipRequiredIdentifiers"], true);
         assert_eq!(experience["color"]["isDarkModeEnabled"], true);
         assert!(experience["customCss"]
             .as_str()
@@ -315,7 +482,7 @@ async fn verify_tenant(provider: &Provider, development: bool, connector: &str) 
             ("client_id", provider.client.as_str()),
             ("redirect_uri", uri.as_str()),
             ("response_type", "code"),
-            ("scope", "openid profile email"),
+            ("scope", LOGIN_SCOPE),
             ("state", state.secret().as_str()),
             ("nonce", Nonce::new_random().secret().as_str()),
             ("code_challenge_method", "S256"),
