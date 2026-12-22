@@ -120,11 +120,7 @@ fn main() {
             .and_then(|mut f| std::io::Write::write_all(&mut f, msg.as_bytes()));
     }));
 
-    tracing::info!(
-        "Starting OzonSelection GPUI desktop client v{}, data_dir={}",
-        env!("CARGO_PKG_VERSION"),
-        data_dir.display()
-    );
+    tracing::info!("Starting OzonSelection v{}", env!("CARGO_PKG_VERSION"));
 
     let tokio = TokioBridge::new().expect("Failed to create Tokio runtime");
     let login = Login::start(tokio.handle(), data_dir);

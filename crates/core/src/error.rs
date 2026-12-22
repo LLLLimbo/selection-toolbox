@@ -41,7 +41,7 @@ pub enum CoreError {
     #[error("请先在选品工具箱登录。自动任务请结束本轮，不要重试。")]
     AuthRequired,
 
-    #[error("本机工作区已绑定其他账号，请使用原账号登录。")]
+    #[error("无法确认数据归属于当前账号，已停止操作。")]
     OwnerMismatch,
 
     #[error("此备份没有账号归属信息，请确认来源后手动恢复。")]

@@ -174,9 +174,9 @@ pub fn render_wizard_section(view: &SettingsView, pal: &Palette, cx: &mut Contex
                         .on_click(cx.listener(|this, _, _, cx| this.run_setup(InstallPart::All, cx))))
                     .child(Icon::new(IconName::Sparkles).size(px(15.))).child(cta)))
             .child(div().text_xs().text_color(pal.text_secondary).child(help))
-            .when(wb && last.is_none(), |el| el.child(
+            .when(wb, |el| el.child(
                 div().text_xs().text_color(pal.text_secondary)
-                    .child("首次使用请在「连接器 → 自定义连接器 → 我的 MCP」核对并信任 ozon-selection，再发送任务指令。")))
+                    .child(format!("请在「连接器 → 自定义连接器 → 我的 MCP」核对并信任 {}，再发送本账号的任务指令。", profile.connection_name))))
             .when(!profile.detected, |el| el.child(div().text_xs().text_color(pal.accent_amber)
                 .child(format!("暂未检测到 {}。可提前写入配置，安装并登录后请点击「重新检测」。", selected.label()))))
             .when(!profile.bridge_available, |el| el.child(div().text_xs().text_color(pal.accent_red)
@@ -191,7 +191,7 @@ pub fn render_wizard_section(view: &SettingsView, pal: &Palette, cx: &mut Contex
                     .child(adv_btn("wizard-open", "复制并打开 WorkBuddy", pal, cx.listener(|this, _, _, cx| this.copy_instructions(true, cx))))
                     .child(div().text_xs().text_color(pal.text_muted).child("未找到连接器时，请重启 WorkBuddy。")))))
             .when(configured && !wb, |el| el.child(div().text_xs().text_color(pal.text_secondary)
-                .child("刷新或重启 Antigravity，并在 Automations 中启用「Ozon 每日选品」和「Ozon 深度调研轮询」。"))),
+                .child(format!("重启 Antigravity，在 Automations 中启用名称以 {} 结尾的每日选品和深度调研任务。", profile.connection_name.trim_start_matches("ozon-selection-"))))),
     )
     .child(status_panel(&profile, current, last, activity, pal))
     .child(
@@ -336,6 +336,7 @@ fn advanced_panel(
     cx: &mut Context<SettingsView>,
 ) -> Div {
     let dir = profile.config_dir.clone();
+    let assistant = profile.assistant;
     let mcp_json = serde_json::to_string_pretty(&profile.snippet).unwrap_or_default();
     let copy_json = mcp_json.clone();
     pal.card()
@@ -407,14 +408,10 @@ fn advanced_panel(
                             })
                             .child(adv_btn(
                                 "copy-mcp-json",
-                                "复制 MCP 片段",
+                                "授权并复制 MCP 片段",
                                 pal,
                                 cx.listener(move |this, _, _, cx| {
-                                    cx.write_to_clipboard(ClipboardItem::new_string(copy_json.clone()));
-                                    this.store.update(cx, |s, cx| {
-                                        s.show_toast("已复制 MCP 配置片段", false, false);
-                                        cx.notify();
-                                    });
+                                    this.copy_mcp(assistant, copy_json.clone(), cx);
                                 }),
                             ))
                             .child(adv_btn(

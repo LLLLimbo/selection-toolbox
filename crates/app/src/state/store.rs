@@ -218,6 +218,7 @@ async fn load_all_from_runtime(rt: Arc<AppRuntime>) -> LoadedSnapshot {
 }
 
 pub fn refresh_store(store: Entity<AppStore>, cx: &mut App) {
+    if cx.try_global::<GlobalAppStore>().is_none_or(|current| current.0 != store) { return; }
     let Some(rt) = GlobalRuntime::active(cx) else { return; };
     let tokio = cx.global::<TokioBridge>().clone();
 
@@ -266,7 +267,11 @@ pub fn subscribe_store_events(store: Entity<AppStore>, cx: &mut App) {
 
     cx.spawn(async move |cx| {
         loop {
-            let ev = match rx.recv().await {
+            let event = tokio::select! {
+                _ = session.revoked() => break,
+                ev = rx.recv() => ev,
+            };
+            let ev = match event {
                 Ok(event) => event,
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => AppEvent::DeviceLockChanged,
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
@@ -376,9 +381,13 @@ pub fn dispatch_save_settings(store: Entity<AppStore>, next: AppSettings, cx: &m
     let Some(rt) = GlobalRuntime::active(cx) else { return; };
     let tokio = cx.global::<TokioBridge>().clone();
     let autostart = next.autostart;
+    let changed = store.read(cx).settings.autostart != autostart;
     let rx = tokio.spawn_for_ui(async move {
         let saved = rt.service.update_settings(next).await?;
-        let _ = apply_autostart(autostart);
+        if changed {
+            rt.service.session().check()?;
+            apply_autostart(autostart)?;
+        }
         Ok::<AppSettings, anyhow::Error>(saved)
     });
 
@@ -473,8 +482,8 @@ pub fn dispatch_takeover_lock(store: Entity<AppStore>, cx: &mut App) {
     let rx = tokio.spawn_for_ui(async move {
         if retry {
             crate::runtime::background::check_drive_lock(&rt, false).await;
-            if rt.service.drive_unverified() {
-                anyhow::bail!("请检查网络或重新授权 Google Drive。");
+            if let Some(lock) = rt.service.get_read_only_lock().filter(|l| l.device_id.is_empty()) {
+                anyhow::bail!("{}", lock.hostname);
             }
             Ok(())
         } else {

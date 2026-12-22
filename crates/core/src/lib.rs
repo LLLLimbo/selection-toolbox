@@ -22,14 +22,14 @@ use tracing_subscriber::EnvFilter;
 
 /// Initializes 14-day rolling file logging (secrets are never logged).
 pub fn init_rolling_logging(log_dir: &Path) -> Option<WorkerGuard> {
-    let _ = fs::create_dir_all(log_dir);
+    crate::workspace::private_dir(log_dir).ok()?;
     prune_old_logs(log_dir, 14);
 
     let file_appender = tracing_appender::rolling::daily(log_dir, "ozon-selection.log");
     let (non_blocking, guard) = tracing_appender::non_blocking(file_appender);
 
-    let filter = EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| EnvFilter::new("info,sqlx=warn,reqwest=warn"));
+    // Shared diagnostics must not inherit verbose HTTP, SQL or MCP payload tracing.
+    let filter = EnvFilter::new("off,ozon_selection_app=info,ozon_sel_core=warn,ozon_sel_mcp=warn");
 
     let _ = tracing_subscriber::fmt()
         .with_env_filter(filter)
@@ -47,6 +47,9 @@ fn prune_old_logs(log_dir: &Path, keep_days: u64) {
 
     if let Ok(entries) = fs::read_dir(log_dir) {
         for entry in entries.flatten() {
+            if !entry.file_name().to_string_lossy().starts_with("ozon-selection.log.") {
+                continue;
+            }
             if let Ok(meta) = entry.metadata() {
                 if let Ok(modified) = meta.modified() {
                     if modified < cutoff {

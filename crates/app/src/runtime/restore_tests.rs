@@ -59,10 +59,23 @@ impl Drive {
             .await
             .unwrap();
         let (tx, restores) = mpsc::channel(1);
-        let mut runtime = workspace(service, dir.path().to_owned(), identity, tx);
+        let links =
+            ozon_sel_core::integrations::Connectors::load(&identity, store.clone()).unwrap();
+        let mut runtime = workspace(
+            service,
+            dir.path().to_owned(),
+            identity,
+            Arc::new(links),
+            false,
+            tx,
+        );
         let remote = MockServer::start().await;
-        Arc::get_mut(&mut runtime).unwrap().drive =
-            GoogleDriveClient::with_endpoints(remote.uri(), remote.uri(), remote.uri());
+        Arc::get_mut(&mut runtime).unwrap().drive = GoogleDriveClient::with_endpoints(
+            &owner("local"),
+            remote.uri(),
+            remote.uri(),
+            remote.uri(),
+        );
         Self {
             _dir: dir,
             store,
@@ -94,18 +107,45 @@ impl Drive {
             .await
             .unwrap();
         service.db().pool().close().await;
+        let env = if cfg!(debug_assertions) {
+            "dev"
+        } else {
+            "prod"
+        };
+        let digest = owner("local").digest().to_owned();
+        // Simulate a forged label: the file's own database must still match.
+        let file = json!({
+            "id":"latest", "name":format!("ost_v2_{env}_{digest}_snapshot_daily_20261214_000001.db.zst"),
+            "createdTime":"2026-12-14T00:00:01Z", "trashed":false, "spaces":["appDataFolder"],
+            "appProperties":{"ostEnv":env,"ostOwner":digest,"ostType":"snapshot","ostKind":"daily"}
+        });
+        let metadata = file.clone();
         Mock::given(method("GET"))
             .and(path("/files"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(
-                json!({"files":[{"id":"latest","name":"ozon_snapshot_daily_test"}]}),
-            ))
+            .respond_with(move |r: &Request| {
+                let results = if r
+                    .url
+                    .query_pairs()
+                    .any(|(k, v)| k == "q" && v.contains("device_lock.json"))
+                {
+                    json!({"files":[]})
+                } else {
+                    json!({"files":[file]})
+                };
+                ResponseTemplate::new(200).set_body_json(results)
+            })
             .mount(&self.remote)
             .await;
+        let bytes = std::fs::read(snapshot).unwrap();
         Mock::given(method("GET"))
             .and(path("/files/latest"))
-            .respond_with(
-                ResponseTemplate::new(200).set_body_bytes(std::fs::read(snapshot).unwrap()),
-            )
+            .respond_with(move |r: &Request| {
+                if r.url.query_pairs().any(|(k, v)| k == "alt" && v == "media") {
+                    ResponseTemplate::new(200).set_body_bytes(bytes.clone())
+                } else {
+                    ResponseTemplate::new(200).set_body_json(&metadata)
+                }
+            })
             .mount(&self.remote)
             .await;
     }
@@ -116,7 +156,7 @@ async fn a_foreign_snapshot_can_neither_restore_nor_take_over() {
     let mut fixture = Drive::setup().await;
     fixture.mount_snapshot("other").await;
     let rt = &fixture.runtime;
-    assert!(restore_drive_snapshot(rt, "latest", true).await.is_err());
+    assert!(restore_drive_snapshot(rt, "latest").await.is_err());
     assert!(takeover_device_lock(rt).await.is_err());
     assert!(fixture.restores.try_recv().is_err());
     assert!(!rt.service.db().pool().is_closed());
@@ -140,7 +180,7 @@ async fn same_owner_restore_is_staged_and_keeps_a_local_backup() {
         if takeover {
             takeover_device_lock(rt).await.unwrap();
         } else {
-            restore_drive_snapshot(rt, "latest", false).await.unwrap();
+            restore_drive_snapshot(rt, "latest").await.unwrap();
         }
         let staged = fixture.restores.try_recv().unwrap();
         assert_eq!(staged.takeover, takeover);
@@ -209,7 +249,7 @@ async fn sign_out_during_a_download_never_applies_the_snapshot() {
     let job = tokio::spawn(async move {
         rt.service
             .session()
-            .run(restore_drive_snapshot(&rt, "slow", false))
+            .run(restore_drive_snapshot(&rt, "slow"))
             .await
     });
     timeout(Duration::from_secs(3), started.notified())

@@ -2,7 +2,7 @@ use super::background::AppRuntime;
 use super::bundled_skills::skills_source;
 use ozon_sel_core::error::{CoreError, CoreResult};
 use ozon_sel_core::integrations::{
-    inspect, install, Assistant, AutomationScheduleConfig, InstallPart, SetupStatus,
+    inspect_for, install_for, Assistant, AutomationScheduleConfig, InstallPart, SetupStatus,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -55,13 +55,15 @@ pub async fn inspect_assistants(rt: Arc<AppRuntime>) -> CoreResult<AssistantOver
                 if !prefs.schedules.contains_key(&assistant) {
                     cfg.timezone.clone_from(&timezone);
                 }
-                let profile = inspect(
+                let mut profile = inspect_for(
                     assistant,
                     &assistant.config_dir()?,
                     &rt.bridge_binary_path,
                     skills_source(&rt.bundled_skills_dir),
                     cfg,
+                    Some(rt.connectors.id(assistant)),
                 );
+                profile.mcp_matches &= rt.connectors.enabled(assistant);
                 profiles.insert(assistant, profile);
             }
             Ok(AssistantOverview {
@@ -83,15 +85,22 @@ pub async fn configure(
     let runtime = rt.clone();
     let cfg = schedule.clone();
     let write_files = move || {
-        install(
+        if part == InstallPart::AntigravityTasks && !runtime.connectors.enabled(assistant) {
+            return Err(CoreError::Conflict("请先配置当前账号的助手连接".into()));
+        }
+        install_for(
             assistant,
             &assistant.config_dir()?,
             &runtime.bridge_binary_path,
             skills_source(&runtime.bundled_skills_dir),
             cfg,
             part,
-        )
-        .map(|_| ())
+            Some(runtime.connectors.id(assistant)),
+        )?;
+        if matches!(part, InstallPart::All | InstallPart::Connection) {
+            runtime.connectors.enable(assistant)?;
+        }
+        Ok(())
     };
     if part == InstallPart::All || part == InstallPart::AntigravityTasks {
         if part == InstallPart::AntigravityTasks

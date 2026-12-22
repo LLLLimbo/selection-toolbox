@@ -4,8 +4,9 @@ use super::background::{ensure_fresh_drive_cred, AppRuntime};
 use ozon_sel_core::{
     credentials::SecretStore,
     db::Database,
+    drive::DriveSnapshotEntry,
     error::CoreError,
-    workspace::{Binding, Owner},
+    workspace::{private_dir, rename_closed, Binding, Owner},
 };
 use std::{
     path::{Path, PathBuf},
@@ -47,14 +48,15 @@ impl Staged {
                 "{}.before-restore.bak",
                 uuid::Uuid::new_v4().simple()
             ));
-            std::fs::copy(&path, &backup)?;
-            std::fs::OpenOptions::new()
+            let mut dest = std::fs::OpenOptions::new()
                 .write(true)
-                .open(backup)?
-                .sync_all()?;
-            std::fs::rename(self.file(), path)
+                .create_new(true)
+                .open(backup)?;
+            std::io::copy(&mut std::fs::File::open(&path)?, &mut dest)?;
+            dest.sync_all()
         })
         .await??;
+        rename_closed(&self.file(), target).await?;
         Ok(())
     }
 }
@@ -64,16 +66,15 @@ async fn stage(
     file_id: &str,
     token: &str,
     takeover: bool,
-    allow_legacy: bool,
 ) -> anyhow::Result<()> {
     let staged = Staged {
-        dir: tempfile::tempdir_in(&state.data_dir)?,
+        dir: tempfile::tempdir_in(private_dir(&state.data_dir.join("staging"))?)?,
         takeover,
     };
     let compressed = staged.dir.path().join("snapshot.zst");
     state
         .drive
-        .download_file(token, file_id, &compressed)
+        .download_snapshot(token, file_id, &compressed)
         .await?;
     let staged = state
         .service
@@ -83,18 +84,20 @@ async fn stage(
             Ok(staged)
         })
         .await?;
-    if let Err(err) = state
-        .owner
-        .prepare_snapshot(&staged.file(), allow_legacy && !takeover)
-        .await
-    {
+    if let Err(err) = state.owner.prepare_snapshot(&staged.file(), false).await {
         return Err(match err {
             CoreError::OwnerMismatch => anyhow::anyhow!("备份账号与本机账号不一致，无法恢复。"),
-            CoreError::LegacySnapshot => err.into(),
             _ => anyhow::anyhow!("备份不完整或版本不兼容，本机数据未更改。"),
         });
     }
+    publish(state, staged)
+}
+
+fn publish(state: &AppRuntime, staged: Staged) -> anyhow::Result<()> {
     state.service.session().check()?;
+    if !staged.takeover {
+        state.service.ensure_writable()?;
+    }
     state
         .restore
         .try_send(staged)
@@ -102,15 +105,42 @@ async fn stage(
     Ok(())
 }
 
-pub async fn restore_drive_snapshot(
-    state: &AppRuntime,
-    file_id: &str,
-    allow_legacy: bool,
-) -> anyhow::Result<String> {
+pub async fn restore_drive_snapshot(state: &AppRuntime, file_id: &str) -> anyhow::Result<String> {
+    state.service.ensure_writable()?;
     let cred = ensure_fresh_drive_cred(&state.service, &state.drive)
         .await?
         .ok_or_else(|| anyhow::anyhow!("Google Drive 未授权"))?;
-    stage(state, file_id, &cred.access_token, false, allow_legacy).await?;
+    stage(state, file_id, &cred.access_token, false).await?;
+    Ok("备份已验证，正在重新打开工作区。".into())
+}
+
+pub async fn restore_old_snapshot(
+    state: &AppRuntime,
+    selected: &DriveSnapshotEntry,
+    confirmed: bool,
+) -> anyhow::Result<String> {
+    state.service.ensure_writable()?;
+    let cred = ensure_fresh_drive_cred(&state.service, &state.drive)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("Google Drive 未授权"))?;
+    state.drive.ensure_legacy_idle(&cred.access_token).await?;
+    let dir = state
+        .drive
+        .prepare_legacy_restore(
+            state.service.session(),
+            &state.data_dir,
+            &cred.access_token,
+            selected,
+            confirmed,
+        )
+        .await?;
+    publish(
+        state,
+        Staged {
+            dir,
+            takeover: false,
+        },
+    )?;
     Ok("备份已验证，正在重新打开工作区。".into())
 }
 
@@ -118,14 +148,15 @@ pub async fn takeover_device_lock(state: &AppRuntime) -> anyhow::Result<()> {
     let cred = ensure_fresh_drive_cred(&state.service, &state.drive)
         .await?
         .ok_or_else(|| anyhow::anyhow!("Google Drive 未授权"))?;
+    state.drive.ensure_legacy_idle(&cred.access_token).await?;
     let snaps = state.drive.list_snapshots(&cred.access_token).await?;
     if let Some(latest) = snaps.first() {
-        return stage(state, &latest.file_id, &cred.access_token, true, false).await;
+        return stage(state, &latest.file_id, &cred.access_token, true).await;
     }
     state.service.session().check()?;
     state
         .drive
-        .write_device_lock(&cred.access_token, &state.device_id, &state.hostname)
+        .acquire_device_lock(&cred.access_token, &state.device_id, &state.hostname, true)
         .await?;
     state.service.session().check()?;
     state.service.set_read_only_lock(None);

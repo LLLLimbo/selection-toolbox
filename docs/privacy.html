@@ -29,7 +29,7 @@
     <main class="container">
       <article class="card">
         <h1>Privacy Policy / 隐私权政策</h1>
-        <p class="meta">Last updated December 21, 2026 · Ozon Selection Toolbox</p>
+        <p class="meta">Last updated December 22, 2026 · Ozon Selection Toolbox</p>
 
         <p>
           This Privacy Policy explains how <strong>Ozon Selection Toolbox</strong> ("the Application", "we") accesses,
@@ -71,10 +71,15 @@
           Database snapshots include that digest. Local databases and compressed snapshots have no additional
           application-level encryption. Protect your operating system account and backup files. The Application
           keeps Logto access and ID tokens in memory and uses the OS keyring for the refresh credential.
+          Each account uses a separate directory and separate platform credentials. An upgrade retains the original
+          files as a local recovery copy. Switching accounts locks the previous workspace and ends its session.
+          Files that you exported separately and third-party browser sessions remain accessible outside the app.
         </p>
         <p>
           本机系统钥匙串与选品库保存 Logto 签发方和用户标识的摘要，压缩快照包含该摘要。本机数据库和压缩快照未额外加密。
           工具箱登录的访问令牌与身份令牌只在内存中使用，恢复登录的刷新凭据保存在系统钥匙串。
+          每个账号单独保存选品库、缓存、导出文件和平台凭据。升级会保留旧文件作为本地恢复副本。切换账号会锁定原工作区并结束原会话。
+          另存的文件和外部浏览器会话不受工具箱登录控制。共用电脑时，如需限制文件访问，请分别使用独立的系统用户。
         </p>
 
         <h2>2. Optional Google Drive access / 可选的云盘授权</h2>
@@ -160,9 +165,12 @@
             退出登录会保留账号、工作区绑定、本地数据、云盘授权和浏览器会话。需要重新访问工作区时，请先恢复原账号。
           </li>
           <li>
-            <strong>Automatic Snapshot Retention:</strong> To minimize storage usage in your Google Drive
-            <code>appDataFolder</code>, the Application automatically keeps up to the 14 most recent daily snapshots
-            and 8 most recent weekly snapshots, deleting older snapshots automatically.
+            <strong>Workspace backups.</strong> The Application uses private Google Drive file properties
+            to identify the environment, workspace digest and file type for snapshots, report archives and device locks.
+            Each workspace retains its latest 14 daily and 8 weekly snapshots. Automatic cleanup excludes manual and legacy backups.
+            Manual legacy searches download older snapshots into temporary storage to check ownership.
+            云盘使用环境、工作区摘要与文件类型区分备份、报告归档和设备锁。每个工作区保留最近 14 份日备份和 8 份周备份。
+            手动备份及旧版备份不参加自动清理。手动查找旧版备份时，应用会下载临时副本核验归属。
           </li>
           <li>
             <strong>Disconnect Inside the App:</strong> You can click <em>Disconnect (断开连接)</em> in
@@ -188,6 +196,9 @@
           If you optionally configure third-party e-commerce tool credentials (such as Seerfar or Dianxiaomi Open API)
           inside the Application, credentials are stored in your OS keyring. During a signed-in session, the selected
           local assistant can request Seerfar credentials through authenticated MCP for automated research.
+          Each workspace and assistant uses a different connection ID in the assistant configuration.
+          The corresponding secret stays in the OS keyring. Switching accounts invalidates the old MCP session.
+          Information already delivered to an external assistant is subject to that assistant’s own data controls.
           The Application uses Dianxiaomi credentials for synchronization. MCP does not provide Google, Logto or
           Dianxiaomi credentials to assistants.
         </p>

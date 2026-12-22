@@ -9,7 +9,11 @@ use crate::runtime::{
 };
 use chrono::Utc;
 use ozon_sel_core::{
-    error::CoreError, images::ImageCache, service::AppService, session::Session, workspace::Binding,
+    error::CoreError,
+    images::ImageCache,
+    service::AppService,
+    session::Session,
+    workspace::{Binding, Owner, WorkspaceCatalog, WorkspacePlan},
 };
 use ozon_sel_mcp::dispatcher::McpAccess;
 use std::time::Duration;
@@ -31,6 +35,7 @@ pub(super) struct Controller {
 enum Next {
     Resume,
     Interactive,
+    Import(Owner),
     Idle(Option<AuthError>),
     Quit,
 }
@@ -38,6 +43,8 @@ enum Next {
 enum End {
     Quit,
     SignOut,
+    Switch,
+    Import,
     Reject(AuthError),
     Expired,
     Restore(Staged),
@@ -98,19 +105,23 @@ impl Controller {
                         },
                     }
                 }
-                Next::Interactive => {
+                mode @ (Next::Interactive | Next::Import(_)) => {
+                    let import = match mode {
+                        Next::Import(owner) => Some(owner),
+                        _ => None,
+                    };
                     let Ok(provider) = self.provider.clone() else {
                         next = Next::Idle(Some(AuthError::Config));
                         continue;
                     };
                     self.publish(LoginState::Browser);
-                    let force = choose;
+                    let force = choose || import.is_some();
                     choose = true;
                     tokio::select! {
                         biased;
                         msg=self.rx.recv()=>self.interrupted(msg).await,
                         result=provider.sign_in(force)=>match result {
-                            Ok(verified)=>self.operate(&provider,verified,true).await,
+                            Ok(verified)=>self.enter(&provider,verified,true,import.as_ref()).await,
                             Err(err)=>Next::Idle(Some(err)),
                         }
                     }
@@ -141,14 +152,34 @@ impl Controller {
         }
     }
 
-    async fn operate(
+    async fn operate(&mut self, provider: &Provider, user: Verified, interactive: bool) -> Next {
+        self.enter(provider, user, interactive, None).await
+    }
+
+    async fn enter(
         &mut self,
         provider: &Provider,
         mut user: Verified,
         interactive: bool,
+        import: Option<&Owner>,
     ) -> Next {
-        let path = self.vault.dir.join("ozon_selection.db");
-        let binding = match user.owner.probe(&path, self.vault.store.clone()).await {
+        let catalog = WorkspaceCatalog::new(self.vault.dir.clone(), self.vault.store.clone());
+        if let Some(expected) = import {
+            let error = if expected != &user.owner {
+                Some(AuthError::Mismatch)
+            } else {
+                match catalog.can_import(expected).await {
+                    Ok(true) => None,
+                    Ok(false) => Some(AuthError::NotEmpty),
+                    Err(e) => Some(workspace_error(e)),
+                }
+            };
+            if let Some(error) = error {
+                self.revoke(provider, user.refresh.as_ref()).await;
+                return Next::Idle(Some(error));
+            }
+        }
+        let binding = match catalog.plan(&user.owner).await {
             Ok(value) => value,
             Err(err) => {
                 self.revoke(provider, user.refresh.as_ref()).await;
@@ -165,7 +196,8 @@ impl Controller {
             return self.interrupted(Some(msg)).await;
         }
         let mut confirmed = None;
-        if binding != Binding::Matched {
+        if matches!(binding, WorkspacePlan::New | WorkspacePlan::ConfirmLegacy) || import.is_some()
+        {
             if !interactive {
                 return self.reject(AuthError::Mismatch).await;
             }
@@ -173,23 +205,30 @@ impl Controller {
                 self.revoke(provider, user.refresh.as_ref()).await;
                 return Next::Idle(Some(AuthError::MissingIdentifier));
             }
-            self.publish(LoginState::Confirm {
-                label: user.account.label.clone(),
-                legacy: binding == Binding::Legacy,
-            });
-            let until = (user.expires - Utc::now()).to_std().unwrap_or_default();
-            let msg = tokio::select! {
-                msg=self.rx.recv()=>msg,
-                _=sleep(until)=>{
-                    self.revoke(provider,user.refresh.as_ref()).await;
-                    return Next::Idle(Some(AuthError::Expired));
-                }
-            };
-            if !matches!(msg, Some(Command::Confirm)) {
-                self.revoke(provider, user.refresh.as_ref()).await;
-                return self.interrupted(msg).await;
+            if binding == WorkspacePlan::New {
+                confirmed = Some(Binding::New);
+            } else {
+                self.publish(LoginState::Confirm {
+                    label: user.account.label.clone(),
+                    can_skip: import.is_none(),
+                });
+                let until = (user.expires - Utc::now()).to_std().unwrap_or_default();
+                let msg = tokio::select! {
+                    msg=self.rx.recv()=>msg,
+                    _=sleep(until)=>{
+                        self.revoke(provider,user.refresh.as_ref()).await;
+                        return Next::Idle(Some(AuthError::Expired));
+                    }
+                };
+                confirmed = match msg {
+                    Some(Command::Confirm) => Some(Binding::Legacy),
+                    Some(Command::StartEmpty) if import.is_none() => Some(Binding::New),
+                    _ => {
+                        self.revoke(provider, user.refresh.as_ref()).await;
+                        return self.interrupted(msg).await;
+                    }
+                };
             }
-            confirmed = Some(binding);
         }
         let mut takeover = false;
         let mut save = true;
@@ -199,14 +238,19 @@ impl Controller {
             if !session.active() {
                 return Next::Idle(Some(AuthError::Expired));
             }
-            let db = match user
-                .owner
-                .open(&path, self.vault.store.clone(), confirmed.take())
-                .await
-            {
-                Ok(db) => db,
-                Err(err) => return Next::Idle(Some(workspace_error(err))),
+            let (context, db) = match catalog.open(&user.owner, confirmed.take()).await {
+                Ok(value) => value,
+                Err(err) => {
+                    self.revoke(provider, user.refresh.as_ref()).await;
+                    return Next::Idle(Some(workspace_error(err)));
+                }
             };
+            let path = context.database();
+            let directory = context.directory().to_owned();
+            if !session.active() {
+                db.pool().close().await;
+                return Next::Idle(Some(AuthError::Expired));
+            }
             if save {
                 if let Err(err) = self.vault.save(user.refresh.as_ref(), interactive).await {
                     db.pool().close().await;
@@ -215,15 +259,39 @@ impl Controller {
                 }
                 save = false;
             }
-            let images = ImageCache::new(self.vault.dir.join("images")).ok();
-            let service = AppService::new(db, self.vault.store.clone(), images, session.clone());
+            let images = ImageCache::new(directory.join("images")).ok();
+            let vault = self.vault.store.clone();
+            let owner = user.owner.clone();
+            let links = session
+                .blocking(move || ozon_sel_core::integrations::Connectors::load(&owner, vault))
+                .await;
+            let links = match links {
+                Ok(links) => std::sync::Arc::new(links),
+                Err(err) => {
+                    db.pool().close().await;
+                    return Next::Idle(Some(workspace_error(err)));
+                }
+            };
+            let can_import = catalog.can_import(&user.owner).await.unwrap_or(false);
+            let service = AppService::new(db, context.secrets(), images, session.clone());
             let (send, receive) = mpsc::channel(1);
-            let runtime =
-                background::workspace(service, self.vault.dir.clone(), user.owner.clone(), send);
+            let runtime = background::workspace(
+                service,
+                directory,
+                context.owner().clone(),
+                links,
+                can_import,
+                send,
+            );
             let init = session
                 .run(background::check_drive_lock(&runtime, takeover))
                 .await;
-            if init.is_err() || self.access.activate(runtime.service.clone()).is_err() {
+            if init.is_err()
+                || self
+                    .access
+                    .activate(runtime.service.clone(), runtime.connectors.clone())
+                    .is_err()
+            {
                 session.drain().await;
                 runtime.service.db().pool().close().await;
                 return Next::Idle(Some(AuthError::Expired));
@@ -248,7 +316,10 @@ impl Controller {
             } else {
                 LoginState::Closing
             });
-            let clear = if matches!(end, End::SignOut | End::Reject(_)) {
+            let clear = if matches!(
+                end,
+                End::SignOut | End::Switch | End::Import | End::Reject(_)
+            ) {
                 self.vault.clear().await.err()
             } else {
                 None
@@ -260,9 +331,16 @@ impl Controller {
             }
             match end {
                 End::Quit => return Next::Quit,
-                End::SignOut => {
+                End::SignOut | End::Switch | End::Import => {
                     self.revoke(provider, user.refresh.as_ref()).await;
-                    return Next::Idle(clear);
+                    if clear.is_some() {
+                        return Next::Idle(clear);
+                    }
+                    return match end {
+                        End::Switch => Next::Interactive,
+                        End::Import => Next::Import(user.owner),
+                        _ => Next::Idle(None),
+                    };
                 }
                 End::Reject(err) => return Next::Idle(Some(clear.unwrap_or(err))),
                 End::Expired => return Next::Idle(Some(AuthError::Expired)),
@@ -270,7 +348,7 @@ impl Controller {
                     takeover = staged.takeover;
                     if paused.is_err()
                         || staged
-                            .install(&path, &user.owner, self.vault.store.clone())
+                            .install(&path, &user.owner, context.secrets())
                             .await
                             .is_err()
                     {
@@ -296,6 +374,8 @@ impl Controller {
                 msg=self.rx.recv()=>match msg {
                     Some(Command::Quit)|None=>return End::Quit,
                     Some(Command::SignOut)=>return End::SignOut,
+                    Some(Command::Switch)=>return End::Switch,
+                    Some(Command::ImportLegacy)=>return End::Import,
                     _=>continue,
                 },
                 _=session.ended()=>return End::Expired,
@@ -311,6 +391,8 @@ impl Controller {
                 msg=self.rx.recv()=>match msg{
                     Some(Command::Quit)|None=>return End::Quit,
                     Some(Command::SignOut)=>return End::SignOut,
+                    Some(Command::Switch)=>return End::Switch,
+                    Some(Command::ImportLegacy)=>return End::Import,
                     _=>continue,
                 },
                 _=session.ended()=>return End::Expired,
@@ -322,6 +404,12 @@ impl Controller {
                         return End::Reject(err);
                     }
                     if session.renew(fresh.expires).is_err() {
+                        // A switch can arrive while the OS vault is persisting a
+                        // rotation. Drain the queued command before treating the
+                        // revoked handle as ordinary expiration.
+                        if !session.active() {
+                            continue;
+                        }
                         return End::Expired;
                     }
                     if fresh.account != user.account {

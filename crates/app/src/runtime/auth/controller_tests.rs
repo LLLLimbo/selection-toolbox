@@ -15,6 +15,9 @@ use wiremock::{
 #[path = "development_login.rs"]
 mod development_login;
 
+#[path = "multi_account_tests.rs"]
+mod multi_account;
+
 struct Fixture {
     _directory: tempfile::TempDir,
     server: MockServer,
@@ -152,16 +155,17 @@ async fn a_cold_start_without_recovery_never_opens_the_database() {
 #[tokio::test]
 async fn binding_requires_confirmation_and_cancel_does_not_claim_the_workspace() {
     let fixture = Fixture::new().await;
+    fixture.unowned().await;
     for cancel in [true, false] {
         let (mut controller, mut login) = fixture.controller();
         let provider = controller.provider.clone().unwrap();
         let user = fixture.user();
         let task = tokio::spawn(async move { controller.operate(&provider, user, true).await });
         until(&mut login, |s| {
-            matches!(s, LoginState::Confirm { legacy: false, .. })
+            matches!(s, LoginState::Confirm { can_skip: true, .. })
         })
         .await;
-        assert!(!fixture.vault.dir.join("ozon_selection.db").exists());
+        assert!(fixture.vault.dir.join("ozon_selection.db").exists());
         assert!(fixture
             .vault
             .store
@@ -311,6 +315,7 @@ async fn a_new_phone_preserves_the_original_snapshot_but_cannot_transfer_it() {
         if account.label == "+86 138****1234" && account.password_page.is_some())
     );
     assert!(runtime.owner == original.owner);
+    let db_path = runtime.service.db().path().unwrap().to_owned();
     Database::restore_compressed_snapshot(&backup, &staged).unwrap();
     runtime
         .owner
@@ -329,10 +334,13 @@ async fn a_new_phone_preserves_the_original_snapshot_but_cannot_transfer_it() {
         replacement.owner.prepare_snapshot(&staged, true).await,
         Err(CoreError::OwnerMismatch)
     ));
-    let (mut controller, _login) = fixture.controller();
+    let (mut controller, mut login) = fixture.controller();
     let provider = controller.provider.clone().unwrap();
-    let result = controller.operate(&provider, replacement, true).await;
-    assert!(matches!(result, Next::Idle(Some(AuthError::Mismatch))));
+    let next = tokio::spawn(async move { controller.operate(&provider, replacement, true).await });
+    let other = ready(&mut login).await;
+    assert_ne!(other.service.db().path().unwrap(), db_path);
+    login.send(Command::SignOut);
+    assert!(matches!(next.await.unwrap(), Next::Idle(None)));
     Database::checkpoint_for_restore(&db_path).await.unwrap();
     let bytes = std::fs::read(&db_path).unwrap();
     assert!(!bytes.windows(phone.len()).any(|v| v == phone.as_bytes()));
@@ -443,7 +451,7 @@ async fn network_failure_preserves_the_key_but_invalid_grant_clears_it() {
 async fn identical_email_does_not_authorize_a_recreated_identity() {
     let fixture = Fixture::new().await;
     fixture.existing().await;
-    let (mut controller, login) = fixture.controller();
+    let (mut controller, mut login) = fixture.controller();
     let provider = controller.provider.clone().unwrap();
     let mut foreign = fixture.user();
     foreign.owner = Owner::from_subject(&fixture.issuer, "another-user").unwrap();
@@ -455,12 +463,15 @@ async fn identical_email_does_not_authorize_a_recreated_identity() {
         .await
         .unwrap();
     let before = std::fs::read(&path).unwrap();
-    let result = controller.operate(&provider, foreign, true).await;
-    assert!(matches!(result, Next::Idle(Some(AuthError::Mismatch))));
-    assert!(!matches!(
-        &*login.state.borrow(),
-        LoginState::Ready { .. } | LoginState::Confirm { .. }
-    ));
+    let task = tokio::spawn(async move { controller.operate(&provider, foreign, true).await });
+    let runtime = ready(&mut login).await;
+    assert_ne!(runtime.service.db().path().unwrap(), path);
+    assert_eq!(
+        fixture.vault.load().await.unwrap().0.unwrap().token,
+        "other"
+    );
+    login.send(Command::SignOut);
+    assert!(matches!(task.await.unwrap(), Next::Idle(None)));
     assert_eq!(
         fixture
             .user()
@@ -470,10 +481,7 @@ async fn identical_email_does_not_authorize_a_recreated_identity() {
             .unwrap(),
         Binding::Matched
     );
-    assert_eq!(
-        fixture.vault.load().await.unwrap().0.unwrap().token,
-        "first"
-    );
+    assert!(fixture.vault.load().await.unwrap().0.is_none());
     assert!(std::fs::read(path).unwrap() == before);
 }
 

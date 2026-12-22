@@ -1,7 +1,8 @@
 use crate::error::CoreResult;
+use crate::workspace::files::{check, private_dir};
 use reqwest::Client;
 use sha2::{Digest, Sha256};
-use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -13,8 +14,7 @@ pub struct ImageCache {
 
 impl ImageCache {
     pub fn new(cache_dir: impl AsRef<Path>) -> CoreResult<Self> {
-        let dir = cache_dir.as_ref().to_path_buf();
-        fs::create_dir_all(&dir)?;
+        let dir = private_dir(cache_dir.as_ref())?;
         let http = Client::builder()
             .timeout(Duration::from_secs(15))
             .user_agent("OzonSelectionToolbox/1.0")
@@ -57,35 +57,47 @@ impl ImageCache {
         let hash = hex::encode(Sha256::digest(&bytes));
         let filename = format!("{hash}.{ext}");
         let dest = self.cache_dir.join(&filename);
-        if !dest.exists() {
-            let tmp = self.cache_dir.join(format!("{hash}.{ext}.tmp"));
-            if fs::write(&tmp, &bytes).is_ok() {
-                let _ = fs::rename(&tmp, &dest);
+        if !check(&self.cache_dir, true).ok()? {
+            return None;
+        }
+        if !check(&dest, false).ok()? {
+            let mut tmp = tempfile::NamedTempFile::new_in(&self.cache_dir).ok()?;
+            tmp.write_all(&bytes).ok()?;
+            if tmp.persist_noclobber(&dest).is_err() && !check(&dest, false).ok()? {
+                return None;
             }
         }
         Some(filename)
     }
 
-    /// Downloads up to `max_images` URLs for a product and returns cached absolute file paths.
+    /// The database and exported snapshots contain only content-addressed names.
     pub async fn cache_product_images(&self, urls: &[String], max_images: usize) -> Vec<String> {
         let mut results = Vec::new();
         for url in urls.iter().take(max_images) {
             if let Some(filename) = self.fetch_and_cache(url).await {
-                let full_path = self.cache_dir.join(&filename);
-                results.push(full_path.to_string_lossy().to_string());
+                results.push(filename);
             }
         }
         results
     }
 
-    pub fn resolve_path(&self, filename_or_path: &str) -> PathBuf {
-        let p = PathBuf::from(filename_or_path);
-        if p.is_absolute() {
-            p
-        } else {
-            self.cache_dir.join(p)
+    pub fn resolve_path(&self, name: &str) -> Option<PathBuf> {
+        if !valid_name(name) || !check(&self.cache_dir, true).ok()? {
+            return None;
         }
+        let path = self.cache_dir.join(name);
+        check(&path, false).ok()?.then_some(path)
     }
+}
+
+pub(crate) fn valid_name(name: &str) -> bool {
+    name.split_once('.').is_some_and(|(hash, ext)| {
+        hash.len() == 64
+            && hash
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            && matches!(ext, "png" | "jpg" | "webp")
+    })
 }
 
 fn guess_extension(content_type: &str, url: &str, bytes: &[u8]) -> &'static str {
@@ -97,7 +109,10 @@ fn guess_extension(content_type: &str, url: &str, bytes: &[u8]) -> &'static str 
     {
         return "webp";
     }
-    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) || content_type.contains("jpeg") || content_type.contains("jpg") {
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF])
+        || content_type.contains("jpeg")
+        || content_type.contains("jpg")
+    {
         return "jpg";
     }
     if url.to_lowercase().ends_with(".png") {

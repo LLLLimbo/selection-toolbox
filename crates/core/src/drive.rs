@@ -1,23 +1,31 @@
+//! OAuth plus storage bound at construction to one verified workspace.
 use crate::credentials::GoogleDriveCredential;
 use crate::error::{CoreError, CoreResult};
-use crate::models::DeviceLockInfo;
+mod legacy;
+mod locks;
+mod snapshots;
+mod storage;
+
+use crate::workspace::Owner;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
-use chrono::{DateTime, Duration, Utc};
+use chrono::{Duration, Utc};
 use rand::RngCore;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::path::Path;
 
 const GOOGLE_AUTH_ENDPOINT: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_ENDPOINT: &str = "https://oauth2.googleapis.com/token";
 const DRIVE_API_BASE: &str = "https://www.googleapis.com/drive/v3";
 const DRIVE_UPLOAD_BASE: &str = "https://www.googleapis.com/upload/drive/v3";
 
-const DEVICE_LOCK_FILENAME: &str = "device_lock.json";
-const LOCK_TTL_MINUTES: i64 = 15;
+const ENVIRONMENT: &str = if cfg!(debug_assertions) {
+    "dev"
+} else {
+    "prod"
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PkceChallenge {
@@ -32,37 +40,30 @@ pub struct DriveSnapshotEntry {
     pub name: String,
     pub created_time: String,
     pub size_bytes: Option<u64>,
-    pub kind: String, // "daily" | "weekly" | "manual"
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct DeviceLockPayload {
-    device_id: String,
-    hostname: String,
-    heartbeat_at: String,
+    pub kind: String,
+    /// Old unscoped files can be found only by an explicit manual search.
+    pub legacy: bool,
+    pub unbound: bool,
+    pub(crate) version: Option<String>,
 }
 
 #[derive(Clone)]
 pub struct GoogleDriveClient {
+    owner: Owner,
     http: Client,
     api_base: String,
     upload_base: String,
     token_endpoint: String,
 }
 
-impl Default for GoogleDriveClient {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl GoogleDriveClient {
-    pub fn new() -> Self {
+    pub fn new(owner: &Owner) -> Self {
         let http = Client::builder()
             .timeout(std::time::Duration::from_secs(60))
             .build()
             .unwrap_or_else(|_| Client::new());
         Self {
+            owner: owner.clone(),
             http,
             api_base: DRIVE_API_BASE.to_string(),
             upload_base: DRIVE_UPLOAD_BASE.to_string(),
@@ -70,8 +71,14 @@ impl GoogleDriveClient {
         }
     }
 
-    pub fn with_endpoints(api_base: String, upload_base: String, token_endpoint: String) -> Self {
+    pub fn with_endpoints(
+        owner: &Owner,
+        api_base: String,
+        upload_base: String,
+        token_endpoint: String,
+    ) -> Self {
         Self {
+            owner: owner.clone(),
             http: Client::new(),
             api_base,
             upload_base,
@@ -267,350 +274,6 @@ impl GoogleDriveClient {
         let expires_in = body["expires_in"].as_i64().unwrap_or(3600);
         updated.expires_at = Some((Utc::now() + Duration::seconds(expires_in)).to_rfc3339());
         Ok(updated)
-    }
-
-    /// Lists snapshots stored in `appDataFolder`, newest first.
-    pub async fn list_snapshots(&self, access_token: &str) -> CoreResult<Vec<DriveSnapshotEntry>> {
-        let url = format!("{}/files", self.api_base);
-        let resp = self
-            .http
-            .get(&url)
-            .bearer_auth(access_token)
-            .query(&[
-                ("spaces", "appDataFolder"),
-                ("q", "name contains 'ozon_snapshot_' and trashed = false"),
-                ("fields", "files(id,name,createdTime,size)"),
-                ("orderBy", "createdTime desc"),
-                ("pageSize", "100"),
-            ])
-            .send()
-            .await
-            .map_err(|e| CoreError::ExternalApi {
-                code: "DRIVE_LIST".to_string(),
-                message: e.to_string(),
-            })?;
-
-        if !resp.status().is_success() {
-            return Err(CoreError::ExternalApi {
-                code: format!("HTTP_{}", resp.status().as_u16()),
-                message: resp.text().await.unwrap_or_default(),
-            });
-        }
-        let body: Value = resp.json().await.map_err(|e| CoreError::ExternalApi {
-            code: "DRIVE_LIST".to_string(),
-            message: e.to_string(),
-        })?;
-
-        let mut out = Vec::new();
-        if let Some(files) = body["files"].as_array() {
-            for f in files {
-                let name = f["name"].as_str().unwrap_or_default().to_string();
-                let kind = if name.contains("_weekly_") {
-                    "weekly"
-                } else if name.contains("_daily_") {
-                    "daily"
-                } else {
-                    "manual"
-                };
-                out.push(DriveSnapshotEntry {
-                    file_id: f["id"].as_str().unwrap_or_default().to_string(),
-                    name,
-                    created_time: f["createdTime"].as_str().unwrap_or_default().to_string(),
-                    size_bytes: f["size"].as_str().and_then(|s| s.parse::<u64>().ok()),
-                    kind: kind.to_string(),
-                });
-            }
-        }
-        Ok(out)
-    }
-
-    /// Uploads a compressed SQLite snapshot to `appDataFolder` and enforces retention
-    /// (keep latest 14 daily + 8 weekly snapshots per Section 8.3).
-    pub async fn upload_snapshot(
-        &self,
-        access_token: &str,
-        local_zst_path: &Path,
-        kind: &str,
-    ) -> CoreResult<String> {
-        let bytes = std::fs::read(local_zst_path)?;
-        let stamp = Utc::now().format("%Y%m%d_%H%M%S");
-        let filename = format!("ozon_snapshot_{kind}_{stamp}.db.zst");
-
-        let file_id = self
-            .upload_appdata_file(access_token, &filename, "application/zstd", bytes)
-            .await?;
-
-        // Enforce retention policy best-effort
-        if let Ok(all) = self.list_snapshots(access_token).await {
-            let daily: Vec<_> = all.iter().filter(|f| f.kind == "daily").collect();
-            for stale in daily.iter().skip(14) {
-                let _ = self.delete_file(access_token, &stale.file_id).await;
-            }
-            let weekly: Vec<_> = all.iter().filter(|f| f.kind == "weekly").collect();
-            for stale in weekly.iter().skip(8) {
-                let _ = self.delete_file(access_token, &stale.file_id).await;
-            }
-        }
-
-        Ok(file_id)
-    }
-
-    /// Uploads a research report's Markdown and JSON archive to Google Drive (`drive.file` or `appDataFolder`).
-    pub async fn upload_report_archive(
-        &self,
-        access_token: &str,
-        product_key: &str,
-        version: i64,
-        markdown: &str,
-        report_json: &str,
-    ) -> CoreResult<(String, String)> {
-        let safe_key = product_key.replace(':', "_");
-        let md_name = format!("report_{safe_key}_v{version}.md");
-        let json_name = format!("report_{safe_key}_v{version}.json");
-
-        let md_id = self
-            .upload_appdata_file(
-                access_token,
-                &md_name,
-                "text/markdown; charset=utf-8",
-                markdown.as_bytes().to_vec(),
-            )
-            .await?;
-        let json_id = self
-            .upload_appdata_file(
-                access_token,
-                &json_name,
-                "application/json; charset=utf-8",
-                report_json.as_bytes().to_vec(),
-            )
-            .await?;
-        Ok((md_id, json_id))
-    }
-
-    /// Downloads a Drive file by ID to a local path.
-    pub async fn download_file(
-        &self,
-        access_token: &str,
-        file_id: &str,
-        dest_path: &Path,
-    ) -> CoreResult<u64> {
-        let url = format!("{}/files/{}?alt=media", self.api_base, file_id);
-        let resp = self
-            .http
-            .get(&url)
-            .bearer_auth(access_token)
-            .send()
-            .await
-            .map_err(|e| CoreError::ExternalApi {
-                code: "DRIVE_DOWNLOAD".to_string(),
-                message: e.to_string(),
-            })?;
-        if !resp.status().is_success() {
-            return Err(CoreError::ExternalApi {
-                code: format!("HTTP_{}", resp.status().as_u16()),
-                message: resp.text().await.unwrap_or_default(),
-            });
-        }
-        let bytes = resp.bytes().await.map_err(|e| CoreError::ExternalApi {
-            code: "DRIVE_DOWNLOAD".to_string(),
-            message: e.to_string(),
-        })?;
-        std::fs::write(dest_path, &bytes)?;
-        Ok(bytes.len() as u64)
-    }
-
-    /// Reads the multi-device lock from `appDataFolder`. Returns `Some(DeviceLockInfo)` if an active lock exists.
-    pub async fn check_device_lock(
-        &self,
-        access_token: &str,
-        current_device_id: &str,
-    ) -> CoreResult<Option<DeviceLockInfo>> {
-        let Some(file_id) = self
-            .find_appdata_file_id(access_token, DEVICE_LOCK_FILENAME)
-            .await?
-        else {
-            return Ok(None);
-        };
-
-        let url = format!("{}/files/{}?alt=media", self.api_base, file_id);
-        let resp = self
-            .http
-            .get(&url)
-            .bearer_auth(access_token)
-            .send()
-            .await
-            .map_err(|e| CoreError::ExternalApi {
-                code: "DRIVE_LOCK".to_string(),
-                message: e.to_string(),
-            })?;
-        if !resp.status().is_success() {
-            return Err(lock_unavailable());
-        }
-        let payload: DeviceLockPayload = resp.json().await.map_err(|_| lock_unavailable())?;
-        if payload.device_id.is_empty() {
-            return Err(lock_unavailable());
-        }
-        let heartbeat = DateTime::parse_from_rfc3339(&payload.heartbeat_at)
-            .map_err(|_| lock_unavailable())?;
-        let is_active = Utc::now() - heartbeat.with_timezone(&Utc) < Duration::minutes(LOCK_TTL_MINUTES);
-
-        if !is_active {
-            return Ok(None);
-        }
-
-        let is_other = payload.device_id != current_device_id;
-        Ok(Some(DeviceLockInfo {
-            device_id: payload.device_id,
-            hostname: payload.hostname,
-            heartbeat_at: payload.heartbeat_at,
-            is_other_device: is_other,
-        }))
-    }
-
-    /// Writes or refreshes the device lock in `appDataFolder` (used on startup, heartbeat, and takeover).
-    pub async fn write_device_lock(
-        &self,
-        access_token: &str,
-        device_id: &str,
-        hostname: &str,
-    ) -> CoreResult<()> {
-        let payload = DeviceLockPayload {
-            device_id: device_id.to_string(),
-            hostname: hostname.to_string(),
-            heartbeat_at: Utc::now().to_rfc3339(),
-        };
-        let bytes = serde_json::to_vec(&payload)?;
-
-        if let Some(existing_id) = self
-            .find_appdata_file_id(access_token, DEVICE_LOCK_FILENAME)
-            .await?
-        {
-            let url = format!(
-                "{}/files/{}?uploadType=media",
-                self.upload_base, existing_id
-            );
-            let resp = self
-                .http
-                .patch(&url)
-                .bearer_auth(access_token)
-                .header(reqwest::header::CONTENT_TYPE, "application/json")
-                .body(bytes)
-                .send()
-                .await
-                .map_err(|e| CoreError::ExternalApi {
-                    code: "DRIVE_LOCK".to_string(),
-                    message: e.to_string(),
-                })?;
-            if !resp.status().is_success() {
-                return Err(CoreError::ExternalApi {
-                    code: format!("HTTP_{}", resp.status().as_u16()),
-                    message: resp.text().await.unwrap_or_default(),
-                });
-            }
-        } else {
-            self.upload_appdata_file(access_token, DEVICE_LOCK_FILENAME, "application/json", bytes)
-                .await?;
-        }
-        Ok(())
-    }
-
-    async fn find_appdata_file_id(
-        &self,
-        access_token: &str,
-        filename: &str,
-    ) -> CoreResult<Option<String>> {
-        let url = format!("{}/files", self.api_base);
-        let q = format!("name = '{}' and trashed = false", filename.replace('\'', ""));
-        let resp = self
-            .http
-            .get(&url)
-            .bearer_auth(access_token)
-            .query(&[
-                ("spaces", "appDataFolder"),
-                ("q", q.as_str()),
-                ("fields", "files(id)"),
-                ("pageSize", "1"),
-            ])
-            .send()
-            .await
-            .map_err(|e| CoreError::ExternalApi {
-                code: "DRIVE_FIND".to_string(),
-                message: e.to_string(),
-            })?;
-        if !resp.status().is_success() {
-            return Err(lock_unavailable());
-        }
-        let body: Value = resp.json().await.map_err(|_| lock_unavailable())?;
-        let files = body["files"].as_array().ok_or_else(lock_unavailable)?;
-        files.first().map(|f| {
-            f["id"].as_str().filter(|id| !id.is_empty()).map(str::to_owned)
-                .ok_or_else(lock_unavailable)
-        }).transpose()
-    }
-
-    async fn upload_appdata_file(
-        &self,
-        access_token: &str,
-        filename: &str,
-        mime: &str,
-        content: Vec<u8>,
-    ) -> CoreResult<String> {
-        let boundary = "ozon_selection_boundary_7f9a";
-        let metadata = json!({
-            "name": filename,
-            "parents": ["appDataFolder"]
-        });
-
-        let mut body = Vec::new();
-        body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
-        body.extend_from_slice(b"Content-Type: application/json; charset=UTF-8\r\n\r\n");
-        body.extend_from_slice(metadata.to_string().as_bytes());
-        body.extend_from_slice(format!("\r\n--{boundary}\r\n").as_bytes());
-        body.extend_from_slice(format!("Content-Type: {mime}\r\n\r\n").as_bytes());
-        body.extend_from_slice(&content);
-        body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
-
-        let url = format!("{}/files?uploadType=multipart&fields=id", self.upload_base);
-        let resp = self
-            .http
-            .post(&url)
-            .bearer_auth(access_token)
-            .header(
-                reqwest::header::CONTENT_TYPE,
-                format!("multipart/related; boundary={boundary}"),
-            )
-            .body(body)
-            .send()
-            .await
-            .map_err(|e| CoreError::ExternalApi {
-                code: "DRIVE_UPLOAD".to_string(),
-                message: e.to_string(),
-            })?;
-
-        if !resp.status().is_success() {
-            return Err(CoreError::ExternalApi {
-                code: format!("HTTP_{}", resp.status().as_u16()),
-                message: resp.text().await.unwrap_or_default(),
-            });
-        }
-        let parsed: Value = resp.json().await.map_err(|e| CoreError::ExternalApi {
-            code: "DRIVE_UPLOAD".to_string(),
-            message: e.to_string(),
-        })?;
-        Ok(parsed["id"].as_str().unwrap_or_default().to_string())
-    }
-
-    async fn delete_file(&self, access_token: &str, file_id: &str) -> CoreResult<()> {
-        let url = format!("{}/files/{}", self.api_base, file_id);
-        let _ = self.http.delete(&url).bearer_auth(access_token).send().await;
-        Ok(())
-    }
-}
-
-fn lock_unavailable() -> CoreError {
-    CoreError::ExternalApi {
-        code: "DRIVE_LOCK".into(),
-        message: "无法核实 Google Drive 设备锁，请检查网络和云盘授权。".into(),
     }
 }
 

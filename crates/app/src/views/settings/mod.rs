@@ -7,7 +7,8 @@ mod wizard;
 pub mod wizard_audit;
 
 use crate::runtime::background::{
-    list_drive_snapshots, restore_drive_snapshot, test_dxm_connection, GlobalRuntime,
+    list_drive_snapshots, list_legacy_snapshots, restore_drive_snapshot, restore_old_snapshot,
+    test_dxm_connection, GlobalRuntime,
 };
 use crate::runtime::oauth::connect_google_drive;
 use crate::runtime::tokio_bridge::TokioBridge;
@@ -75,6 +76,9 @@ pub struct SettingsView {
     // Cloud & Audit data
     pub snapshots: Vec<DriveSnapshotEntry>,
     pub legacy_snapshot: Option<String>,
+    pub old_backups: bool,
+    pub loading_backups: bool,
+    snapshot_request: u64,
     pub audit_logs: Vec<AuditLogEntry>,
     pub audit_filter: String,
     _subs: Vec<Subscription>,
@@ -165,6 +169,9 @@ impl SettingsView {
             show_advanced_details: false,
             snapshots: Vec::new(),
             legacy_snapshot: None,
+            old_backups: false,
+            loading_backups: false,
+            snapshot_request: 0,
             audit_logs: Vec::new(),
             audit_filter: String::new(),
             _subs: subs,
@@ -344,12 +351,36 @@ impl SettingsView {
     }
 
     pub fn load_drive_snapshots(&mut self, cx: &mut Context<Self>) {
+        self.show_snapshots(false, cx);
+    }
+
+    pub fn show_snapshots(&mut self, old: bool, cx: &mut Context<Self>) {
         let Some(rt) = GlobalRuntime::active(cx) else { return; };
+        self.legacy_snapshot = None;
+        self.snapshots.clear();
+        self.old_backups = old;
+        self.loading_backups = true;
+        self.snapshot_request += 1;
+        let request = self.snapshot_request;
+        cx.notify();
         let tokio = cx.global::<TokioBridge>().clone();
-        let rx = tokio.spawn_for_ui(async move { list_drive_snapshots(&rt).await });
+        let rx = tokio.spawn_for_ui(async move {
+            if old { list_legacy_snapshots(&rt).await } else { list_drive_snapshots(&rt).await }
+        });
         cx.spawn(async move |this, cx| {
-            if let Ok(Ok(list)) = rx.await {
-                let _ = this.update(cx, |v, cx| { v.snapshots = list; cx.notify(); });
+            if let Ok(result) = rx.await {
+                let _ = this.update(cx, |v, cx| {
+                    if request != v.snapshot_request { return; }
+                    v.loading_backups = false;
+                    match result {
+                        Ok(list) => v.snapshots = list,
+                        Err(_) => v.store.update(cx, |s, cx| {
+                            s.show_toast("无法加载备份，请检查云盘授权和网络。", true, false);
+                            cx.notify();
+                        }),
+                    }
+                    cx.notify();
+                });
             }
         }).detach();
     }
@@ -358,16 +389,20 @@ impl SettingsView {
         let Some(rt) = GlobalRuntime::active(cx) else { return; };
         let tokio = cx.global::<TokioBridge>().clone();
         let store = self.store.clone();
+        let Some(selected) = self.snapshots.iter().find(|s| s.file_id == file_id).cloned() else { return; };
         let confirmed = self.legacy_snapshot.take().as_ref() == Some(&file_id);
-        let selected = file_id.clone();
-        let rx = tokio.spawn_for_ui(async move { restore_drive_snapshot(&rt, &file_id, confirmed).await });
-        cx.spawn(async move |this, cx| {
+        if selected.unbound && !confirmed {
+            self.legacy_snapshot = Some(file_id);
+            cx.notify();
+            return;
+        }
+        cx.notify();
+        let rx = tokio.spawn_for_ui(async move {
+            if selected.legacy { restore_old_snapshot(&rt, &selected, confirmed).await }
+            else { restore_drive_snapshot(&rt, &file_id).await }
+        });
+        cx.spawn(async move |_, cx| {
             if let Ok(res) = rx.await {
-                if matches!(res.as_ref().err().and_then(|e|e.downcast_ref::<ozon_sel_core::error::CoreError>()),
-                    Some(ozon_sel_core::error::CoreError::LegacySnapshot)){
-                    let _ = this.update(cx, |v,cx| { v.legacy_snapshot=Some(selected); cx.notify(); });
-                    return;
-                }
                 cx.update(|cx| match res {
                     Ok(msg) => store.update(cx, |s, cx| { s.show_toast(msg, false, false); cx.notify(); }),
                     Err(e) => store.update(cx, |s, cx| { s.show_toast(format!("恢复失败：{e}"), true, false); cx.notify(); }),

@@ -6,17 +6,23 @@ Cross-platform native GPU-accelerated desktop Ozon smart product selection clien
 
 Download the official client from [GitHub Releases](https://github.com/LLLLimbo/selection-toolbox/releases/latest). Development and release builds use separate identity services and local workspaces; sign-in state from a development build does not migrate to the release build.
 
-Choose **Sign in via browser** to open Logto in your system browser. Google sign-in and self-registration remain available. In the 0.3.1 development tenant, an administrator can also provision a lowercase username (letters a–z) or a phone number with a password. Use the correct country code. Enter the password only on the Logto page. Password accounts have no self-registration or SMS sign-in. Production still uses Google only.
+Choose **Sign in via browser** to open Logto in your system browser. You can register or sign in with Google. In version 0.3.1 and later, you can also sign in with a password and an administrator-provisioned phone number or username (lowercase letters a–z). Select the correct country code for a phone number. Enter your password only on the Logto page. Password accounts have no self-registration or SMS sign-in.
 
-Check the email address, username or masked phone number before confirming the first binding. Upgrades include your existing local database, platform connections and automated tasks. Canceling preserves the original data. Each OS user has one workspace. Only the same Logto user can reopen it. To add a password to a Google account, ask the administrator to update the existing user. A second account cannot inherit the workspace. Use separate OS accounts on shared computers.
+Starting with **0.3.2**, signing in automatically opens that account’s local workspace. Choose **Switch account** in the sidebar or Platform Connections to lock the current workspace and sign in again. Canceling leaves the toolbox locked. One account is active at a time. Each has a separate SQLite database, image cache, HTML exports, platform credentials, task history, settings and cloud backups. To add a password to a Google account, ask the administrator to update the existing Logto user. A newly created user with the same email or phone number gets a separate workspace.
+
+**Upgrading an existing installation**
+
+- Quit older clients on all devices. Sign in with your original account to migrate the database and saved Seerfar, Dianxiaomi and Google Drive connections. If someone else signs in first, they get their own workspace. The original data stays available for the original account.
+- If the old database has no owner, verify the email, username or masked phone number before selecting **Import existing data**. Choosing **Start with an empty workspace** leaves the old data unclaimed. You can import later through Platform Connections after signing in again, provided the workspace is still empty.
+- The original files are retained under the owner's `upgrade_backup` directory. Keep the new workspace and that backup together. Older clients cannot open the new layout. HTML reports exported to Downloads before the upgrade remain there.
 
 - To change a password, select **Settings → Platform Connections → Manage password** and verify the account in your browser. For a forgotten password or a new number, contact the administrator to verify your identity and update the original account.
 - Sessions are restored online at startup. Brief network drops during use are tolerated until the current session expires. After closing the window, an active session continues running in the system tray.
 - Click the account at the bottom of the sidebar to check the signed-in account for the local workspace under **Settings → Platform Connections**. Choosing **Sign Out** immediately pauses MCP tools, product selection tasks, Dianxiaomi sync, and cloud backups, requiring manual sign-in next time. Quitting the client preserves a recoverable session. External assistant schedules remain managed by the assistant.
-- Google Drive backup must be authorized separately under **Settings → Platform Connections**. Snapshot ownership is verified before restoration; legacy snapshots without ownership metadata must have their source confirmed and be imported manually. Signing out of the toolbox does not revoke Drive authorization.
-- After upgrading, re-sync the two bundled skills for your selected assistant under **Settings → Automated Selection Tasks** to update the installed task instructions. When an assistant receives `AUTH_REQUIRED`, it ends the current run without retrying or signing in on your behalf. Never provide your toolbox sign-in credentials to an assistant.
+- Authorize Google Drive separately in each workspace. Even on the same Drive, each workspace has its own device lock and retention policy. Use **Find legacy backups** to check older files manually. Importing an unowned backup requires confirmation and an exclusive ownership update on Drive. An active older client can keep the workspace read-only until its lock expires.
+- After upgrading, pause the old generic tasks and run setup again under **Settings → Automated Selection Tasks** in each account. Restart the assistant to reconnect after a session ends. A task receiving `AUTH_REQUIRED` must stop. Never provide toolbox sign-in credentials to an assistant.
 
-See [Logto Single Sign-On](LOGTO_SSO.md) for detailed configuration and verification. The local SQLite database and compressed snapshots are not encrypted at the application layer—please protect your OS user account and backups.
+See [Logto Single Sign-On](LOGTO_SSO.md) and [workspace storage and migration](MULTI_ACCOUNT_WORKSPACES.md). Workspace isolation applies within the app and its interfaces. Local databases and compressed snapshots have no additional application-level encryption. Use separate OS accounts when sharing a computer with people who must not have file access. External browser sessions, exported files and information already delivered to assistants remain outside the sign-in controls.
 
 ## Architecture Overview
 
@@ -47,15 +53,15 @@ Choose one assistant under **Settings → Automated Selection Tasks** to handle 
 | WorkBuddy (China) | `~/.workbuddy/mcp.json` | Once per hour, up to 5 items sequentially per run |
 | WorkBuddy (International) | `~/.workbuddy-ai/mcp.json` | Once per hour, up to 5 items sequentially per run |
 
-One-click setup only updates the `ozon-selection` server entry and the two bundled skills under `skills/` for the selected assistant. Existing MCP config files are backed up in place before modification, and overwritten skill files are backed up to `.ozon-skill-backups/` in that assistant's config directory. When switching assistants, pause the two scheduled tasks in the previous assistant so they do not keep consuming quota. The toolbox rejects calls from unselected assistants.
+One-click setup writes a separate `ozon-selection-<connection ID>` server entry per workspace and assistant, plus two shared skills under `skills/`. Configuration files contain the public connection ID. The OS keyring holds the connection secret. The old `ozon-selection` entry has no business access. Setup backs up existing configuration in place and overwritten skill files in `.ozon-skill-backups/`. Pause the previous assistant’s timers when switching assistants to avoid unnecessary runs.
 
-- **Antigravity** generates two task files. After refreshing or restarting, confirm in Automations that both tasks are enabled.
-- **WorkBuddy** opens the selected edition and copies the task instructions. On first use, check the executable path of `ozon-selection` and mark it trusted under **Connectors → Custom Connectors → My MCP**. Paste and send the instructions once in a new chat, then confirm the schedule and permissions for the two local tasks. After changing the schedule, update the configuration and send the instructions again—they will instruct the assistant to update the tasks with the same names.
+- **Antigravity** generates two task files per account. After restarting, enable the two tasks ending in the connection ID shown in the toolbox.
+- **WorkBuddy** opens the selected edition and copies the task instructions. Check the executable path and trust the exact connection name shown in the toolbox under **Connectors → Custom Connectors → My MCP**. Paste and send the instructions once in a new chat, then check that each local task is limited to that connector. Update the configuration and send the instructions again after a schedule change.
 - The toolbox displays the latest successful call and task call status. For WorkBuddy, the enabled status of scheduled tasks is governed by the **Scheduled Tasks** page inside that client.
 
 ## Local Development & Verification
 
-Debug builds use a separate development tenant, `development` data subdirectory, OS keyring service name, and MCP channel. Always pair the client and bridge binary from the same build profile. See [Password sign-in](LOGTO_PASSWORD_LOGIN.md) for development tenant settings, account provisioning and rollout conditions.
+Debug builds use a separate development tenant, `development` data subdirectory, OS keyring service name, and MCP channel. Always pair the client and bridge binary from the same build profile. See [Password sign-in](LOGTO_PASSWORD_LOGIN.md) for production and development tenant settings, account provisioning and live verification.
 
 ```bash
 # Run the native GPUI desktop app directly
@@ -80,7 +86,7 @@ cargo xtask pack-skills
 
 ## CI & Cross-Platform Releases
 
-Before releasing, configure production `LOGTO_ISSUER` (including `/oidc`) and `LOGTO_APP_ID` in GitHub Actions repository variables. Local release builds use the same build-time environment variables. The production tenant must configure the Google Web connector and allow external sign-ups. The Google Web client secret is configured only in Logto. `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` used for backup belong to the separate Drive desktop client.
+Before releasing, configure production `LOGTO_ISSUER` (including `/oidc`) and `LOGTO_APP_ID` in GitHub Actions repository variables. Local release builds use the same build-time environment variables. Google is the only public registration method. The production tenant also accepts passwords for usernames and phone numbers assigned by an administrator. The Google Web client secret is configured only in Logto. `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` used for backup belong to the separate Drive desktop client.
 
 Builds, tests, and packaging are automated via GitHub Actions (see `.github/workflows/ci.yml` and `.github/workflows/release.yml`):
 - **Windows**: Builds `ozon-selection-app.exe` + `ozon-sel-mcp.exe` and runs `cargo xtask package-windows` to produce a single NSIS installer (`OzonSelection_<version>_x64-setup.exe`).

@@ -1,16 +1,19 @@
 use crate::dispatcher::{dispatch_tool, login_required, McpAccess};
 use ozon_sel_core::error::{CoreError, CoreResult};
 use ozon_sel_core::integrations::Assistant;
-#[cfg(test)]
-use ozon_sel_core::service::AppService;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 #[cfg(unix)]
 use std::path::PathBuf;
+use subtle::ConstantTimeEq;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Serialize, Deserialize)]
 pub struct IpcRequest {
+    #[serde(default)]
+    pub connection: String,
+    #[serde(default)]
+    pub grant: String,
     pub token: String,
     pub tool: String,
     pub args: Value,
@@ -22,7 +25,7 @@ fn default_caller() -> String {
     Assistant::Antigravity.stdio_caller().to_owned()
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Serialize, Deserialize)]
 pub struct IpcResponse {
     pub ok: bool,
     pub payload: Value,
@@ -70,47 +73,36 @@ where
         let mut admitted = None;
         let mut resp = match serde_json::from_str::<IpcRequest>(&line) {
             Ok(req) => {
-                if !constant_time_eq(req.token.as_bytes(), expected_token.as_bytes()) {
-                    if let Some(service) = access.current() {
-                        let _ = service
-                            .session()
-                            .run(service.log_audit(
-                                "ipc",
-                                "authenticate",
-                                None,
-                                "denied",
-                                Some("Invalid IPC token"),
-                            ))
-                            .await;
+                let payload = if req.connection.is_empty() {
+                    // Legacy transport authentication can report lock state, never grant access.
+                    if bool::from(req.token.as_bytes().ct_eq(expected_token.as_bytes())) {
+                        login_required()
+                    } else {
+                        json!(CoreError::Unauthorized("本机连接凭据无效".into()).to_envelope())
                     }
-                    IpcResponse {
-                        ok: false,
-                        payload: json!({
-                            "error": {
-                                "code": "UNAUTHORIZED",
-                                "message": "Invalid local IPC access token"
-                            }
-                        }),
-                    }
-                } else if let Some(service) = access.current() {
-                    admitted = Some(service.session().clone());
-                    let result = dispatch_tool(&service, &req.tool, req.args, &req.caller).await;
-                    let is_ok = result.get("error").is_none();
-                    IpcResponse {
-                        ok: is_ok,
-                        payload: result,
+                } else if req.tool == BIND {
+                    match access.bind(&req.caller, &req.connection, &req.token) {
+                        Ok(ticket) => json!({"grant":ticket}),
+                        Err(e) => json!(e.to_envelope()),
                     }
                 } else {
-                    IpcResponse {
-                        ok: false,
-                        payload: login_required(),
+                    match access.admit(&req.caller, &req.connection, &req.token, &req.grant) {
+                        Ok(service) => {
+                            admitted = Some(service.session().clone());
+                            dispatch_tool(&service, &req.tool, req.args, &req.caller).await
+                        }
+                        Err(e) => json!(e.to_envelope()),
                     }
+                };
+                IpcResponse {
+                    ok: payload.get("error").is_none(),
+                    payload,
                 }
             }
-            Err(e) => IpcResponse {
+            Err(_) => IpcResponse {
                 ok: false,
                 payload: json!({
-                    "error": { "code": "VALIDATION", "message": format!("Invalid IPC JSON: {e}") }
+                    "error": { "code": "VALIDATION", "message": "无效的本机连接请求" }
                 }),
             },
         };
@@ -131,28 +123,18 @@ where
     }
 }
 
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut diff = 0u8;
-    for (&x, &y) in a.iter().zip(b.iter()) {
-        diff |= x ^ y;
-    }
-    diff == 0
-}
+pub(crate) const BIND: &str = "_workspace_session";
 
 /// Runs the local IPC server inside the desktop app process.
 #[cfg(unix)]
 pub async fn run_ipc_server(
     endpoint: String,
-    service: impl Into<McpAccess>,
+    service: McpAccess,
     expected_token: String,
 ) -> CoreResult<()> {
     use std::os::unix::fs::PermissionsExt;
     use tokio::net::UnixListener;
 
-    let service = service.into();
     let path = PathBuf::from(&endpoint);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -164,7 +146,7 @@ pub async fn run_ipc_server(
     let listener = UnixListener::bind(&path)?;
     // Section 8.2: Restrict socket permissions to owner read/write only (0600)
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
-    tracing::info!("MCP local Unix socket server listening at {}", endpoint);
+    tracing::info!("MCP local Unix socket server listening");
 
     loop {
         match listener.accept().await {
@@ -187,16 +169,12 @@ pub async fn run_ipc_server(
 #[cfg(windows)]
 pub async fn run_ipc_server(
     endpoint: String,
-    service: impl Into<McpAccess>,
+    service: McpAccess,
     expected_token: String,
 ) -> CoreResult<()> {
     use tokio::net::windows::named_pipe::ServerOptions;
 
-    let service = service.into();
-    tracing::info!(
-        "MCP local Windows Named Pipe server listening at {}",
-        endpoint
-    );
+    tracing::info!("MCP local Windows Named Pipe server listening");
     let mut first = true;
     loop {
         let server = ServerOptions::new()
@@ -235,7 +213,21 @@ pub async fn call_ipc_tool_for(
     tool: &str,
     args: Value,
 ) -> CoreResult<Value> {
+    call_bound(assistant, endpoint, token, "", "", tool, args).await
+}
+
+pub async fn call_bound(
+    assistant: Assistant,
+    endpoint: &str,
+    token: &str,
+    connection: &str,
+    grant: &str,
+    tool: &str,
+    args: Value,
+) -> CoreResult<Value> {
     let req = IpcRequest {
+        connection: connection.to_owned(),
+        grant: grant.to_owned(),
         token: token.to_string(),
         tool: tool.to_string(),
         args,
@@ -254,13 +246,25 @@ pub async fn call_ipc_tool_for(
         })?;
 
     #[cfg(windows)]
-    let stream = tokio::net::windows::named_pipe::ClientOptions::new()
-        .open(endpoint)
-        .map_err(|e| {
-            CoreError::Internal(format!(
-                "Cannot connect to Ozon Selection desktop app pipe ({endpoint}): {e}. Is the desktop app running?"
-            ))
-        })?;
+    let stream = {
+        // Binding and the first call use separate pipe instances. Wait only
+        // for a busy pipe before sending anything. Never replay an invocation.
+        let mut retries = 0;
+        loop {
+            match tokio::net::windows::named_pipe::ClientOptions::new().open(endpoint) {
+                Ok(stream) => break stream,
+                Err(e) if e.raw_os_error() == Some(231) && retries < 10 => {
+                    retries += 1;
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                }
+                Err(_) => {
+                    return Err(CoreError::Internal(
+                        "无法连接选品工具箱，请检查客户端是否正在运行。".into(),
+                    ))
+                }
+            }
+        }
+    };
 
     let (reader, mut writer) = tokio::io::split(stream);
     writer.write_all(line.as_bytes()).await?;
@@ -281,52 +285,53 @@ pub async fn call_ipc_tool_for(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ozon_sel_core::credentials::MemorySecretStore;
-    use ozon_sel_core::db::Database;
-    use std::sync::Arc;
+    use crate::server::{IpcToolExecutor, ToolExecutor};
 
     #[tokio::test]
-    async fn existing_stream_loses_access_across_logout_and_expiry() {
+    async fn existing_stream_loses_access_across_logout_switch_and_relogin() {
         let access = McpAccess::default();
         let (client, server) = tokio::io::duplex(8192);
         let handler = tokio::spawn(handle_ipc_stream(server, access.clone(), "local".into()));
         let (reader, mut writer) = tokio::io::split(client);
         let mut lines = BufReader::new(reader).lines();
-        let db = Database::open_in_memory().await.unwrap();
-        for phase in 0..5 {
-            if phase == 1 || phase == 3 {
-                access
-                    .activate(AppService::new(
-                        db.clone(),
-                        Arc::new(MemorySecretStore::new()),
-                        None,
-                        ozon_sel_core::session::Session::until(
-                            chrono::DateTime::<chrono::Utc>::MAX_UTC,
-                        ),
-                    ))
-                    .unwrap();
-            } else if phase == 2 {
-                access.lock();
-            } else if phase == 4 {
-                access.current().unwrap().session().revoke();
+        let (a, id, proof) = crate::test_links("a");
+        let mut ticket = String::new();
+        for phase in 0..6 {
+            let service = crate::service().await;
+            if phase == 1 || phase >= 3 {
+                let links = if phase == 3 {
+                    crate::test_links("b").0
+                } else {
+                    a.clone()
+                };
+                access.activate(service.clone(), links).unwrap();
+                if phase == 1 || phase == 5 {
+                    ticket = access.bind("antigravity-stdio", &id, &proof).unwrap();
+                }
+                if phase == 5 {
+                    service.session().revoke();
+                }
             }
-            let locked = phase % 2 == 0;
             for &tool in crate::dispatcher::TOOLS {
-                let req = json!({"token":"local", "tool":tool, "args":{"system":"seerfar"}});
+                let req = json!({"token":proof,"connection":id,"grant":ticket, "tool":tool, "args":{"system":"seerfar"}});
                 writer
                     .write_all(format!("{req}\n").as_bytes())
                     .await
                     .unwrap();
                 let reply: IpcResponse =
                     serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
-                if locked {
-                    assert!(!reply.ok);
-                    assert_eq!(reply.payload["error"]["code"], "AUTH_REQUIRED", "{tool}");
-                } else {
+                if phase == 1 {
                     assert!(reply.ok);
                     break;
                 }
+                assert!(!reply.ok);
+                assert_eq!(reply.payload["error"]["code"], "AUTH_REQUIRED", "{tool}");
             }
+            if phase == 3 {
+                assert!(service.list_audit_log(None, 100).await.unwrap().is_empty());
+                assert!(access.bind("antigravity-stdio", &id, &proof).is_err());
+            }
+            access.lock();
         }
         drop(writer);
         drop(lines);
@@ -335,44 +340,63 @@ mod tests {
 
     #[tokio::test]
     async fn test_ipc_roundtrip_and_token_rejection() {
-        let db = Database::open_in_memory().await.unwrap();
-        let secrets = Arc::new(MemorySecretStore::new());
-        let service = AppService::new(
-            db,
-            secrets,
-            None,
-            ozon_sel_core::session::Session::until(chrono::DateTime::<chrono::Utc>::MAX_UTC),
-        );
-
+        let access = McpAccess::default();
+        let (a, id, proof) = crate::test_links("a");
+        access.activate(crate::service().await, a.clone()).unwrap();
         #[cfg(unix)]
         let dir = tempfile::tempdir().unwrap();
         #[cfg(unix)]
         let endpoint = dir.path().join("test.sock").to_string_lossy().to_string();
-
         #[cfg(windows)]
         let endpoint = format!(r"\\.\pipe\ozon-sel-test-{}", uuid::Uuid::new_v4().simple());
-
         let token = "test_secret_token_12345".to_string();
-        let ep_srv = endpoint.clone();
-        let tok_srv = token.clone();
-        let srv_handle = tokio::spawn(async move {
-            let _ = run_ipc_server(ep_srv, service, tok_srv).await;
-        });
-
+        let srv = tokio::spawn(run_ipc_server(
+            endpoint.clone(),
+            access.clone(),
+            token.clone(),
+        ));
         tokio::time::sleep(std::time::Duration::from_millis(120)).await;
 
-        // Valid token succeeds
-        let ok_res = call_ipc_tool(&endpoint, &token, "ping", json!({}))
+        let legacy = call_ipc_tool(&endpoint, &token, "ping", json!({}))
             .await
             .unwrap();
-        assert_eq!(ok_res["ok"], true);
-
-        // Wrong token rejected
-        let bad_res = call_ipc_tool(&endpoint, "wrong_token", "ping", json!({}))
+        assert_eq!(legacy["error"]["code"], "AUTH_REQUIRED");
+        let bad = call_ipc_tool(&endpoint, "wrong_token", "ping", json!({}))
             .await
             .unwrap();
-        assert_eq!(bad_res["error"]["code"], "UNAUTHORIZED");
-
-        srv_handle.abort();
+        assert_eq!(bad["error"]["code"], "UNAUTHORIZED");
+        let new_bridge = || {
+            IpcToolExecutor::new(
+                endpoint.clone(),
+                Assistant::Antigravity,
+                id.clone(),
+                proof.clone(),
+            )
+        };
+        let old = new_bridge();
+        assert_eq!(old.execute("ping", json!({})).await["ok"], true);
+        access.lock();
+        access
+            .activate(crate::service().await, crate::test_links("b").0)
+            .unwrap();
+        for &name in crate::dispatcher::TOOLS {
+            assert_eq!(
+                old.execute(name, json!({})).await["error"]["code"],
+                "AUTH_REQUIRED",
+                "{name}"
+            );
+        }
+        assert_eq!(
+            new_bridge().execute("ping", json!({})).await["error"]["code"],
+            "AUTH_REQUIRED"
+        );
+        access.lock();
+        access.activate(crate::service().await, a).unwrap();
+        assert_eq!(
+            old.execute("ping", json!({})).await["error"]["code"],
+            "AUTH_REQUIRED"
+        );
+        assert_eq!(new_bridge().execute("ping", json!({})).await["ok"], true);
+        srv.abort();
     }
 }

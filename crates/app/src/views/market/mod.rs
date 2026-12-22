@@ -48,9 +48,7 @@ impl MarketDashboardView {
         let Some(rt) = GlobalRuntime::active(cx) else { return; };
         let tokio = cx.global::<TokioBridge>().clone();
         let rx = tokio.spawn_for_ui(async move {
-            let output_dir = directories::UserDirs::new()
-                .and_then(|u| u.download_dir().map(|p| p.to_path_buf()))
-                .unwrap_or_else(|| rt.data_dir.join("exports"));
+            let output_dir = rt.data_dir.join("exports");
             rt.service
                 .export_run_html_report(&run_date, &output_dir)
                 .await

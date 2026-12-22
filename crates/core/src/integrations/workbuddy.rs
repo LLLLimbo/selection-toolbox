@@ -1,9 +1,28 @@
-use super::{Assistant, AutomationScheduleConfig, WORKBUDDY_BATCH_LIMIT};
+use super::{Assistant, AutomationScheduleConfig, ConnectorId, WORKBUDDY_BATCH_LIMIT};
 use crate::antigravity::{DAILY_DISPLAY_NAME, RESEARCH_DISPLAY_NAME};
 use crate::error::{CoreError, CoreResult};
 
+pub fn bound_task_instructions(
+    assistant: Assistant,
+    schedule: &AutomationScheduleConfig,
+    link: &ConnectorId,
+) -> CoreResult<String> {
+    Ok(task_instructions(assistant, schedule)?
+        .replace("ozon-selection", &link.name())
+        .replace(DAILY_DISPLAY_NAME, &link.label(DAILY_DISPLAY_NAME))
+        .replace(RESEARCH_DISPLAY_NAME, &link.label(RESEARCH_DISPLAY_NAME))
+        .replace("运行指令\n", &format!("运行指令\n{}\n", link.task_scope()))
+        .replace(
+            "保留安全确认。",
+            "保留安全确认。无法把每项任务限定为下方唯一连接器时，请停止配置并提示我。",
+        ))
+}
+
 /// The user sends this once in the selected desktop client. Never include credentials or tokens.
-pub fn task_instructions(assistant: Assistant, schedule: &AutomationScheduleConfig) -> CoreResult<String> {
+pub fn task_instructions(
+    assistant: Assistant,
+    schedule: &AutomationScheduleConfig,
+) -> CoreResult<String> {
     if !assistant.is_workbuddy() {
         return Err(CoreError::Validation("请选择 WorkBuddy 版本".into()));
     }

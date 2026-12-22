@@ -5,11 +5,12 @@ pub use crate::integrations::{
 };
 use crate::antigravity_skills::prepare_skills;
 use crate::integrations::files::{read_file, FilePlan};
-use crate::integrations::{prepare_connection, validate_schedule_config, Assistant};
+use crate::integrations::{prepare_connection, validate_schedule_config, Assistant, ConnectorId};
 use crate::error::CoreResult;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+#[cfg(test)]
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -222,15 +223,35 @@ struct TaskTemplate {
     grants: &'static [&'static str],
 }
 
+fn task_id(id: &str, link: Option<&ConnectorId>) -> String {
+    link.map_or_else(|| id.to_owned(), |l| format!("{id}-{}", l.as_str()))
+}
+
+fn task_grants(grants: &[&str], link: Option<&ConnectorId>) -> Vec<String> {
+    let name = link.map_or_else(|| "ozon-selection".into(), ConnectorId::name);
+    grants.iter().map(|grant| grant.replace("ozon-selection", &name)).collect()
+}
+
+fn task_prompt(prompt: &str, link: Option<&ConnectorId>) -> String {
+    match link {
+        Some(link) => format!("{}\n{}", link.task_scope(), prompt.replace("ozon-selection", &link.name())),
+        None => prompt.to_owned(),
+    }
+}
+
 fn prepare_sidecar(
     plan: &mut FilePlan,
     sidecars_dir: &Path,
     template: TaskTemplate,
     description: &str,
     schedule: &str,
+    link: Option<&ConnectorId>,
 ) -> CoreResult<AutomationFileWriteResult> {
-    let TaskTemplate { id: sidecar_id, name: display_name, prompt, grants: access_grants } = template;
-    let dir = sidecars_dir.join(sidecar_id);
+    let sidecar_id = task_id(template.id, link);
+    let display_name = link.map_or_else(|| template.name.to_owned(), |l| l.label(template.name));
+    let access_grants = task_grants(template.grants, link);
+    let prompt = task_prompt(template.prompt, link);
+    let dir = sidecars_dir.join(&sidecar_id);
     if sidecars_dir.is_symlink() || dir.is_symlink() {
         return Err(crate::error::CoreError::Conflict("定时任务目录是符号链接，请手动更新".into()));
     }
@@ -263,8 +284,8 @@ fn prepare_sidecar(
     plan.add(path.clone(), before, serde_json::to_vec_pretty(&payload)?, backup);
 
     Ok(AutomationFileWriteResult {
-        sidecar_id: sidecar_id.to_string(),
-        display_name: display_name.to_string(),
+        sidecar_id,
+        display_name,
         config_path: path.to_string_lossy().to_string(),
         backup_path,
         schedule: schedule.to_string(),
@@ -280,7 +301,7 @@ pub fn write_antigravity_automations_in(
     cfg: &AutomationScheduleConfig,
 ) -> CoreResult<AutomationsWriteResult> {
     let mut plan = FilePlan::default();
-    let result = prepare_automations(&mut plan, sidecars_dir, cfg)?;
+    let result = prepare_automations(&mut plan, sidecars_dir, cfg, None)?;
     plan.commit()?;
     Ok(result)
 }
@@ -289,6 +310,7 @@ pub(crate) fn prepare_automations(
     plan: &mut FilePlan,
     sidecars_dir: &Path,
     cfg: &AutomationScheduleConfig,
+    link: Option<&ConnectorId>,
 ) -> CoreResult<AutomationsWriteResult> {
     let cfg = validate_schedule_config(cfg)?;
 
@@ -308,6 +330,7 @@ pub(crate) fn prepare_automations(
         },
         &daily_desc,
         &daily_schedule,
+        link,
     )?;
 
     let research_schedule = build_research_cron_expr(&cfg);
@@ -333,6 +356,7 @@ pub(crate) fn prepare_automations(
         },
         &research_desc,
         &research_schedule,
+        link,
     )?;
 
     Ok(AutomationsWriteResult {
@@ -347,9 +371,16 @@ pub fn write_antigravity_automations(
     write_antigravity_automations_in(&default_sidecars_dir(), cfg)
 }
 
-fn extract_sidecar_schedule(path: &Path) -> Option<String> {
-    let raw = fs::read_to_string(path).ok()?;
-    let val: Value = serde_json::from_str(&raw).ok()?;
+fn extract_sidecar_schedule(path: &Path, link: Option<&ConnectorId>, grants: &[&str], prompt: &str) -> Option<String> {
+    if path.parent()?.is_symlink() || path.parent()?.parent()?.is_symlink() {
+        return None;
+    }
+    let raw = read_file(path).ok()??;
+    let val: Value = serde_json::from_slice(&raw).ok()?;
+    if link.is_some() && (val["agent_permissions"]["access_grants"] != json!(task_grants(grants, link))
+        || val["args"][5] != task_prompt(prompt, link)) {
+        return None;
+    }
     val.get("args")?
         .as_array()?
         .first()?
@@ -402,6 +433,15 @@ pub fn inspect_antigravity_setup_with_source(
     bridge_binary_path: &Path,
     skills_source: BundledSkillsSource<'_>,
 ) -> AntigravitySetupStatus {
+    inspect_antigravity_for(config_dir, bridge_binary_path, skills_source, None)
+}
+
+pub(crate) fn inspect_antigravity_for(
+    config_dir: &Path,
+    bridge_binary_path: &Path,
+    skills_source: BundledSkillsSource<'_>,
+    link: Option<&ConnectorId>,
+) -> AntigravitySetupStatus {
     let expected_bridge = bridge_binary_path.to_string_lossy().to_string();
     let config_dir_exists = config_dir.exists()
         || config_dir
@@ -412,7 +452,7 @@ pub fn inspect_antigravity_setup_with_source(
     // 1. Inspect MCP config
     let mcp_path = config_dir.join("mcp_config.json");
     let (mcp_configured_command, mcp_path_matches) =
-        crate::integrations::inspect_connection(&mcp_path, Assistant::Antigravity, bridge_binary_path);
+        crate::integrations::inspect_connection(&mcp_path, Assistant::Antigravity, bridge_binary_path, link);
     let mcp_configured = mcp_configured_command.is_some();
 
     // 2. Inspect installed skills vs bundled skills
@@ -422,13 +462,13 @@ pub fn inspect_antigravity_setup_with_source(
 
     // 3. Inspect scheduled automations (sidecars)
     let sidecars_dir = config_dir.join("sidecars");
-    let daily_path = sidecars_dir.join(DAILY_SIDECAR_ID).join("sidecar.json");
-    let research_path = sidecars_dir.join(RESEARCH_SIDECAR_ID).join("sidecar.json");
+    let daily_path = sidecars_dir.join(task_id(DAILY_SIDECAR_ID, link)).join("sidecar.json");
+    let research_path = sidecars_dir.join(task_id(RESEARCH_SIDECAR_ID, link)).join("sidecar.json");
 
-    let daily_automation_schedule = extract_sidecar_schedule(&daily_path);
+    let daily_automation_schedule = extract_sidecar_schedule(&daily_path, link, DAILY_MCP_ACCESS_GRANTS, DAILY_PROMPT_TEMPLATE);
     let daily_automation_installed = daily_automation_schedule.is_some();
 
-    let research_automation_schedule = extract_sidecar_schedule(&research_path);
+    let research_automation_schedule = extract_sidecar_schedule(&research_path, link, RESEARCH_MCP_ACCESS_GRANTS, RESEARCH_PROMPT_TEMPLATE);
     let research_automation_installed = research_automation_schedule.is_some();
 
     let mut daily_hour = 7u8;
@@ -553,9 +593,10 @@ pub fn run_one_click_setup_with_source(
         &config_dir.join("mcp_config.json"),
         Assistant::Antigravity,
         bridge_binary_path,
+        None,
     )?;
     let skills = prepare_skills(&mut plan, skills_source, &config_dir.join("skills"))?;
-    let automations = prepare_automations(&mut plan, &config_dir.join("sidecars"), cfg)?;
+    let automations = prepare_automations(&mut plan, &config_dir.join("sidecars"), cfg, None)?;
     plan.commit()?;
     let status = inspect_antigravity_setup_with_source(config_dir, bridge_binary_path, skills_source);
 

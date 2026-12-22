@@ -1,5 +1,6 @@
 //! Desktop assistants share the same local MCP server and embedded selection skills.
 mod connection;
+mod connectors;
 pub(crate) mod files;
 mod setup;
 mod workbuddy;
@@ -10,9 +11,10 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 
 pub(crate) use connection::{inspect_connection, prepare_connection};
-pub use connection::{server_entry, write_connection};
-pub use setup::{inspect, install, InstallPart, SetupStatus};
-pub use workbuddy::task_instructions;
+pub use connection::{bound_entry, server_entry, write_connection};
+pub use connectors::{ConnectorId, Connectors};
+pub use setup::{inspect, inspect_for, install, install_for, InstallPart, SetupStatus};
+pub use workbuddy::{bound_task_instructions, task_instructions};
 
 pub use crate::antigravity_skills::{
     export_skills_from_source, inspect_skills_against_source, BundledSkillsSource, EmbeddedSkillFile,

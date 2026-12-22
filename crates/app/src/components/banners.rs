@@ -35,7 +35,7 @@ pub fn render_top_banners(
                         .font_semibold()
                         .child(Icon::new(IconName::Lock).size(px(13.)))
                         .child(if retry {
-                            "暂时只读。请检查网络或在设置中重新授权 Google Drive。".to_owned()
+                            format!("暂时只读。{host}")
                         } else {
                             format!("只读模式，另一台电脑（{host}）正在使用中")
                         }),

@@ -1,4 +1,5 @@
 use crate::login::current_account;
+use crate::runtime::{auth::{Command, Login}, background::GlobalRuntime};
 use crate::runtime::{platform::open_external_url, tokio_bridge::TokioBridge};
 use crate::state::store::dispatch_drive_backup;
 use crate::state::theme::Palette;
@@ -32,6 +33,14 @@ fn manage_password(view: &SettingsView, cx: &mut Context<SettingsView>) {
 fn workspace_account_card(pal: &Palette, cx: &Context<SettingsView>) -> Option<Div> {
     let account = current_account(cx)?;
     let can_manage_password = account.password_page.is_some();
+    let can_import = GlobalRuntime::active(cx).is_some_and(|rt| rt.can_import);
+    let account_action = |label: &'static str, cmd: Command| {
+        div().id(label).flex_shrink_0().px_4().py_2().rounded_xl()
+            .bg(pal.pill_bg).border_1().border_color(pal.border_subtle)
+            .text_size(px(12.5)).font_medium().cursor_pointer()
+            .hover(move |s| s.bg(pal.pill_hover))
+            .on_click(move |_, _, cx| cx.global::<Login>().send(cmd)).child(label)
+    };
     let hint = |message: &'static str| {
         div()
             .text_size(px(12.5))
@@ -49,6 +58,7 @@ fn workspace_account_card(pal: &Palette, cx: &Context<SettingsView>) -> Option<D
                 .font_semibold()
                 .child(account.label),
         )
+        .child(account_action("切换账号", Command::Switch))
         .when(can_manage_password, |row| {
             row.child(
                 div()
@@ -76,16 +86,19 @@ fn workspace_account_card(pal: &Palette, cx: &Context<SettingsView>) -> Option<D
                 div()
                     .text_xs()
                     .text_color(pal.text_secondary)
-                    .child("本机工作区账号"),
+                    .child("当前工作区账号"),
             )
             .child(heading)
+            .when(can_import, |card| card.child(h_flex().items_center().gap_3()
+                .child(hint("本机有未导入的旧数据，请重新登录此账号后确认。"))
+                .child(account_action("导入旧版数据", Command::ImportLegacy))))
             .child(hint(if can_manage_password {
                 "请先核对浏览器中的账号，再选择「更改」。忘记密码请联系管理员。"
             } else {
                 "如需开通密码登录，请联系管理员。"
             }))
             .child(hint(
-                "退出登录后，自动选品和同步将暂停。使用此账号重新登录即可继续。",
+                "切换或退出账号后，此工作区的自动选品和同步将暂停。",
             )),
     )
 }
@@ -253,6 +266,13 @@ pub fn render_cloud_section(
                         .child("立即备份快照"),
                 ),
         )
+        .child(h_flex().justify_between().items_center().gap_2()
+            .child(div().text_xs().text_color(pal.text_secondary).child(if view.old_backups {
+                "仅显示当前账号可用的旧备份。请核对无账号信息的备份来源。"
+            } else { "当前账号的备份" }))
+            .child(div().id("gd-old-backups").text_sm().text_color(pal.accent_blue).cursor_pointer()
+                .on_click(cx.listener(|this, _, _, cx| this.show_snapshots(!this.old_backups, cx)))
+                .child(if view.old_backups { "返回当前备份" } else { "查找旧版备份" })))
         .child(
             pal.card()
                 .p_4()
@@ -260,7 +280,9 @@ pub fn render_cloud_section(
                 .children(if view.snapshots.is_empty() {
                     vec![div()
                         .py_8().flex().justify_center().text_size(px(13.)).text_color(pal.text_muted)
-                        .child("暂无云端备份（请先在「平台账号连接」完成 Google 云盘授权）。")
+                        .child(if view.loading_backups { "正在核验云端备份…" } else if view.old_backups {
+                            "没有可导入的旧版备份。"
+                        } else { "暂无云端备份（请先在「平台账号连接」完成 Google 云盘授权）。" })
                         .into_any_element()]
                 } else {
                     view.snapshots.iter().enumerate().map(|(i, s)| {

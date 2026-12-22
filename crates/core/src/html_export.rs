@@ -53,11 +53,20 @@ pub fn write_run_html_report(
     economics: &EconomicsConfig,
     output_dir: &Path,
 ) -> CoreResult<HtmlExportResult> {
-    fs::create_dir_all(output_dir)?;
-    let file_name = format!("Ozon选品报告_{}.html", detail.run_date);
-    let file_path = output_dir.join(&file_name);
+    use std::io::Write;
+    crate::workspace::private_dir(output_dir)?;
+    let date = chrono::NaiveDate::parse_from_str(&detail.run_date, "%Y-%m-%d")
+        .map_err(|_| crate::error::CoreError::Validation("报告日期无效".into()))?;
+    let mut file_name = format!("Ozon选品报告_{date}.html");
+    let mut file_path = output_dir.join(&file_name);
+    if file_path.try_exists()? {
+        file_name = format!("Ozon选品报告_{date}_{}.html", uuid::Uuid::new_v4().simple());
+        file_path = output_dir.join(&file_name);
+    }
     let html = render_run_html_report(detail, insight, reports, economics)?;
-    fs::write(&file_path, html.as_bytes())?;
+    let mut tmp = tempfile::NamedTempFile::new_in(output_dir)?;
+    tmp.write_all(html.as_bytes())?;
+    tmp.persist_noclobber(&file_path).map_err(|e| e.error)?;
     let size_bytes = fs::metadata(&file_path)?.len();
 
     Ok(HtmlExportResult {

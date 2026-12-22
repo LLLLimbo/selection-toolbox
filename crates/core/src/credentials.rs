@@ -5,6 +5,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::RwLock;
 
+#[cfg(test)]
+#[path = "credentials/native_test.rs"]
+mod native_test;
+
 pub const KEYRING_SERVICE: &str = if cfg!(debug_assertions) {
     "com.ozon-selection.toolbox.development"
 } else {

@@ -429,33 +429,32 @@ async fn verify_tenant(provider: &Provider, development: bool, connector: &str) 
         experience["socialSignInConnectorTargets"],
         json!(["google"])
     );
-    if development {
-        assert_eq!(
-            experience["signIn"]["methods"],
-            json!([
-                {"identifier":"username","password":true,"verificationCode":false,"isPasswordPrimary":true},
-                {"identifier":"phone","password":true,"verificationCode":false,"isPasswordPrimary":true}
-            ])
-        );
-        assert_eq!(
-            experience["usernamePolicy"],
-            json!({
-                "caseSensitive":true, "minLength":1, "maxLength":128,
-                "allowedChars":{"lowercase":true,"uppercase":false,"numbers":false,"underscore":false}
-            })
-        );
-        assert_eq!(
-            experience["forgotPassword"],
-            json!({"phone":false,"email":false})
-        );
-    } else {
-        // Keep the production contract separate until the password rollout.
-        assert_eq!(experience["signIn"]["methods"], json!([]));
-    }
+    assert_eq!(
+        experience["signIn"]["methods"],
+        json!([
+            {"identifier":"username","password":true,"verificationCode":false,"isPasswordPrimary":true},
+            {"identifier":"phone","password":true,"verificationCode":false,"isPasswordPrimary":true}
+        ])
+    );
+    assert_eq!(
+        experience["usernamePolicy"],
+        json!({
+            "caseSensitive":true, "minLength":1, "maxLength":128,
+            "allowedChars":{"lowercase":true,"uppercase":false,"numbers":false,"underscore":false}
+        })
+    );
+    assert_eq!(
+        experience["forgotPassword"],
+        json!({"phone":false,"email":false})
+    );
     assert_eq!(experience["signUp"]["identifiers"], json!([]));
     assert_eq!(experience["signUp"]["secondaryIdentifiers"], json!([]));
     assert_eq!(experience["signUp"]["password"], false);
     assert_eq!(experience["signUp"]["verify"], false);
+    assert!(
+        experience["signUpProfileFields"].is_null()
+            || experience["signUpProfileFields"] == json!([])
+    );
     assert_eq!(experience["socialSignIn"]["automaticAccountLinking"], false);
     assert_eq!(experience["socialSignIn"]["skipRequiredIdentifiers"], true);
     assert!(experience["socialConnectors"]

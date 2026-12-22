@@ -1,8 +1,15 @@
 //! Local ownership is independent of a renewable sign-in. A binding can only
 //! advance from absent to pending to ready for the same verified principal.
+mod catalog;
+mod copy;
+pub(crate) mod files;
+mod upgrade;
+
 use crate::credentials::{SecretStore, KEY_WORKSPACE_OWNER};
 use crate::db::Database;
 use crate::error::{CoreError, CoreResult};
+pub use catalog::{WorkspaceCatalog, WorkspaceContext, WorkspacePlan};
+pub use files::{private_dir, rename_closed};
 use sha2::{Digest, Sha256};
 use sqlx::{sqlite::SqliteConnectOptions, Connection, SqliteConnection};
 use std::path::Path;
@@ -51,6 +58,7 @@ impl Owner {
     }
 
     pub async fn probe(&self, path: &Path, store: Arc<dyn SecretStore>) -> CoreResult<Binding> {
+        files::check_db(path)?;
         let key = on_worker(move || store.get_secret(KEY_WORKSPACE_OWNER)).await?;
         let pending = key.as_deref() == Some(&self.pending());
         if key.is_some() && !pending && key.as_deref() != Some(&self.ready()) {
@@ -102,7 +110,11 @@ impl Owner {
                     if store.get_secret(KEY_WORKSPACE_OWNER)?.as_deref() != Some(&pending) {
                         return Err(CoreError::OwnerMismatch);
                     }
-                    store.set_secret(KEY_WORKSPACE_OWNER, &ready)
+                    store.set_secret(KEY_WORKSPACE_OWNER, &ready)?;
+                    if store.get_secret(KEY_WORKSPACE_OWNER)?.as_deref() != Some(&ready) {
+                        return Err(CoreError::OwnerMismatch);
+                    }
+                    Ok(())
                 })
                 .await?;
             }
@@ -136,6 +148,7 @@ impl Owner {
     /// Only operate on a private staging file, never the running database.
     /// Automatic takeover must always leave allow_legacy set to false.
     pub async fn prepare_snapshot(&self, staged: &Path, allow_legacy: bool) -> CoreResult<()> {
+        files::check_db(staged)?;
         let legacy = match inspect(staged).await? {
             Disk::Bound(digest) if digest == self.0 => false,
             Disk::Legacy if allow_legacy => true,
@@ -144,21 +157,15 @@ impl Owner {
         };
         let db = Database::open_file(staged, false).await?;
         let result = async {
+            copy::validate(&db).await?;
             self.seal(&db, legacy).await?;
-            let check: String = sqlx::query_scalar("PRAGMA integrity_check")
-                .fetch_one(db.pool())
-                .await?;
-            if check != "ok" {
-                return Err(CoreError::Validation("备份完整性检查失败".into()));
-            }
-            sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
-                .execute(db.pool())
-                .await?;
-            Ok(())
+            copy::normalize_images(&db, None).await?;
+            copy::validate(&db).await
         }
         .await;
         db.pool().close().await;
-        result
+        result?;
+        Database::checkpoint_for_restore(staged).await
     }
 }
 
@@ -226,7 +233,14 @@ async fn inspect_schema(conn: &mut SqliteConnection) -> CoreResult<Disk> {
             .await?;
     match entries.as_slice() {
         [] => Ok(Disk::Pending),
-        [(1, digest)] => Ok(Disk::Bound(digest.clone())),
+        [(1, digest)] if valid_digest(digest) => Ok(Disk::Bound(digest.clone())),
         _ => Err(CoreError::OwnerMismatch),
     }
+}
+
+fn valid_digest(digest: &str) -> bool {
+    digest.len() == 64
+        && digest
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }

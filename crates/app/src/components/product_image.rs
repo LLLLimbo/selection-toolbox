@@ -30,12 +30,7 @@ pub fn resolve_product_image(
     let rt = GlobalRuntime::active(cx)?;
 
     if let Some(c) = cached_path.filter(|s| !s.trim().is_empty()) {
-        let p = rt
-            .image_cache
-            .as_ref()
-            .map(|cache| cache.resolve_path(c))
-            .unwrap_or_else(|| PathBuf::from(c));
-        if p.exists() {
+        if let Some(p) = rt.image_cache.as_ref().and_then(|cache| cache.resolve_path(c)) {
             return Some(p);
         }
     }
@@ -70,7 +65,7 @@ pub fn resolve_product_image(
         let rx = tokio.spawn_for_ui(async move {
             let cache = cache_opt?;
             let filename = cache.fetch_and_cache(&url_fetch).await?;
-            Some(cache.resolve_path(&filename))
+            cache.resolve_path(&filename)
         });
 
         let reg_done = reg.clone();

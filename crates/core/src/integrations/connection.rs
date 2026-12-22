@@ -1,5 +1,5 @@
 use super::files::{read_file, FilePlan};
-use super::{Assistant, McpConfigWriteResult};
+use super::{Assistant, ConnectorId, McpConfigWriteResult};
 use crate::error::{CoreError, CoreResult};
 use chrono::Utc;
 use serde_json::{json, Value};
@@ -18,13 +18,37 @@ pub fn server_entry(assistant: Assistant, bridge: &Path) -> Value {
     }
 }
 
+pub fn bound_entry(assistant: Assistant, bridge: &Path, connection: &ConnectorId) -> Value {
+    let mut entry = server_entry(assistant, bridge);
+    entry["args"] = json!([
+        "--stdio",
+        "--assistant",
+        assistant.id(),
+        "--connection",
+        connection.as_str()
+    ]);
+    entry
+}
+
+pub(super) fn managed_entry(
+    assistant: Assistant,
+    bridge: &Path,
+    link: Option<&ConnectorId>,
+) -> (String, Value) {
+    match link {
+        Some(link) => (link.name(), bound_entry(assistant, bridge, link)),
+        None => ("ozon-selection".into(), server_entry(assistant, bridge)),
+    }
+}
+
 fn parse_config(path: &Path, contents: &[u8]) -> CoreResult<Value> {
     let name = path
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("MCP 配置文件");
-    let raw = std::str::from_utf8(contents)
-        .map_err(|_| CoreError::Validation(format!("{name} 需要使用 UTF-8 编码，已保留原文件。")))?;
+    let raw = std::str::from_utf8(contents).map_err(|_| {
+        CoreError::Validation(format!("{name} 需要使用 UTF-8 编码，已保留原文件。"))
+    })?;
     let raw = raw.trim_start_matches('\u{feff}');
     if raw.trim().is_empty() {
         return Ok(json!({}));
@@ -53,20 +77,25 @@ fn normalized(command: &str) -> String {
     }
 }
 
-pub(crate) fn inspect_connection(path: &Path, assistant: Assistant, bridge: &Path) -> (Option<String>, bool) {
+pub(crate) fn inspect_connection(
+    path: &Path,
+    assistant: Assistant,
+    bridge: &Path,
+    link: Option<&ConnectorId>,
+) -> (Option<String>, bool) {
     let Ok(Some(bytes)) = read_file(path) else {
         return (None, false);
     };
     let Ok(root) = parse_config(path, &bytes) else {
         return (None, false);
     };
-    let entry = &root["mcpServers"]["ozon-selection"];
+    let (name, expected) = managed_entry(assistant, bridge, link);
+    let entry = &root["mcpServers"][name];
     let command = entry["command"].as_str().map(str::to_owned);
-    (command, matches_entry(entry, assistant, bridge))
+    (command, matches_entry(entry, &expected, bridge))
 }
 
-fn matches_entry(entry: &Value, assistant: Assistant, bridge: &Path) -> bool {
-    let expected = server_entry(assistant, bridge);
+fn matches_entry(entry: &Value, expected: &Value, bridge: &Path) -> bool {
     entry["command"]
         .as_str()
         .is_some_and(|s| normalized(s) == normalized(&bridge.to_string_lossy()))
@@ -83,7 +112,7 @@ pub fn write_connection(
     bridge: &Path,
 ) -> CoreResult<McpConfigWriteResult> {
     let mut plan = FilePlan::default();
-    let result = prepare_connection(&mut plan, path, assistant, bridge)?;
+    let result = prepare_connection(&mut plan, path, assistant, bridge, None)?;
     plan.commit()?;
     Ok(result)
 }
@@ -93,24 +122,30 @@ pub(crate) fn prepare_connection(
     path: &Path,
     assistant: Assistant,
     bridge: &Path,
+    link: Option<&ConnectorId>,
 ) -> CoreResult<McpConfigWriteResult> {
     let bytes = read_file(path)?;
     let mut root = parse_config(path, bytes.as_deref().unwrap_or_default())?;
-    let entry = server_entry(assistant, bridge);
+    let (name, entry) = managed_entry(assistant, bridge, link);
     let mut result = McpConfigWriteResult {
         config_path: path.display().to_string(),
         backup_path: None,
-        generated_snippet: json!({ "mcpServers": { "ozon-selection": entry } }),
+        generated_snippet: json!({ "mcpServers": { (name.clone()): entry } }),
     };
-    if matches_entry(&root["mcpServers"]["ozon-selection"], assistant, bridge) {
+    if matches_entry(&root["mcpServers"][&name], &entry, bridge) {
         return Ok(result);
     }
-    root["mcpServers"]["ozon-selection"] = entry;
+    root["mcpServers"][name] = entry;
     let backup = bytes.as_ref().map(|_| {
         let stamp = Utc::now().format("%Y%m%dT%H%M%S%fZ");
         path.with_extension(format!("json.{stamp}.bak"))
     });
     result.backup_path = backup.as_ref().map(|path| path.display().to_string());
-    plan.add(path.to_owned(), bytes, serde_json::to_vec_pretty(&root)?, backup);
+    plan.add(
+        path.to_owned(),
+        bytes,
+        serde_json::to_vec_pretty(&root)?,
+        backup,
+    );
     Ok(result)
 }

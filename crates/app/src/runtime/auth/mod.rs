@@ -28,8 +28,10 @@ pub enum AuthError {
     Browser,
     #[error(transparent)]
     Callback(#[from] CallbackError),
-    #[error("本机工作区已绑定其他账号，请使用原账号登录。\n如需开通密码登录，请联系管理员。")]
+    #[error("无法核对工作区归属，已有数据已保留。请核对账号后重试。")]
     Mismatch,
+    #[error("当前工作区已有数据或连接，无法导入旧库。原有数据已保留。")]
+    NotEmpty,
     #[error("缺少可核对的账号信息，请重新登录或联系管理员。")]
     MissingIdentifier,
     #[error("无法访问系统钥匙串，请解锁后重试。")]
@@ -71,7 +73,7 @@ pub enum LoginState {
     Browser,
     Confirm {
         label: String,
-        legacy: bool,
+        can_skip: bool,
     },
     Opening,
     Ready {
@@ -87,6 +89,9 @@ pub enum Command {
     SignIn,
     Retry,
     Confirm,
+    StartEmpty,
+    Switch,
+    ImportLegacy,
     Cancel,
     SignOut,
     Quit,
@@ -121,7 +126,10 @@ impl Login {
 
     pub fn send(&self, cmd: Command) {
         let current = self.state.borrow().clone();
-        let logout = matches!(cmd, Command::SignOut);
+        let logout = matches!(
+            cmd,
+            Command::SignOut | Command::Switch | Command::ImportLegacy
+        );
         let _ = self.tx.send(cmd);
         if logout {
             if let LoginState::Ready { runtime, .. } = current {

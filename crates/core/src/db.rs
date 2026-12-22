@@ -156,7 +156,7 @@ impl Database {
         Ok(size)
     }
 
-    /// Decompresses a zstd-compressed SQLite snapshot to `target_db_path` atomically.
+    /// Only decompress into an unused staging path. Never delete SQLite sidecars.
     pub fn restore_compressed_snapshot(
         snapshot_zst_path: impl AsRef<Path>,
         target_db_path: impl AsRef<Path>,
@@ -165,21 +165,14 @@ impl Database {
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent)?;
         }
-        let staged = target.with_extension("db.restore_tmp");
+        crate::workspace::files::check_db(target)?;
+        let mut staged = tempfile::NamedTempFile::new_in(target.parent().unwrap_or(Path::new(".")))?;
         let in_file = File::open(snapshot_zst_path.as_ref())?;
         let mut decoder = zstd::stream::Decoder::new(in_file)
             .map_err(|e| CoreError::Internal(format!("zstd decoder init failed: {e}")))?;
-        let mut out_file = File::create(&staged)?;
-        std::io::copy(&mut decoder, &mut out_file)?;
-        out_file.flush()?;
-        drop(out_file);
-
-        // Remove stale WAL/SHM files before replacing main DB file
-        let wal = PathBuf::from(format!("{}-wal", target.to_string_lossy()));
-        let shm = PathBuf::from(format!("{}-shm", target.to_string_lossy()));
-        let _ = fs::remove_file(wal);
-        let _ = fs::remove_file(shm);
-        fs::rename(&staged, target)?;
+        std::io::copy(&mut decoder, &mut staged)?;
+        staged.as_file().sync_all()?;
+        staged.persist_noclobber(target).map_err(|e| e.error)?;
         Ok(())
     }
 }

@@ -1,7 +1,7 @@
 use ozon_sel_core::credentials::MemorySecretStore;
 use ozon_sel_core::db::Database;
 use ozon_sel_core::error::CoreError;
-use ozon_sel_core::integrations::{server_entry, Assistant, AutomationScheduleConfig};
+use ozon_sel_core::integrations::{bound_entry, Assistant, AutomationScheduleConfig, Connectors};
 use ozon_sel_core::service::AppService;
 use ozon_sel_mcp::dispatcher::dispatch_tool;
 use ozon_sel_mcp::ipc::{call_ipc_tool_for, run_ipc_server};
@@ -258,7 +258,12 @@ async fn generated_stdio_commands_route_through_the_real_sidecar() {
     #[cfg(unix)]
     let endpoint = dir.path().join("wb.sock").display().to_string();
     let token = uuid::Uuid::new_v4().to_string();
-    let listener = tokio::spawn(run_ipc_server(endpoint.clone(), service.clone(), token.clone()));
+    let access = ozon_sel_mcp::dispatcher::McpAccess::default();
+    let vault = Arc::new(MemorySecretStore::new());
+    let owner = ozon_sel_core::workspace::Owner::from_subject("issuer","a").unwrap();
+    let links = Arc::new(Connectors::load(&owner, vault.clone()).unwrap());
+    access.activate(service.clone(), links.clone()).unwrap();
+    let listener = tokio::spawn(run_ipc_server(endpoint.clone(), access, token.clone()));
     timeout(Duration::from_secs(5), async {
         loop {
             if call_ipc_tool_for(Assistant::Antigravity, &endpoint, &token, "ping", json!({}))
@@ -274,7 +279,9 @@ async fn generated_stdio_commands_route_through_the_real_sidecar() {
     .unwrap();
     for assistant in Assistant::ALL {
         switch(&service, assistant).await;
-        let entry = server_entry(assistant, Path::new(env!("CARGO_BIN_EXE_ozon-sel-mcp")));
+        links.enable(assistant).unwrap();
+        let id = links.id(assistant);
+        let entry = bound_entry(assistant, Path::new(env!("CARGO_BIN_EXE_ozon-sel-mcp")), id);
         let mut proc = tokio::process::Command::new(entry["command"].as_str().unwrap())
             .args(
                 entry["args"]
@@ -285,7 +292,7 @@ async fn generated_stdio_commands_route_through_the_real_sidecar() {
             )
             .current_dir(dir.path())
             .env("OZON_SEL_IPC_ENDPOINT", &endpoint)
-            .env("OZON_SEL_IPC_TOKEN", &token)
+            .env("OZON_SEL_IPC_TOKEN", id.credential(vault.as_ref()).unwrap().unwrap())
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .kill_on_drop(true)

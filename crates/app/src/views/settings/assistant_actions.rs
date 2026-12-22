@@ -1,17 +1,21 @@
 use super::SettingsView;
-use crate::runtime::assistants::{configure, inspect_assistants, open_workbuddy, AssistantOverview};
+use crate::runtime::assistants::{
+    configure, inspect_assistants, open_workbuddy, AssistantOverview,
+};
 use crate::runtime::background::GlobalRuntime;
 use crate::runtime::tokio_bridge::TokioBridge;
 use crate::state::store::refresh_store;
 use gpui_kit::*;
 use ozon_sel_core::error::{CoreError, CoreResult};
-use ozon_sel_core::integrations::{task_instructions, Assistant, AutomationScheduleConfig, InstallPart};
+use ozon_sel_core::integrations::{
+    bound_task_instructions, Assistant, AutomationScheduleConfig, InstallPart,
+};
 
 fn setup_error(error: CoreError) -> String {
     match error {
-        CoreError::Validation(message) | CoreError::Conflict(message) | CoreError::NotFound(message) => {
-            message
-        }
+        CoreError::Validation(message)
+        | CoreError::Conflict(message)
+        | CoreError::NotFound(message) => message,
         CoreError::ReadOnly(_) => "当前为只读模式，请切换到本机操作后再配置。".into(),
         CoreError::Io(_) => "无法读写助手配置。请在「高级选项」中检查配置目录及文件权限。".into(),
         CoreError::Database(_) | CoreError::Serde(_) => {
@@ -86,8 +90,12 @@ impl SettingsView {
             return;
         }
         self.wizard_busy = true;
-        let Some(rt) = GlobalRuntime::active(cx) else { return; };
-        let rx = cx.global::<TokioBridge>().spawn_for_ui(inspect_assistants(rt));
+        let Some(rt) = GlobalRuntime::active(cx) else {
+            return;
+        };
+        let rx = cx
+            .global::<TokioBridge>()
+            .spawn_for_ui(inspect_assistants(rt));
         cx.spawn(async move |this, cx| {
             let result = rx
                 .await
@@ -116,7 +124,9 @@ impl SettingsView {
                 }
             },
         };
-        let Some(rt) = GlobalRuntime::active(cx) else { return; };
+        let Some(rt) = GlobalRuntime::active(cx) else {
+            return;
+        };
         self.wizard_busy = true;
         self.wizard_message = None;
         let rx = cx
@@ -177,6 +187,42 @@ impl SettingsView {
         cx.notify();
     }
 
+    pub fn copy_mcp(&mut self, assistant: Assistant, snippet: String, cx: &mut Context<Self>) {
+        let Some(rt) = GlobalRuntime::active(cx) else {
+            return;
+        };
+        if self.wizard_busy || !snippet.contains(&rt.connectors.id(assistant).name()) {
+            return;
+        }
+        self.wizard_busy = true;
+        let rx = cx.global::<TokioBridge>().spawn_for_ui(async move {
+            rt.service.ensure_writable()?;
+            let links = rt.connectors.clone();
+            rt.service
+                .session()
+                .blocking(move || links.enable(assistant))
+                .await
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(result) = rx.await else {
+                return;
+            };
+            let _ = this.update(cx, |view, cx| {
+                view.wizard_busy = false;
+                view.wizard_message = Some(match result {
+                    Ok(()) => {
+                        cx.write_to_clipboard(ClipboardItem::new_string(snippet));
+                        (false, "已复制当前账号的 MCP 配置片段。".into())
+                    }
+                    Err(err) => (true, setup_error(err)),
+                });
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
     pub fn copy_instructions(&mut self, launch: bool, cx: &mut Context<Self>) {
         if self.wizard_busy {
             return;
@@ -194,7 +240,19 @@ impl SettingsView {
             cx.notify();
             return;
         }
-        match task_instructions(assistant, &profile.schedule) {
+        let Some(rt) = GlobalRuntime::active(cx) else {
+            return;
+        };
+        let link = rt.connectors.id(assistant);
+        if !profile.mcp_matches
+            || !rt.connectors.enabled(assistant)
+            || profile.connection_name != link.name()
+        {
+            self.wizard_message = Some((true, "请先配置当前账号的助手连接。".into()));
+            cx.notify();
+            return;
+        }
+        match bound_task_instructions(assistant, &profile.schedule, link) {
             Ok(text) => {
                 cx.write_to_clipboard(ClipboardItem::new_string(text));
                 let label = assistant.label();
@@ -210,8 +268,10 @@ impl SettingsView {
                         if !matches!(rx.await, Ok(Ok(()))) {
                             let _ = this.update(cx, |v, cx| {
                                 if v.wizard_selection == Some(assistant) {
-                                    v.wizard_message =
-                                        Some((true, format!("指令已复制，请手动打开 {label}，粘贴并发送。")));
+                                    v.wizard_message = Some((
+                                        true,
+                                        format!("指令已复制，请手动打开 {label}，粘贴并发送。"),
+                                    ));
                                     cx.notify();
                                 }
                             });

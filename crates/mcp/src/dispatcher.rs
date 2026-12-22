@@ -2,7 +2,7 @@ use ozon_sel_core::error::CoreError;
 use ozon_sel_core::models::{SaveRecommendationsRequest, SnapshotInputItem};
 use ozon_sel_core::service::AppService;
 use serde_json::{json, Value};
-use std::sync::{Arc, RwLock};
+pub use crate::access::McpAccess;
 
 #[cfg(test)]
 pub(crate) const TOOLS: &[&str] = &[
@@ -12,41 +12,6 @@ pub(crate) const TOOLS: &[&str] = &[
     "submit_research_report", "fail_research_task", "search_inventory",
     "get_product_history", "get_feedback_summary", "report_run_status",
 ];
-
-/// Long-lived transports never own the database. Resolve the current workspace
-/// on *every* request, including requests on connections opened before logout.
-#[derive(Default, Clone)]
-pub struct McpAccess(Arc<RwLock<Option<AppService>>>);
-
-impl McpAccess {
-    pub fn activate(&self, service: AppService) -> Result<(), CoreError> {
-        let mut slot = self.0.write().map_err(|_| CoreError::AuthRequired)?;
-        service.session().check()?;
-        if slot.is_some() {
-            return Err(CoreError::Conflict("已有活动工作区".into()));
-        }
-        *slot = Some(service);
-        Ok(())
-    }
-
-    pub fn lock(&self) {
-        if let Ok(mut slot) = self.0.write() {
-            if let Some(service) = slot.take() {
-                service.session().revoke();
-            }
-        }
-    }
-
-    pub(crate) fn current(&self) -> Option<AppService> {
-        self.0.read().ok()?.as_ref().filter(|s| s.session().active()).cloned()
-    }
-}
-
-impl From<AppService> for McpAccess {
-    fn from(service: AppService) -> Self {
-        Self(Arc::new(RwLock::new(Some(service))))
-    }
-}
 
 pub(crate) fn login_required() -> Value {
     json!(CoreError::AuthRequired.to_envelope())

@@ -41,22 +41,28 @@ impl TokioBridge {
         }
     }
 
-    /// Spawns a Tokio future and returns a runtime-agnostic `oneshot::Receiver`
-    /// that can be `.await`ed directly inside GPUI's `cx.spawn(...)`.
-    pub fn spawn_for_ui<F, T>(&self, future: F) -> oneshot::Receiver<T>
+    /// Also validate at delivery: GPUI may not poll a queued value until
+    /// after a logout, a restore, or even a re-login of the same user.
+    pub fn spawn_for_ui<F, T>(&self, future: F) -> impl Future<Output = Result<T, ()>> + 'static
     where
         F: Future<Output = T> + Send + 'static,
         T: Send + 'static,
     {
         let (tx, rx) = oneshot::channel();
-        let Some(session) = self.session.clone() else {
-            return rx;
-        };
-        self.runtime.spawn(async move {
-            if let Ok(output) = session.run(future).await {
-                let _ = tx.send(output);
-            }
-        });
-        rx
+        let active = self.session.clone();
+        if let Some(session) = active.clone() {
+            self.runtime.spawn(async move {
+                if let Ok(output) = session.run(future).await {
+                    let _ = tx.send(output);
+                }
+            });
+        }
+        async move {
+            let value = rx.await.map_err(|_| ())?;
+            active
+                .is_some_and(|s| s.active())
+                .then_some(value)
+                .ok_or(())
+        }
     }
 }

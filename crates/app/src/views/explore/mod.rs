@@ -302,9 +302,7 @@ impl ExploreQueueView {
         let tokio = cx.global::<TokioBridge>().clone();
         let store = self.store.clone();
         let rx = tokio.spawn_for_ui(async move {
-            let output_dir = directories::UserDirs::new()
-                .and_then(|u| u.download_dir().map(|p| p.to_path_buf()))
-                .unwrap_or_else(|| rt.data_dir.join("exports"));
+            let output_dir = rt.data_dir.join("exports");
             rt.service.export_run_html_report(&run_date, &output_dir).await
         });
 
@@ -316,7 +314,7 @@ impl ExploreQueueView {
                         Ok(r) => {
                             let _ = open_local_path(&r.file_path);
                             store.update(cx, |s, cx| {
-                                s.show_toast(format!("已导出网页版日报「{}」到下载目录", r.file_name), false, false);
+                                s.show_toast(format!("已将「{}」导出到当前工作区", r.file_name), false, false);
                                 cx.notify();
                             });
                         }

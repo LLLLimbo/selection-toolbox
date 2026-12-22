@@ -1,8 +1,8 @@
 use crate::dispatcher::dispatch_tool;
-use crate::ipc::call_ipc_tool_for;
+use crate::ipc::{call_bound, BIND};
+use ozon_sel_core::error::CoreError;
 use ozon_sel_core::integrations::Assistant;
 use async_trait::async_trait;
-use ozon_sel_core::credentials::{SecretStore, KEY_MCP_TOKEN};
 use ozon_sel_core::service::AppService;
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
@@ -11,100 +11,54 @@ use rmcp::{tool, tool_handler, tool_router, ServerHandler};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
+use tokio::sync::OnceCell;
 
 #[async_trait]
 pub trait ToolExecutor: Send + Sync {
     async fn execute(&self, tool_name: &str, args: Value) -> Value;
 }
 
-/// Forwards every MCP tool call over authenticated local IPC to the running Tauri desktop app.
-/// Automatically refreshes the IPC access token from the OS keyring if the desktop app starts after the bridge.
+/// A process is pinned to the first session that grants access. A stale
+/// call must neither refresh its credentials nor be replayed in a new session.
 pub struct IpcToolExecutor {
     assistant: Assistant,
     endpoint: String,
-    token: RwLock<String>,
-    secret_store: Option<Arc<dyn SecretStore>>,
+    token: String,
+    connection: String,
+    ticket: OnceCell<String>,
 }
 
 impl IpcToolExecutor {
-    pub fn new(endpoint: String, token: String) -> Self {
-        Self {
-            assistant: Assistant::default(),
-            endpoint,
-            token: RwLock::new(token),
-            secret_store: None,
-        }
+    pub fn new(endpoint: String, assistant: Assistant, connection: String, token: String) -> Self {
+        Self {assistant,endpoint,token,connection,ticket: OnceCell::new()}
     }
 
-    pub fn with_secret_store(
-        endpoint: String,
-        initial_token: String,
-        secret_store: Arc<dyn SecretStore>,
-    ) -> Self {
-        Self {
-            assistant: Assistant::default(),
-            endpoint,
-            token: RwLock::new(initial_token),
-            secret_store: Some(secret_store),
-        }
-    }
-
-    pub fn for_assistant(mut self, assistant: Assistant) -> Self {
-        self.assistant = assistant;
-        self
-    }
-
-    fn current_token(&self) -> String {
-        let existing = self.token.read().map(|g| g.clone()).unwrap_or_default();
-        if !existing.is_empty() {
-            return existing;
-        }
-        self.refresh_token_from_store()
-    }
-
-    fn refresh_token_from_store(&self) -> String {
-        let Some(store) = &self.secret_store else {
-            return self.token.read().map(|g| g.clone()).unwrap_or_default();
-        };
-        if let Ok(Some(fresh)) = store.get_secret(KEY_MCP_TOKEN) {
-            if !fresh.is_empty() {
-                if let Ok(mut g) = self.token.write() {
-                    *g = fresh.clone();
-                }
-                return fresh;
-            }
-        }
-        self.token.read().map(|g| g.clone()).unwrap_or_default()
+    async fn send(&self, grant: &str, name: &str, args: Value) -> Value {
+        call_bound(self.assistant, &self.endpoint, &self.token, &self.connection, grant, name, args)
+            .await.unwrap_or_else(|err| json!(err.to_envelope()))
     }
 }
 
 #[async_trait]
 impl ToolExecutor for IpcToolExecutor {
     async fn execute(&self, tool_name: &str, args: Value) -> Value {
-        let tok = self.current_token();
-        match call_ipc_tool_for(self.assistant, &self.endpoint, &tok, tool_name, args.clone()).await {
-            Ok(val) => {
-                // If desktop app rotated/initialized the keyring token after bridge startup, reload once and retry
-                if val["error"]["code"].as_str() == Some("UNAUTHORIZED")
-                    && self.secret_store.is_some()
-                {
-                    let fresh = self.refresh_token_from_store();
-                    if !fresh.is_empty() && fresh != tok {
-                        if let Ok(retry_val) =
-                            call_ipc_tool_for(self.assistant, &self.endpoint, &fresh, tool_name, args).await
-                        {
-                            return retry_val;
-                        }
-                    }
-                }
-                val
+        if self.connection.is_empty() || self.token.is_empty() || tool_name == BIND {
+            return json!(CoreError::AuthRequired.to_envelope());
+        }
+        let ticket = self.ticket.get_or_try_init(|| async {
+            let reply = self.send("", BIND, json!({})).await;
+            if let Some(ticket) = reply["grant"].as_str().filter(|s| !s.is_empty()) {
+                Ok(ticket.to_owned())
+            } else if reply.get("error").is_some() {
+                Err(reply)
+            } else {
+                Err(json!(CoreError::AuthRequired.to_envelope()))
             }
-            Err(e) => serde_json::to_value(e.to_envelope()).unwrap_or_else(|_| {
-                json!({
-                    "error": { "code": "INTERNAL", "message": e.to_string() }
-                })
-            }),
+        }).await;
+        match ticket {
+            Ok(ticket) => self.send(ticket, tool_name, args).await,
+            Err(e) => e,
         }
     }
 }

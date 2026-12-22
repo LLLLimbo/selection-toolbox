@@ -76,6 +76,13 @@ impl Session {
         self.deadline.send_replace(None);
     }
 
+    /// Timer-free signal for foreground executors. Expiration also ends in
+    /// revoke() when the login controller takes the workspace offline.
+    pub async fn revoked(&self) {
+        let mut updates = self.deadline.subscribe();
+        let _ = updates.wait_for(Option::is_none).await;
+    }
+
     pub async fn ended(&self) {
         let mut updates = self.deadline.subscribe();
         loop {

@@ -105,15 +105,11 @@ fn panel(state: &LoginState, dark: bool) -> Div {
             ("正在关闭工作区…", "")
         }
         LoginState::Browser => ("请在系统浏览器中完成登录", "完成后将在这里自动继续。"),
-        LoginState::Confirm { legacy, .. } => {
-            title = "绑定本机工作区";
+        LoginState::Confirm { .. } => {
+            title = "发现旧版选品数据";
             (
-                "请确认你的账号",
-                if *legacy {
-                    "本机已有的选品数据、平台连接和自动任务将绑定到此账号。绑定后仅此账号可以访问。"
-                } else {
-                    "将在本机创建工作区。绑定后，只有该账号可以访问此处的选品数据、平台连接和自动任务。"
-                },
+                "请核对接收数据的账号",
+                "导入后，已有选品数据和平台连接将归此账号所有。请确认你是这些数据的使用者。",
             )
         }
         LoginState::SignedOut(None) => (
@@ -154,7 +150,7 @@ fn panel(state: &LoginState, dark: bool) -> Div {
         LoginState::Browser => {
             actions = actions.child(link("取消登录", Command::Cancel, accent));
         }
-        LoginState::Confirm { label, .. } => {
+        LoginState::Confirm { label, can_skip } => {
             actions = actions
                 .child(
                     div()
@@ -172,7 +168,18 @@ fn panel(state: &LoginState, dark: bool) -> Div {
                         .text_color(rgb(muted))
                         .child(details),
                 )
-                .child(action("确认绑定", Command::Confirm, accent, dark))
+                .when(*can_skip, |el| {
+                    el.child(action(
+                        "使用空白工作区，暂不导入",
+                        Command::StartEmpty,
+                        accent,
+                        dark,
+                    ))
+                    .child(link("导入已有数据", Command::Confirm, accent))
+                })
+                .when(!*can_skip, |el| {
+                    el.child(action("导入已有数据", Command::Confirm, accent, dark))
+                })
                 .child(
                     h_flex()
                         .gap_5()
@@ -323,6 +330,7 @@ pub fn account(collapsed: bool, pal: &Palette, cx: &App) -> Div {
     let hover = pal.pill_hover;
     let accent = pal.accent_blue;
     h_flex()
+        .when(collapsed, |row| row.flex_col())
         .items_center()
         .justify_center()
         .gap_1()
@@ -353,6 +361,18 @@ pub fn account(collapsed: bool, pal: &Palette, cx: &App) -> Div {
         })
         .child(
             div()
+                .id("switch-account")
+                .flex_shrink_0()
+                .px_2()
+                .py_1p5()
+                .rounded_md()
+                .cursor_pointer()
+                .hover(move |s| s.bg(hover))
+                .on_click(|_, _, cx| cx.global::<Login>().send(Command::Switch))
+                .child(if collapsed { "切换" } else { "切换账号" }),
+        )
+        .child(
+            div()
                 .id("sign-out")
                 .flex_shrink_0()
                 .px_2()
@@ -361,6 +381,6 @@ pub fn account(collapsed: bool, pal: &Palette, cx: &App) -> Div {
                 .cursor_pointer()
                 .hover(move |s| s.bg(hover))
                 .on_click(|_, _, cx| cx.global::<Login>().send(Command::SignOut))
-                .child(if collapsed { "退出" } else { "退出登录" }),
+                .child("退出"),
         )
 }

@@ -105,7 +105,7 @@ impl FilePlan {
             if let Err(err) = change.publish(temp) {
                 for written in self.0[..i].iter().rev() {
                     if let Err(restore) = written.undo() {
-                        tracing::warn!("恢复选品配置失败 {}: {}", written.path.display(), restore);
+                        tracing::warn!("恢复选品配置失败，错误类型 {}", restore.code());
                     }
                 }
                 return Err(err);

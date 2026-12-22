@@ -489,9 +489,31 @@ impl AppService {
             );
         }
 
+        // A restored database carries hints, never proof of a connection on this device.
+        let store = self.secrets.clone();
+        let hints = self.session.blocking(move || {
+            let mut hints = HashMap::new();
+            if let Some(raw) = store.get_secret(KEY_SEERFAR)? {
+                if let Ok(c) = serde_json::from_str::<SeerfarCredential>(&raw) {
+                    hints.insert("seerfar", mask_secret(&c.username));
+                }
+            }
+            if let Some(raw) = store.get_secret(KEY_DIANXIAOMI)? {
+                if let Ok(c) = serde_json::from_str::<DianxiaomiCredential>(&raw) {
+                    hints.insert("dianxiaomi", mask_secret(&c.sanitized().app_id));
+                }
+            }
+            if let Some(raw) = store.get_secret(KEY_GOOGLE_DRIVE)? {
+                if let Ok(c) = serde_json::from_str::<GoogleDriveCredential>(&raw) {
+                    hints.insert("google_drive", mask_secret(c.account_email.as_deref().unwrap_or(&c.client_id)));
+                }
+            }
+            Ok(hints)
+        }).await?;
         let mut out = Vec::new();
         for sys in ["seerfar", "dianxiaomi", "google_drive"] {
-            out.push(map.remove(sys).unwrap_or(CredentialStatusItem {
+            let hint = hints.get(sys);
+            let mut status = map.remove(sys).filter(|item| hint.is_some() && item.masked_hint.as_ref() == hint).unwrap_or(CredentialStatusItem {
                 system: sys.to_string(),
                 configured: false,
                 masked_hint: None,
@@ -501,7 +523,10 @@ impl AppService {
                 password_rotation_due: false,
                 token_expiring_soon: false,
                 updated_at: None,
-            }));
+            });
+            status.configured = hint.is_some();
+            status.masked_hint = hint.cloned();
+            out.push(status);
         }
         Ok(out)
     }

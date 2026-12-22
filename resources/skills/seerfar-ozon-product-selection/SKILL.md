@@ -1,9 +1,9 @@
 ---
 name: seerfar-ozon-product-selection
-description: 每日 Ozon 选品：读取 Ozon 选品客户端的设置、排除名单与反馈，在 Seerfar 上按类目→商品→关键词三层筛选出标杆产品，刷新观察池，并通过 ozon-selection MCP 写回当日推荐。用于选品客户端当前助手的「Ozon 每日选品」任务。
+description: 每日 Ozon 选品：读取 Ozon 选品客户端的设置、排除名单与反馈，在 Seerfar 上按类目→商品→关键词三层筛选出标杆产品，刷新观察池，并通过任务指定的专属 MCP 连接 写回当日推荐。用于选品客户端当前助手的「Ozon 每日选品」任务。
 ---
 
-# 每日 Ozon 选品（v2.1）
+# 每日 Ozon 选品（v2.2）
 
 本 Skill 由选定的桌面助手每天在本机运行一次。它从 Ozon 选品客户端读取运行上下文，在 Seerfar 上完成三层筛选，然后把结构化结果写回客户端。客户端负责展示、决策和存储，本 Skill 不生成 HTML 或其他文件。
 
@@ -14,6 +14,9 @@ description: 每日 Ozon 选品：读取 Ozon 选品客户端的设置、排除�
 
 ## 运行规则
 
+- **只用任务指定的连接。** 每轮限用一个完整的 `ozon-selection-<连接 ID>`。连接名缺失、无法限定权限或核对失败时直接结束。禁止试探、改用其他连接或读取本机配置、数据库和钥匙串。
+- **核对 Seerfar 账号。** 本轮使用独立浏览器会话。先通过指定连接取得锁和凭据，再核对登录身份。若已有其他账号登录、无法确认身份或无法隔离浏览器会话，停止读取页面和写回业务数据。不得复用其他轮次的登录态、记忆或报告。
+- **连接失效立即结束。** 这条规则优先于重试、上报状态和释放锁。收到 `AUTH_REQUIRED`、`UNAUTHORIZED` 或 `ASSISTANT_INACTIVE` 后不再调用任何工具。
 - **不要向人提问。** 定时任务运行时没有人值守。遇到需要判断的情况，按本文件和策略文档的规则取最合理的做法，并把判断写进 `save_recommendations` 的 `notes`。
 - **只读页面，不重放接口。** 只通过页面操作和读取页面已显示的内容获取 Seerfar 数据。不要从页面请求里复制鉴权信息去自己请求接口。
 - **密码只用于登录。** `get_credential` 返回的密码只能输入到 Seerfar 登录框，不要出现在任何输出、备注或工具参数里。
@@ -22,7 +25,7 @@ description: 每日 Ozon 选品：读取 Ozon 选品客户端的设置、排除�
 
 ## 第 0 步：连接客户端，读取上下文
 
-1. 调用 `ping()`。失败或任一步收到 `AUTH_REQUIRED` 或 `ASSISTANT_INACTIVE` 时立即结束，不重试、不登录、不上报失败。
+1. 只在指定连接调用 `ping()`，失败立即结束，不重试、不登录、不上报失败。
 2. 调用 `get_run_context({purpose: "daily"})` 与 `get_selection_preferences()`，记下：
    - **选品偏好**（来自 `get_selection_preferences()`）：
      - `category_scope_enabled` 与 `target_categories`：若 `category_scope_enabled` 为 `true` 且 `target_categories` 非空，进入**限定类目模式（白名单）**，今天要写入的新推荐总目标 `N = Σ quota`（逐类目按各自 `quota` 选品）；否则走全类目模式，`N = settings.rec_count`；
@@ -104,7 +107,7 @@ description: 每日 Ozon 选品：读取 Ozon 选品客户端的设置、排除�
 
 ## 第 9 步：写回并收尾
 
-1. 调用 `save_recommendations`，参数包括 `run_date`、`skill_version: "2.1"`、`requested: N`、`items`、`rejected_hot`、`funnel`、`notes`，需要时加上 `insight`。返回 `VALIDATION` 时按提示修正，再重试一次。
+1. 调用 `save_recommendations`，参数包括 `run_date`、`skill_version: "2.2"`、`requested: N`、`items`、`rejected_hot`、`funnel`、`notes`，需要时加上 `insight`。返回 `VALIDATION` 时按提示修正，再重试一次。
 2. 调用 `release_session_lock({system: "seerfar", holder})`。
 3. 调用 `report_run_status`：全部完成报 `ok`；**限定类目模式下，若仅为某类目合格候选少于其 `quota`（且无观察池刷新失败或运行中断），仍正常报 `ok`**；全类目模式下推荐数少于 N，或观察池有商品没能刷新，报 `partial` 并写明原因；没能写入推荐时报 `failed`。
 
