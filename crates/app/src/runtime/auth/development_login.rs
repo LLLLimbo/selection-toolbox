@@ -64,7 +64,7 @@ async fn password_lifecycle(provider: Provider, password_page: &str) {
             login.send(Command::SignIn);
         }
         let state = wait_for(&mut login, |s| matches!(s, LoginState::Ready { .. })).await;
-        let LoginState::Ready { runtime, account } = state else {
+        let LoginState::Ready { runtime, account, .. } = state else {
             unreachable!()
         };
         if interactive {

@@ -106,6 +106,8 @@ async fn switch_closes_pool_invalidates_previous_handles_and_reopens_only_the_se
         };
         let task = tokio::spawn(async move { controller.operate(&provider, user, true).await });
         let rt = ready(&mut login).await;
+        assert!(matches!(&*login.state.borrow(), LoginState::Ready { new_workspace, .. }
+            if *new_workspace == (i < 2)));
         if let Some(old) = previous {
             assert!(!old.service.session().same(rt.service.session()));
             assert!(old.service.db().pool().is_closed());
@@ -172,6 +174,7 @@ async fn skipped_import_requires_the_same_user_and_new_confirmation() {
     login.send(Command::StartEmpty);
     let rt = ready(&mut login).await;
     assert!(rt.can_import);
+    assert!(matches!(&*login.state.borrow(), LoginState::Ready { new_workspace: true, .. }));
     assert!(!rt.service.list_credential_statuses().await.unwrap()[0].configured);
     login.send(Command::ImportLegacy);
     let Next::Import(expected) = task.await.unwrap() else {
@@ -202,6 +205,7 @@ async fn skipped_import_requires_the_same_user_and_new_confirmation() {
     login.send(Command::Confirm);
     let rt = ready(&mut login).await;
     assert!(!rt.can_import);
+    assert!(matches!(&*login.state.borrow(), LoginState::Ready { new_workspace: false, .. }));
     assert!(rt.service.list_credential_statuses().await.unwrap()[0].configured);
     login.send(Command::SignOut);
     assert!(matches!(task.await.unwrap(), Next::Idle(None)));

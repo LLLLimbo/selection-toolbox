@@ -2,6 +2,7 @@ use crate::components::banners::render_top_banners;
 use crate::components::product_image::GlobalImageRegistry;
 use crate::components::sidebar::Sidebar;
 use crate::components::toast::render_toast_overlay;
+use crate::onboarding::{guidance, Request, Target, Tutorial};
 use crate::state::navigation::NavTab;
 use crate::state::store::{refresh_store, AppStore};
 use crate::state::theme::{animate_card_in, Palette};
@@ -13,6 +14,7 @@ use crate::views::research::DeepResearchView;
 use crate::views::settings::SettingsView;
 use gpui_kit::component::theme::{ActiveTheme as _, Theme};
 use gpui_kit::component::TitleBar;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 pub struct AppShell {
@@ -24,6 +26,7 @@ pub struct AppShell {
     history_view: Entity<HistoryReportsView>,
     pools_view: Entity<SelectionPoolsView>,
     settings_view: Entity<SettingsView>,
+    tutorial: Option<Tutorial>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -39,7 +42,23 @@ impl AppShell {
         let img_reg = cx.global::<GlobalImageRegistry>().0.clone();
 
         let mut subscriptions = Vec::new();
-        subscriptions.push(cx.observe(&store, |_, _, cx| cx.notify()));
+        // Both native close and the custom title bar can release a window.
+        subscriptions.push(cx.on_release(|this, cx| {
+            this.store.update(cx, |s, _| s.invite_pending = false);
+        }));
+        subscriptions.push(cx.observe_in(&store, window, |this, store, window, cx| {
+            if store.read(cx).drive.confirmation.is_some() && this.tutorial.is_some() {
+                this.exit_tutorial(window, cx);
+            }
+            cx.notify();
+        }));
+        subscriptions.push(cx.subscribe_in(
+            &store,
+            window,
+            |this, _, event: &Request, window, cx| {
+                this.handle_request(*event, window, cx);
+            },
+        ));
         subscriptions.push(cx.observe(&img_reg, |_, _, cx| cx.notify()));
         subscriptions.push(window.observe_window_appearance(|window, cx| {
             Theme::sync_system_appearance(Some(window), cx);
@@ -56,7 +75,103 @@ impl AppShell {
             history_view,
             pools_view,
             settings_view,
+            tutorial: None,
             _subscriptions: subscriptions,
+        }
+    }
+
+    fn exit_tutorial(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(tour) = self.tutorial.take() {
+            let store = self.store.read(cx);
+            if store.active_tab == NavTab::Explore && !store.all_today_products().is_empty() {
+                let focus = self.explore_view.read(cx).focus_handle.clone();
+                window.focus(&focus, cx);
+            } else {
+                tour.restore_focus(window, cx);
+            }
+        }
+    }
+
+    fn handle_request(&mut self, request: Request, window: &mut Window, cx: &mut Context<Self>) {
+        match request {
+            Request::Start | Request::Skip => {
+                if self.store.read(cx).drive.confirmation.is_some() {
+                    return;
+                }
+                self.store.update(cx, |s, cx| {
+                    s.invite_pending = false;
+                    cx.notify();
+                });
+                if matches!(request, Request::Start) {
+                    self.tutorial = Some(Tutorial::new(window, cx));
+                }
+            }
+            Request::Show(step) => {
+                if let Some(tour) = self.tutorial.as_mut() {
+                    tour.show(step, window, cx);
+                }
+            }
+            Request::Exit => self.exit_tutorial(window, cx),
+            Request::Navigate(target) => {
+                // A changed workspace must not turn a click into a different action.
+                if guidance(self.store.read(cx)).target != Some(target) {
+                    return;
+                }
+                self.exit_tutorial(window, cx);
+                self.store.update(cx, |s, cx| {
+                    s.invite_pending = false;
+                    cx.notify();
+                });
+                self.navigate(target, window, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    fn navigate(&self, target: Target, window: &mut Window, cx: &mut Context<Self>) {
+        match target {
+            Target::Import | Target::Seerfar | Target::Configure | Target::Status => {
+                window.blur(cx);
+                self.settings_view.update(cx, |view, cx| {
+                    if matches!(target, Target::Import | Target::Seerfar) {
+                        view.open_credentials(target == Target::Seerfar, window, cx);
+                    } else {
+                        view.open_wizard(target == Target::Status, window, cx);
+                    }
+                });
+            }
+            Target::RetryQueue => refresh_store(self.store.clone(), cx),
+            Target::RetryAssistant => self
+                .settings_view
+                .update(cx, |view, cx| view.refresh_wizard_status(cx)),
+            Target::Today | Target::Funnel => {
+                self.store.update(cx, |s, cx| {
+                    s.set_tab(NavTab::Explore);
+                    cx.notify();
+                });
+                self.explore_view.update(cx, |view, cx| {
+                    view.funnel_open = target == Target::Funnel;
+                    window.focus(&view.focus_handle, cx);
+                    cx.notify();
+                });
+            }
+            Target::Report => {
+                let date = self
+                    .store
+                    .read(cx)
+                    .queue
+                    .as_ref()
+                    .and_then(|q| q.run_date.clone());
+                if let Some(date) = date {
+                    window.blur(cx);
+                    self.store.update(cx, |s, cx| {
+                        s.set_tab(NavTab::History);
+                        cx.notify();
+                    });
+                    self.history_view
+                        .update(cx, |v, cx| v.open_report(date, cx));
+                }
+            }
         }
     }
 }
@@ -91,8 +206,15 @@ impl Render for AppShell {
                     .bg(gpui_kit::transparent_black())
                     .border_b_0(),
             )
-            .children(render_top_banners(&self.store, &pal, cx))
-            .child(
+            .children(render_top_banners(
+                &self.store,
+                &pal,
+                self.tutorial.is_some(),
+                cx,
+            ))
+            .child(if let Some(tour) = &self.tutorial {
+                tour.render(&self.store, self.sidebar.read(cx).collapsed, &pal, cx)
+            } else {
                 div()
                     .relative()
                     .flex_1()
@@ -111,8 +233,13 @@ impl Render for AppShell {
                             .overflow_hidden()
                             .child(main_content),
                         SharedString::from(format!("tab-view-{active_tab:?}")),
-                    )),
-            )
-            .children(render_toast_overlay(&self.store, &pal, cx))
+                    ))
+            })
+            .when(self.tutorial.is_none(), |el| {
+                el.children(render_toast_overlay(&self.store, &pal, cx))
+            })
     }
 }
+
+#[cfg(test)]
+mod tests;

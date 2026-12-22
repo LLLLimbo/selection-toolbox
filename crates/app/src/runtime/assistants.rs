@@ -20,6 +20,10 @@ impl AssistantOverview {
         &self.profiles[&self.active]
     }
 
+    pub fn configured(&self) -> bool {
+        self.current().attention().is_none() && (!self.active.is_workbuddy() || self.has_schedule)
+    }
+
     pub fn setup_reminder(&self) -> Option<&'static str> {
         self.current().attention().or_else(|| {
             (self.active.is_workbuddy() && self.last_contact.is_none())

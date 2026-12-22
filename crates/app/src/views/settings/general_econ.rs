@@ -27,7 +27,9 @@ pub fn render_general_section(
         .max_w(px(640.))
         .mx_auto()
         .gap_5()
-        .child(div().text_size(px(18.)).font_semibold().child("常规与推荐参数"))
+        .child(h_flex().items_center().justify_between()
+            .child(div().text_size(px(18.)).font_semibold().child("常规与推荐参数"))
+            .child(crate::onboarding::replay(&view.store, &view.tutorial_entry, pal)))
         .child(
             pal.card()
                 .p_5()

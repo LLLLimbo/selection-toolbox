@@ -238,7 +238,8 @@ impl Controller {
             if !session.active() {
                 return Next::Idle(Some(AuthError::Expired));
             }
-            let (context, db) = match catalog.open(&user.owner, confirmed.take()).await {
+            let decision = confirmed.take();
+            let (context, db) = match catalog.open(&user.owner, decision).await {
                 Ok(value) => value,
                 Err(err) => {
                     self.revoke(provider, user.refresh.as_ref()).await;
@@ -300,6 +301,7 @@ impl Controller {
             self.publish(LoginState::Ready {
                 runtime: runtime.clone(),
                 account: user.account.clone(),
+                new_workspace: decision == Some(Binding::New),
             });
             let end = self.active(provider, &mut user, &runtime, receive).await;
             if matches!(end, End::Quit) && runtime.service.drive_status().can_backup() {

@@ -79,7 +79,16 @@ impl HistoryReportsView {
         view
     }
 
+    pub fn open_report(&mut self, run_date: String, cx: &mut Context<Self>) {
+        self.detail_tab = DetailTab::Items;
+        self.tier_filter = "all".into();
+        self.load_run(run_date, cx);
+    }
+
     fn load_run(&mut self, run_date: String, cx: &mut Context<Self>) {
+        if self.selected_date.as_ref() != Some(&run_date) {
+            self.detail = None;
+        }
         self.selected_date = Some(run_date.clone());
         self.loading = true;
         self.export_res = None;
@@ -87,11 +96,13 @@ impl HistoryReportsView {
 
         let Some(rt) = GlobalRuntime::active(cx) else { return; };
         let tokio = cx.global::<TokioBridge>().clone();
+        let requested = run_date.clone();
         let rx = tokio.spawn_for_ui(async move { rt.service.get_rec_run_detail(&run_date).await });
 
         cx.spawn(async move |this, cx| {
             if let Ok(res) = rx.await {
                 let _ = this.update(cx, |v, cx| {
+                    if v.selected_date.as_ref() != Some(&requested) { return; }
                     v.loading = false;
                     v.detail = res.ok();
                     cx.notify();

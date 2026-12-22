@@ -82,8 +82,7 @@ pub fn render_wizard_section(view: &SettingsView, pal: &Palette, cx: &mut Contex
     let profile = all.profiles[&selected].clone();
     let active_label = all.active.label();
     let wb = selected.is_workbuddy();
-    let ready = profile.attention().is_none();
-    let configured = current && ready && (!wb || all.has_schedule);
+    let configured = current && all.configured();
     let mut statuses = Vec::new();
     for assistant in Assistant::ALL {
         let status = &all.profiles[&assistant];
@@ -119,7 +118,9 @@ pub fn render_wizard_section(view: &SettingsView, pal: &Palette, cx: &mut Contex
     } else {
         "一键配置"
     };
-    let help = if !current {
+    let help = if !all.profiles.values().any(|item| item.detected) {
+        "请先安装并登录 Antigravity 或 WorkBuddy，再点「重新检测」。".into()
+    } else if !current {
         format!("当前由 {active_label} 执行。切换后请暂停原助手的两项定时任务，避免继续消耗额度。")
     } else if wb && configured {
         "修改时间后请更新配置，并向 WorkBuddy 重新发送任务指令。".into()
@@ -193,7 +194,8 @@ pub fn render_wizard_section(view: &SettingsView, pal: &Palette, cx: &mut Contex
             .when(configured && !wb, |el| el.child(div().text_xs().text_color(pal.text_secondary)
                 .child(format!("重启 Antigravity，在 Automations 中启用名称以 {} 结尾的每日选品和深度调研任务。", profile.connection_name.trim_start_matches("ozon-selection-"))))),
     )
-    .child(status_panel(&profile, current, last, activity, pal))
+    .child(status_panel(&profile, current, last, activity, pal)
+        .id("wizard-status").anchor_scroll(Some(view.status_anchor.clone())))
     .child(
         h_flex().items_center().gap_2().flex_wrap()
             .child(cred_chip("Seerfar", accounts[0], pal))

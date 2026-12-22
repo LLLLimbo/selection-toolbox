@@ -33,6 +33,10 @@ use std::collections::HashMap;
 
 pub struct SettingsView {
     pub store: Entity<AppStore>,
+    tutorial_entry: FocusHandle,
+    scroll: ScrollHandle,
+    seerfar_anchor: ScrollAnchor,
+    status_anchor: ScrollAnchor,
     pub draft: AppSettings,
     pub cat_expanded: bool,
     pub cat_expanded_roots: HashMap<String, bool>,
@@ -144,8 +148,13 @@ impl SettingsView {
             }
         }));
 
+        let scroll = ScrollHandle::new();
         let mut view = Self {
             store,
+            tutorial_entry: cx.focus_handle(),
+            seerfar_anchor: ScrollAnchor::for_handle(scroll.clone()),
+            status_anchor: ScrollAnchor::for_handle(scroll.clone()),
+            scroll,
             draft: s,
             cat_expanded: false,
             cat_expanded_roots: HashMap::new(),
@@ -190,6 +199,19 @@ impl SettingsView {
         view.refresh_wizard_status(cx);
         view.load_audit_logs(cx);
         view
+    }
+
+    pub fn open_credentials(&mut self, seerfar: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.scroll.set_offset(Point::default());
+        self.store.update(cx, |s, cx| {
+            s.set_tab(NavTab::Settings);
+            s.settings_section = SettingsSection::Credentials;
+            cx.notify();
+        });
+        if seerfar {
+            self.seerfar_anchor.scroll_to(window, cx);
+            window.focus(&self.sf_user_in.read(cx).focus_handle(cx), cx);
+        }
     }
 
     pub fn set_insight_interval_preset(&mut self, days: i64, window: &mut Window, cx: &mut Context<Self>) {
@@ -475,6 +497,7 @@ impl Render for SettingsView {
                             .when(active, |el| el.shadow(pal.pill_shadow()))
                             .when(!active, |el| el.hover({ let h = pal.pill_hover; move |s| s.bg(h) }))
                             .on_click(cx.listener(move |this, _, _, cx| {
+                                this.scroll.set_offset(Point::default());
                                 this.store.update(cx, |s, cx| { s.settings_section = sec; cx.notify(); });
                                 match sec {
                                     SettingsSection::Wizard => this.refresh_wizard_status(cx),
@@ -499,7 +522,9 @@ impl Render for SettingsView {
                         div()
                             .id("settings-scroll")
                             .size_full()
-                            .overflow_y_scrollbar()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.scroll)
+                            .vertical_scrollbar(&self.scroll)
                             .px_8()
                             .py_6()
                             .child(animate_card_in(

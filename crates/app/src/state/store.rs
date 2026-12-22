@@ -27,6 +27,9 @@ pub struct AppStore {
     pub focus_explore_key: Option<String>,
     pub focus_research_key: Option<String>,
     pub setup_banner_dismissed: bool,
+    pub invite_pending: bool,
+    pub can_import: bool,
+    pub checking_assistants: bool,
     pub loading: bool,
     refresh_generation: u64,
 
@@ -69,6 +72,24 @@ struct LoadedSnapshot {
 }
 
 impl AppStore {
+    pub fn for_workspace(new_workspace: bool, can_import: bool) -> Self {
+        Self { invite_pending: new_workspace, can_import, ..Self::default() }
+    }
+
+    pub fn has_batch(&self) -> bool {
+        self.queue.as_ref().is_some_and(|q| q.run_date.is_some())
+            || !self.all_today_products().is_empty()
+    }
+
+    pub fn writable(&self) -> bool {
+        !self.drive.busy() && !self.drive.status.read_only() && self.drive.confirmation.is_none()
+    }
+
+    pub fn show_invitation(&self) -> bool {
+        self.invite_pending && self.active_tab == NavTab::Explore && self.writable()
+            && !self.loading && self.queue.is_some() && !self.has_batch()
+    }
+
     pub fn all_today_products(&self) -> &[ExploreCardItem] {
         match &self.queue {
             Some(q) if !q.all_items.is_empty() => &q.all_items,
@@ -130,6 +151,9 @@ impl AppStore {
     }
 
     pub fn set_tab(&mut self, tab: NavTab) {
+        if tab != NavTab::Explore {
+            self.invite_pending = false;
+        }
         self.active_tab = tab;
         if tab == NavTab::Settings {
             self.settings_section = SettingsSection::General;
@@ -137,18 +161,18 @@ impl AppStore {
     }
 
     pub fn open_wizard(&mut self) {
+        self.set_tab(NavTab::Settings);
         self.settings_section = SettingsSection::Wizard;
-        self.active_tab = NavTab::Settings;
     }
 
     pub fn jump_to_product(&mut self, product_key: String) {
         self.focus_explore_key = Some(product_key);
-        self.active_tab = NavTab::Explore;
+        self.set_tab(NavTab::Explore);
     }
 
     pub fn jump_to_research(&mut self, product_key: Option<String>) {
         self.focus_research_key = product_key;
-        self.active_tab = NavTab::Research;
+        self.set_tab(NavTab::Research);
     }
 
     pub fn show_toast(&mut self, message: impl Into<String>, is_error: bool, allow_undo: bool) {
@@ -227,31 +251,42 @@ pub fn refresh_store(store: Entity<AppStore>, cx: &mut App) {
 
     let rx = tokio.spawn_for_ui(async move { load_all_from_runtime(rt).await });
     cx.spawn(async move |cx| {
-        if let Ok(loaded) = rx.await {
-            store.update(cx, |s, cx| {
-                // A snapshot started before an assistant switch must not restore old heartbeats.
-                if generation != s.refresh_generation {
-                    return;
-                }
-                s.loading = false;
-                s.queue = loaded.queue;
-                s.tasks = loaded.tasks;
-                s.latest_reports = loaded.latest_reports;
-                s.runs = loaded.runs;
-                s.insights = loaded.insights;
-                s.watch_pool = loaded.watch_pool;
-                s.candidate_pool = loaded.candidate_pool;
-                s.passed_pool = loaded.passed_pool;
-                s.developed_summary = loaded.developed_summary;
-                s.feedback = loaded.feedback;
-                if let Some(settings) = loaded.settings {
-                    s.settings = settings;
-                }
-                s.credentials = loaded.credentials;
-                s.health = loaded.health;
+        let result = rx.await;
+        store.update(cx, |s, cx| {
+            // A snapshot started before an assistant switch must not restore old heartbeats.
+            if generation != s.refresh_generation {
+                return;
+            }
+            s.loading = false;
+            let Ok(loaded) = result else {
+                s.queue = None;
                 cx.notify();
-            });
-        }
+                return;
+            };
+            s.queue = loaded.queue;
+            s.tasks = loaded.tasks;
+            s.latest_reports = loaded.latest_reports;
+            s.runs = loaded.runs;
+            s.insights = loaded.insights;
+            s.watch_pool = loaded.watch_pool;
+            s.candidate_pool = loaded.candidate_pool;
+            s.passed_pool = loaded.passed_pool;
+            s.developed_summary = loaded.developed_summary;
+            s.feedback = loaded.feedback;
+            if let Some(settings) = loaded.settings {
+                s.settings = settings;
+            }
+            s.credentials = loaded.credentials;
+            s.health = loaded.health;
+            let has_batch = s.has_batch() || !s.runs.is_empty();
+            if has_batch {
+                s.invite_pending = false;
+            }
+            if has_batch || s.credentials.iter().any(|item| item.configured) {
+                s.can_import = false;
+            }
+            cx.notify();
+        });
     })
     .detach();
 }
@@ -401,6 +436,7 @@ pub fn dispatch_save_settings(store: Entity<AppStore>, next: AppSettings, cx: &m
                 Ok(saved) => {
                     store.update(cx, |s, cx| {
                         s.settings = saved;
+                        s.can_import = false;
                         s.show_toast("系统设置已保存", false, false);
                         cx.notify();
                     });

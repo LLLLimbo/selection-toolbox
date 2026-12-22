@@ -27,6 +27,12 @@ Starting with **0.3.2**, signing in automatically opens that account’s local w
 
 See [Logto Single Sign-On](LOGTO_SSO.md) and [workspace storage and migration](MULTI_ACCOUNT_WORKSPACES.md). Workspace isolation applies within the app and its interfaces. Local databases and compressed snapshots have no additional application-level encryption. Use separate OS accounts when sharing a computer with people who must not have file access. External browser sessions, exported files and information already delivered to assistants remain outside the sign-in controls.
 
+## New user tutorial
+
+In 0.3.4, a new, empty workspace offers a [three-step tutorial](ONBOARDING_TOUR.md) in **Today’s Selection**. Use an offline sample product to read the suggested purchase ceiling, make a decision and find the result in the corresponding pool or research queue. The tutorial saves no decisions and creates no research tasks. Opening it preserves eligibility for a deferred legacy import.
+
+Skip the invitation or replay the tutorial from **Settings → General & Recommendations → New user tutorial**. The final screen and the empty queue show the next available action for the current workspace. Connecting Seerfar, configuring the assistant and importing data each require a separate user action.
+
 ## Architecture Overview
 
 - `crates/core` (`ozon-sel-core`):

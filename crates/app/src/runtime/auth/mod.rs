@@ -79,6 +79,7 @@ pub enum LoginState {
     Ready {
         runtime: Arc<AppRuntime>,
         account: Account,
+        new_workspace: bool,
     },
     Closing,
     Stopped,

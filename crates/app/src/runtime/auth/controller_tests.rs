@@ -263,7 +263,7 @@ async fn adding_a_login_name_updates_the_password_action_without_reopening_the_d
     let state = until(&mut login, |state| {
         matches!(state, LoginState::Ready { account, .. } if account.password_page.is_some())
     }).await;
-    let LoginState::Ready { runtime, account } = state else {
+    let LoginState::Ready { runtime, account, .. } = state else {
         unreachable!()
     };
     assert!(Arc::ptr_eq(&original, &runtime));
@@ -360,6 +360,10 @@ async fn restore_rotates_once_quit_keeps_recovery_and_sign_out_drops_it() {
         let (mut controller, mut login) = fixture.controller();
         let task = tokio::spawn(async move { controller.run().await });
         let rt = ready(&mut login).await;
+        assert!(matches!(
+            &*login.state.borrow(),
+            LoginState::Ready { new_workspace: false, .. }
+        ));
         assert_eq!(
             fixture.vault.load().await.unwrap().0.unwrap().token,
             "second"

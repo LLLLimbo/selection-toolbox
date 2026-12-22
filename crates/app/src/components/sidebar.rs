@@ -8,9 +8,31 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::time::Duration;
 
+pub const BUSINESS_TABS: [NavTab; 5] = [
+    NavTab::Market, NavTab::Explore, NavTab::Research, NavTab::History, NavTab::Pools,
+];
+
+pub fn sidebar_width(collapsed: bool) -> f32 {
+    if collapsed { 64. } else { 196. }
+}
+
+pub fn tab_label(tab: NavTab, collapsed: bool) -> Div {
+    let icon = match tab {
+        NavTab::Market => IconName::TrendingUp,
+        NavTab::Explore => IconName::Sparkles,
+        NavTab::Research => IconName::Microscope,
+        NavTab::History => IconName::Archive,
+        NavTab::Pools => IconName::Layers,
+        NavTab::Settings => IconName::Settings,
+    };
+    h_flex().gap_2p5().items_center()
+        .child(Icon::new(icon).size(px(16.)))
+        .when(!collapsed, |el| el.child(tab.label()))
+}
+
 pub struct Sidebar {
     store: Entity<AppStore>,
-    collapsed: bool,
+    pub(crate) collapsed: bool,
     health_open: bool,
     copied_version: bool,
     _sub: Subscription,
@@ -277,19 +299,12 @@ impl Render for Sidebar {
             .unwrap_or(1);
 
         let version_label = format!("v{}", env!("CARGO_PKG_VERSION"));
-        let target_w = if self.collapsed { 64.0_f32 } else { 196.0_f32 };
+        let target_w = sidebar_width(self.collapsed);
 
-        let nav_items: [(NavTab, IconName, Option<usize>); 5] = [
-            (NavTab::Market, IconName::TrendingUp, None),
-            (NavTab::Explore, IconName::Sparkles, Some(explore_count)),
-            (NavTab::Research, IconName::Microscope, Some(research_count)),
-            (
-                NavTab::History,
-                IconName::Archive,
-                (history_count > 0).then_some(history_count),
-            ),
-            (NavTab::Pools, IconName::Layers, Some(pools_count)),
-        ];
+        let nav_items = BUSINESS_TABS.into_iter().zip([
+            None, Some(explore_count), Some(research_count),
+            (history_count > 0).then_some(history_count), Some(pools_count),
+        ]);
 
         let status_color = if is_warn {
             pal.accent_amber
@@ -350,8 +365,8 @@ impl Render for Sidebar {
                                     ),
                             ),
                     )
-                    .child(v_flex().gap_1().children(nav_items.into_iter().map(
-                        |(tab, icon, badge)| {
+                    .child(v_flex().gap_1().children(nav_items.map(
+                        |(tab, badge)| {
                             let active = active_tab == tab;
                             let store_click = self.store.clone();
                             let active_shadow = pal.pill_shadow();
@@ -385,13 +400,7 @@ impl Render for Sidebar {
                                     });
                                     cx.notify();
                                 }))
-                                .child(
-                                    h_flex()
-                                        .gap_2p5()
-                                        .items_center()
-                                        .child(Icon::new(icon).size(px(16.)))
-                                        .when(!self.collapsed, |el| el.child(tab.label())),
-                                )
+                                .child(tab_label(tab, self.collapsed))
                                 .when(!self.collapsed, |el| {
                                     el.when_some(badge, |el, count| {
                                         el.child(

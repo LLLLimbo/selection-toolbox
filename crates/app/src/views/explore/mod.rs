@@ -48,6 +48,7 @@ pub enum ListSort {
 pub struct ExploreQueueView {
     pub store: Entity<AppStore>,
     pub focus_handle: FocusHandle,
+    tutorial_entry: FocusHandle,
     pub view_mode: ViewMode,
     pub show_all_in_card_mode: bool,
     pub card_idx: usize,
@@ -85,6 +86,7 @@ impl ExploreQueueView {
         let mut view = Self {
             store,
             focus_handle,
+            tutorial_entry: cx.focus_handle(),
             view_mode: ViewMode::Card,
             show_all_in_card_mode: false,
             card_idx: 0,
@@ -530,15 +532,7 @@ impl Render for ExploreQueueView {
             )
             // Main Workspace
             .child(if all_items.is_empty() {
-                v_flex()
-                    .flex_1().items_center().justify_center().gap_2().max_w(px(440.)).mx_auto()
-                    .child(Icon::new(IconName::Sparkles).size(px(34.)).text_color(pal.accent_blue))
-                    .child(div().text_size(px(18.)).font_semibold().child("等待今日选品推荐"))
-                    .child(div().text_size(px(13.)).text_color(pal.text_secondary).child(
-                        self.store.read(cx).assistants.as_ref().map(|a| {
-                            format!("每日选品时间为 {}。{} 提交的推荐将在这里显示。", a.daily_time(), a.active.label())
-                        }).unwrap_or_else(|| "自动选品任务提交的推荐将在这里显示。".into()),
-                    ))
+                crate::onboarding::empty(&self.store, &self.tutorial_entry, &pal, cx)
             } else {
                 match self.view_mode {
                     ViewMode::Card => render_card_mode(

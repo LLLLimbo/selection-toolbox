@@ -3,6 +3,7 @@
 mod app_shell;
 mod components;
 mod login;
+mod onboarding;
 mod runtime;
 mod state;
 mod views;
@@ -228,7 +229,7 @@ fn watch_login(login: Login, bridge: TokioBridge, minimized: bool, cx: &mut App)
 }
 
 fn display_state(state: LoginState, bridge: &TokioBridge, cx: &mut App) {
-    if let LoginState::Ready { ref runtime, .. } = state {
+    if let LoginState::Ready { ref runtime, new_workspace, .. } = state {
         if !runtime.service.session().active() {
             return;
         }
@@ -239,7 +240,7 @@ fn display_state(state: LoginState, bridge: &TokioBridge, cx: &mut App) {
             cx.set_global(GlobalRuntime(runtime.clone()));
             let images = cx.new(|_| ImageFetchRegistry::default());
             cx.set_global(GlobalImageRegistry(images));
-            let store = cx.new(|_| AppStore::default());
+            let store = cx.new(|_| AppStore::for_workspace(new_workspace, runtime.can_import));
             cx.set_global(GlobalAppStore(store.clone()));
             subscribe_store_events(store, cx);
         }

@@ -26,6 +26,21 @@ fn setup_error(error: CoreError) -> String {
 }
 
 impl SettingsView {
+    pub fn open_wizard(&mut self, status: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.scroll.set_offset(Point::default());
+        self.store.update(cx, |s, cx| {
+            s.open_wizard();
+            cx.notify();
+        });
+        if status {
+            if let Some(active) = self.store.read(cx).assistants.as_ref().map(|a| a.active) {
+                self.select_assistant(active, cx);
+            }
+            self.status_anchor.scroll_to(window, cx);
+        }
+        self.refresh_wizard_status(cx);
+    }
+
     pub fn select_assistant(&mut self, assistant: Assistant, cx: &mut Context<Self>) {
         if self.wizard_busy || self.wizard_selection == Some(assistant) {
             return;
@@ -89,10 +104,14 @@ impl SettingsView {
         if self.wizard_busy {
             return;
         }
-        self.wizard_busy = true;
         let Some(rt) = GlobalRuntime::active(cx) else {
             return;
         };
+        self.wizard_busy = true;
+        self.store.update(cx, |s, cx| {
+            s.checking_assistants = true;
+            cx.notify();
+        });
         let rx = cx
             .global::<TokioBridge>()
             .spawn_for_ui(inspect_assistants(rt));
@@ -129,6 +148,10 @@ impl SettingsView {
         };
         self.wizard_busy = true;
         self.wizard_message = None;
+        self.store.update(cx, |s, cx| {
+            s.checking_assistants = true;
+            cx.notify();
+        });
         let rx = cx
             .global::<TokioBridge>()
             .spawn_for_ui(configure(rt, assistant, cfg, part));
@@ -154,6 +177,10 @@ impl SettingsView {
                 let active = all.active;
                 let previous = self.store.read(cx).assistants.as_ref().map(|a| a.active);
                 self.store.update(cx, |s, cx| {
+                    s.checking_assistants = false;
+                    if matches!(part, Some(InstallPart::All | InstallPart::Connection | InstallPart::AntigravityTasks)) {
+                        s.can_import = false;
+                    }
                     if previous != Some(active) {
                         s.setup_banner_dismissed = false;
                         if previous.is_some() {
@@ -182,7 +209,16 @@ impl SettingsView {
                     refresh_store(self.store.clone(), cx);
                 }
             }
-            Err(e) => self.wizard_message = Some((true, setup_error(e))),
+            Err(e) => {
+                self.store.update(cx, |s, cx| {
+                    s.checking_assistants = false;
+                    if part.is_none() {
+                        s.assistants = None;
+                    }
+                    cx.notify();
+                });
+                self.wizard_message = Some((true, setup_error(e)));
+            }
         }
         cx.notify();
     }
@@ -211,6 +247,10 @@ impl SettingsView {
                 view.wizard_busy = false;
                 view.wizard_message = Some(match result {
                     Ok(()) => {
+                        view.store.update(cx, |s, cx| {
+                            s.can_import = false;
+                            cx.notify();
+                        });
                         cx.write_to_clipboard(ClipboardItem::new_string(snippet));
                         (false, "已复制当前账号的 MCP 配置片段。".into())
                     }

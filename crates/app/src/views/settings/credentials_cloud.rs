@@ -1,5 +1,5 @@
 use crate::login::current_account;
-use crate::runtime::{auth::{Command, Login}, background::GlobalRuntime};
+use crate::runtime::auth::{Command, Login};
 use crate::runtime::{platform::open_external_url, tokio_bridge::TokioBridge};
 use crate::state::store::dispatch_drive_backup;
 use crate::state::theme::Palette;
@@ -30,10 +30,9 @@ fn manage_password(view: &SettingsView, cx: &mut Context<SettingsView>) {
     .detach();
 }
 
-fn workspace_account_card(pal: &Palette, cx: &Context<SettingsView>) -> Option<Div> {
+fn workspace_account_card(can_import: bool, pal: &Palette, cx: &Context<SettingsView>) -> Option<Div> {
     let account = current_account(cx)?;
     let can_manage_password = account.password_page.is_some();
-    let can_import = GlobalRuntime::active(cx).is_some_and(|rt| rt.can_import);
     let account_action = |label: &'static str, cmd: Command| {
         div().id(label).flex_shrink_0().px_4().py_2().rounded_xl()
             .bg(pal.pill_bg).border_1().border_color(pal.border_subtle)
@@ -91,7 +90,8 @@ fn workspace_account_card(pal: &Palette, cx: &Context<SettingsView>) -> Option<D
             .child(heading)
             .when(can_import, |card| card.child(h_flex().items_center().gap_3()
                 .child(hint("本机有未导入的旧数据，请重新登录此账号后确认。"))
-                .child(account_action("导入旧版数据", Command::ImportLegacy))))
+                .child(account_action("导入旧版数据", Command::ImportLegacy)))
+                .child(hint("如需导入旧数据，请先导入，再保存平台账号或配置助手。")))
             .child(hint(if can_manage_password {
                 "请先核对浏览器中的账号，再选择「更改」。忘记密码请联系管理员。"
             } else {
@@ -108,11 +108,14 @@ pub fn render_credentials_section(
     pal: &Palette,
     cx: &mut Context<SettingsView>,
 ) -> Div {
-    let creds = &view.store.read(cx).credentials;
+    let state = view.store.read(cx);
+    let creds = &state.credentials;
     let sf = creds.iter().find(|c| c.system == "seerfar");
     let dxm = creds.iter().find(|c| c.system == "dianxiaomi");
     let gd = creds.iter().find(|c| c.system == "google_drive");
     let sf_ok = sf.map(|c| c.configured).unwrap_or(false);
+    let offer_setup = sf_ok && !state.loading && state.writable()
+        && !state.checking_assistants && state.assistants.as_ref().is_some_and(|all| !all.configured());
     let dxm_ok = dxm.map(|c| c.configured).unwrap_or(false);
     let drive = view.store.read(cx).drive.clone();
     let gd_ok = drive.status.can_backup();
@@ -123,7 +126,7 @@ pub fn render_credentials_section(
         .max_w(px(640.))
         .mx_auto()
         .gap_5()
-        .children(workspace_account_card(pal, cx))
+        .children(workspace_account_card(state.can_import, pal, cx))
         .child(div().text_size(px(18.)).font_semibold().child("凭证与系统钥匙串"))
         .child(div().text_size(px(12.5)).text_color(pal.text_secondary).child(
             "所有明文凭证均保存在操作系统钥匙串（macOS Keychain / Windows 凭据管理器），绝不写入本地数据库或日志。店小秘仅保存开放平台密钥与 Token，不保存账号密码。",
@@ -131,6 +134,8 @@ pub fn render_credentials_section(
         // 1. Seerfar Card
         .child(
             pal.card()
+                .id("seerfar-card")
+                .anchor_scroll(Some(view.seerfar_anchor.clone()))
                 .p_5()
                 .gap_3()
                 .child(
@@ -140,6 +145,8 @@ pub fn render_credentials_section(
                             sf_ok,
                             if sf_ok {
                                 format!("已配置 ({})", sf.and_then(|c| c.masked_hint.as_deref()).unwrap_or(""))
+                            } else if sf.is_none() {
+                                if state.loading { "正在检查…" } else { "状态未知" }.into()
                             } else {
                                 "未配置".into()
                             },
@@ -152,12 +159,16 @@ pub fn render_credentials_section(
                         .child(div().flex_1().child(Input::new(&view.sf_pass_in))),
                 )
                 .child(
-                    h_flex().child(
+                    h_flex().gap_2().items_center().flex_wrap().child(
                         div().id("save-sf").px_4().py_1p5().rounded_xl().bg(pal.accent_blue).text_color(rgb(0xffffff))
                             .text_size(px(12.5)).font_medium().cursor_pointer().hover(|s| s.opacity(0.88))
                             .on_click(cx.listener(|this, _, _, cx| this.save_seerfar(cx)))
                             .child("保存到钥匙串"),
-                    ),
+                    ).when(offer_setup, |row| row.child(
+                        div().id("sf-setup").px_3().py_1p5().rounded_xl().bg(pal.pill_bg)
+                            .text_size(px(12.5)).font_medium().cursor_pointer().hover(move |s| s.bg(pal.pill_hover))
+                            .on_click(cx.listener(|this, _, window, cx| this.open_wizard(false, window, cx)))
+                            .child("配置自动选品任务"))),
                 ),
         )
         // 2. Dianxiaomi Open API Card

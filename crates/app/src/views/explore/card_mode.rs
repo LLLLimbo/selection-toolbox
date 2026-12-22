@@ -549,7 +549,7 @@ pub fn render_card_mode(
         })
 }
 
-fn kpi_box(
+pub(crate) fn kpi_box(
     label: &str,
     value: String,
     sub: String,
@@ -567,5 +567,5 @@ fn kpi_box(
         .gap_0p5()
         .child(div().text_size(px(11.)).text_color(pal.text_muted).child(label.to_string()))
         .child(div().text_size(px(19.)).font_bold().text_color(val_color).child(value))
-        .child(div().text_size(px(11.)).text_color(sub_color).truncate().child(sub))
+        .when(!sub.is_empty(), |el| el.child(div().text_size(px(11.)).text_color(sub_color).truncate().child(sub)))
 }

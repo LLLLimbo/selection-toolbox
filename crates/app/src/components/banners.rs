@@ -9,6 +9,7 @@ use gpui_kit::*;
 pub fn render_top_banners(
     store: &Entity<AppStore>,
     pal: &Palette,
+    in_tutorial: bool,
     cx: &App,
 ) -> Option<AnyElement> {
     let state = store.read(cx);
@@ -56,7 +57,7 @@ pub fn render_top_banners(
                     });
                 }));
             }
-        } else if let Some(action) = drive.action() {
+        } else if let Some(action) = drive.action().filter(|_| !in_tutorial) {
             let target = store.clone();
             let label = match action {
                 DriveAction::Authorize => "重新授权 Google Drive",
@@ -70,6 +71,9 @@ pub fn render_top_banners(
     }
 
     // 2. Only the active assistant contributes a setup reminder.
+    if in_tutorial || (state.active_tab == NavTab::Explore && state.all_today_products().is_empty()) {
+        return None;
+    }
     let on_wizard = state.active_tab == NavTab::Settings
         && state.settings_section == SettingsSection::Wizard;
     if !state.setup_banner_dismissed && !on_wizard {

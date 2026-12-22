@@ -316,7 +316,7 @@ fn link(label: &'static str, cmd: Command, color: u32) -> impl IntoElement {
 
 pub fn current_account(cx: &App) -> Option<Account> {
     match &cx.global::<Screen>().0 {
-        LoginState::Ready { account, runtime } if runtime.service.session().active() => {
+        LoginState::Ready { account, runtime, .. } if runtime.service.session().active() => {
             Some(account.clone())
         }
         _ => None,
