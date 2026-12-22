@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Ozon 智能选品用户手册</title>
+    <meta name="description" content="从第一次登录到拿到选品清单，用一件收纳箱演示筛选商品、查看调研、试算利润、跟进上架和导出日报。">
+    <link rel="stylesheet" href="guide.css">
+  </head>
+  <body>
+    <header class="toolbar">
+      <div>
+        <a class="brand" href="../index.html"><span class="mark"></span>Ozon 智能选品</a>
+        <nav aria-label="快捷入口">
+          <a href="#contents">目录</a>
+          <a href="#help">常见问题</a>
+          <a class="download" href="Ozon智能选品用户手册.pdf" download>下载 PDF</a>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <section class="cover" id="contents" aria-labelledby="title">
+        <div class="edition"><span class="mark"></span>桌面版 0.3.3　Windows 和 macOS</div>
+        <h1 id="title">Ozon 智能选品用户手册</h1>
+        <p>一款收纳箱在 Ozon 上卖 1,290 卢布，供应商报价 35 元，值得拿样吗？跟着这款商品，从每日推荐里挑货，查看同类商品的销量，再<a href="#profit">算算每件预计能赚多少钱</a>。</p>
+        <p class="intro"><span>第一次用，先<a href="#login">登录并连接账号</a>。</span><span>已有推荐，直接<a href="#review">开始筛选</a>。</span><span>还没收到推荐，先<a href="#help">检查任务</a>。</span></p>
+        <figure>
+          <img src="images/today.webp" width="1815" height="1119" alt="今日选品的极速筛卡界面。左下角能看账号、系统设置和版本号。中间是收纳箱，右边是售价、销量、采购上限和四个操作按钮。">
+          <figcaption>左边选页面，左下角进「系统设置」。右侧看售价、销量和采购上限。<span class="online">点图片可放大。</span></figcaption>
+        </figure>
+        <h2>你想做什么？</h2>
+        <nav class="contents" aria-label="手册目录">
+          <a href="#login"><span>02</span>安装、登录和连接 Seerfar</a>
+          <a href="#assistant"><span>03</span>设置每天自动选品</a>
+          <a href="#preferences"><span>04</span>只推荐我想要的商品</a>
+          <a href="#review"><span>05</span>筛选商品，撤销误操作</a>
+          <a href="#research"><span>06</span>发起调研，读懂报告</a>
+          <a href="#profit"><span>07</span>拿到报价后试算利润</a>
+          <a href="#pools"><span>08</span>跟进候选和已上架商品</a>
+          <a href="#share"><span>09</span>复制清单，导出日报</a>
+          <a href="#backup"><span>10</span>备份、恢复和换电脑</a>
+          <a href="#help"><span>11</span>没有推荐或遇到其他问题</a>
+        </nav>
+        <p class="fine">图中商品、金额、任务和备份均为示例。请按自己电脑上显示的账号和数据操作。</p>
+      </section>
+
+      <section id="login">
+        <div class="way"><span>首次使用</span><a href="#contents">返回目录</a></div>
+        <h2>安装并登录自己的账号</h2>
+        <p>已安装工具箱，可以直接登录。还没安装，打开<a href="https://github.com/LLLLimbo/selection-toolbox/releases/latest">官方下载页</a>，在下载列表（Assets）中找到适合自己电脑的文件。</p>
+        <ul>
+          <li>用 <strong>Windows 电脑</strong>，下载名称以 <bdi>x64-setup.exe</bdi> 结尾的文件，双击后按提示安装。</li>
+          <li>用<strong>苹果芯片的 Mac</strong>，下载名称以 <bdi>aarch64.dmg</bdi> 结尾的文件，双击打开，把 OzonSelection 拖到「应用程序」。</li>
+        </ul>
+
+        <div class="pair">
+          <div>
+            <h3>用浏览器登录工具箱</h3>
+            <ol>
+              <li>联网打开工具箱，点「在浏览器中登录」。</li>
+              <li>在浏览器中用 Google 注册或登录。管理员已开通密码账号的，也可用手机号或小写英文用户名加密码登录。手机号要选对国家或地区。</li>
+              <li>登录完成后回到工具箱。看到左侧的「今日选品」，就进入了自己的工作区。</li>
+            </ol>
+          </div>
+          <figure><img src="images/login.webp" width="792" height="693" alt="登录窗口中间的蓝色按钮为「在浏览器中登录」。"></figure>
+        </div>
+        <p class="tip">每个工具箱账号有自己的商品和报告。升级后请用原账号登录。若提示「发现旧版选品数据」，先<a href="#help">核对接收账号</a>，再导入。</p>
+
+        <h3>连接用来查商品的 Seerfar 账号</h3>
+        <p>请准备一个 <strong>Seerfar 专用子账号</strong>，供助手自动查找商品。没有子账号时，可向负责 Seerfar 的同事申请。</p>
+        <ol>
+          <li>点左下角「系统设置」，再点「平台账号连接」。往下找到「Seerfar 专用子账号」。</li>
+          <li>填入该子账号和密码，点「保存到钥匙串」。看到「已配置」就表示已保存。</li>
+        </ol>
+        <figure class="medium"><img src="images/seerfar.webp" width="1002" height="264" alt="Seerfar 专用子账号区域，左边填账号，右边填密码，下方点保存到钥匙串。"></figure>
+        <p class="fine">工具箱的登录密码只在登录网页填写。不要把密码、验证码或密钥发给助手或同事。店小秘和 Google Drive 可按需连接。</p>
+      </section>
+
+      <section id="assistant">
+        <div class="way"><span>首次使用</span><a href="#contents">返回目录</a></div>
+        <h2>让助手每天送来推荐</h2>
+        <p>在这台电脑上安装并登录 <strong>Antigravity</strong> 或 <strong>WorkBuddy</strong>。选一个助手就能完成每日选品和调研。</p>
+        <ol>
+          <li>点「系统设置」→「自动选品任务」，选对应的助手和版本。</li>
+          <li>设好每天选品的时间（默认北京时间 <strong>07:30</strong>），点「一键配置」。如果点的是「一键配置并切换」，请暂停原助手的两项任务。</li>
+        </ol>
+        <figure class="medium"><img src="images/task.webp" width="1170" height="423" alt="自动选品任务页面上方有三个助手选项。示例选择 Antigravity，每天 07:30 选品，每 10 分钟检查调研，右侧为一键配置。"></figure>
+        <p><strong>下面两种方法只选一种。</strong>如果从旧版升级，请先暂停旧版创建的通用任务。</p>
+
+        <h3>用 Antigravity，启用两项任务</h3>
+        <p>重启 Antigravity，打开「Automations」（自动化）。按工具箱提示的尾号，开启「Ozon 每日选品」和「Ozon 深度调研轮询」。默认每 10 分钟检查一次调研，每次处理 1 件。</p>
+
+        <h3>用 WorkBuddy，发送一次任务指令</h3>
+        <ol>
+          <li>在 WorkBuddy 打开「连接器」→「自定义连接器」→「我的 MCP」。只信任与工具箱显示的<strong>完整名称</strong>一致的连接器。找不到时，重启 WorkBuddy 再看。</li>
+          <li>回工具箱点「复制任务指令」，到 WorkBuddy 新建对话，粘贴并发送一次。</li>
+          <li>到 WorkBuddy 的「定时任务」核对两项本机任务都已开启，只使用刚才核对的连接器。调研每小时检查一次，每轮最多处理 5 件。</li>
+        </ol>
+        <figure><img src="images/workbuddy.webp" width="1110" height="173" alt="在 WorkBuddy 设置里，连接器名称显示在「复制任务指令」按钮上方。每个账号的名称不同。"></figure>
+        <p class="tip"><strong>到点时，电脑要开机、联网、不能休眠。</strong>工具箱和助手都要登录并运行。等助手完成第一次选品，再打开「今日选品」看商品。</p>
+      </section>
+
+      <section id="preferences">
+        <div class="way"><span>按需设置</span><a href="#contents">返回目录</a></div>
+        <h2>只推荐我想要的商品</h2>
+        <p>想先看看系统会推荐什么，可以跳过这页。默认从全部类目里找货，每天目标是 30 款。要改总数，打开「系统设置」→「常规与推荐」，把「每日推荐条数 N」改为 5 到 100 之间的整数，点「保存设置」。</p>
+
+        <h3>例如，明天只想看 5 款收纳用品</h3>
+        <ol>
+          <li>在「常规与推荐」往下找到「选品偏好」，点这一行展开。</li>
+          <li>点「限定 Ozon 类目（白名单）」这一行开启限制。在搜索框输入“收纳”，点「住宅和花园」下面的「收纳」。</li>
+          <li>在已选类目旁点「-」或「+」调到 5 款。检查上方是否显示「已限定 1 个类目」和 5 款。</li>
+        </ol>
+        <div class="pair equal">
+          <figure>
+            <img src="images/category.webp" width="954" height="581" alt="选择住宅和花园下的收纳，已选行右边有减少、5 款、增加和移除按钮。">
+            <figcaption>点「收纳」只选这个小类。点「选整个一级」会选中整个大类。</figcaption>
+          </figure>
+          <div>
+            <h3>还想限制重量或材质？</h3>
+            <p>在「其他选品偏好」直接写下要求，也可以点击下方的常用选项。</p>
+            <blockquote>优先可折叠的家居收纳用品，打包后不超过 500 克，避开玻璃制品。</blockquote>
+            <p>往下滚到底部，点<strong>「保存选品偏好」</strong>。下次自动选品时生效，已经收到的推荐不会重新排列。</p>
+          </div>
+        </div>
+        <p class="tip"><strong>限定类目后，各类数量相加就是每天的目标。</strong>例如，5 款收纳加 3 款餐具，一共 8 款。想恢复全部类目，关闭限制并保存。想一起移除文字要求，保存前再点「清空」。</p>
+        <h3>为什么收到的商品比设定的少？</h3>
+        <p>符合条件的商品少时，推荐数量也会少。如果「今日选品」右上角有「筛选过程」，点进去可以看最终入选了几款，以及部分热门商品没入选的原因。</p>
+        <h3>还没想好卖什么？</h3>
+        <p>打开左侧「市场大盘」，看看哪些类目增长较快、接下来有哪些消费旺季。大盘默认每周更新，到了更新日期，会随下一次自动选品一起生成。</p>
+      </section>
+
+      <section id="review">
+        <div class="way"><span>日常选品</span><a href="#contents">返回目录</a></div>
+        <h2>看到一件商品，该点哪个按钮？</h2>
+        <p>打开「今日选品」→「极速筛卡」。先看商品是什么、卖多少钱、近 30 天卖了多少件，再看「初算采购上限」。这是按目标利润估算的最高拿货价。</p>
+        <p>想核实规格，点右上角「Ozon 原页」。想看同类商品、搜索词和风险，点「查看先例、长尾词与完整详情」，或按空格键。</p>
+        <figure class="medium">
+          <img src="images/actions.webp" width="802" height="160" alt="卡片底部从左到右是不感兴趣、观察、深度调研、加入候选。右下角的左右箭头用于翻看商品。">
+          <figcaption>还没想好就点右下角箭头翻页。翻页不会替你做选择。</figcaption>
+        </figure>
+        <table>
+          <thead><tr><th scope="col">你的打算</th><th scope="col">点哪个按钮</th><th scope="col">之后在哪里看</th></tr></thead>
+          <tbody>
+            <tr><td>这款不适合我</td><th scope="row">不感兴趣</th><td>选择理由后，去「选品池」→「已淘汰」查看。选「其他」要写明原因，再点「提交」。</td></tr>
+            <tr><td>再看看销量变化</td><th scope="row">观察</th><td>去「选品池」→「观察池」。观察中的商品也会排在筛卡前面，方便复查。</td></tr>
+            <tr><td>想查竞争和利润</td><th scope="row">深度调研</th><td>去左侧「深度调研」看进度和报告。</td></tr>
+            <tr><td>准备找供应商询价</td><th scope="row">加入候选</th><td>去「选品池」→「候选池」跟进。这一步只做记录，不会下单或上架。</td></tr>
+          </tbody>
+        </table>
+        <h3>点错了怎么改？</h3>
+        <p>刚点错时，点提示里的「撤销」。稍后想找回淘汰的商品，去「选品池」→「已淘汰」，点右侧「恢复选品」。</p>
+        <figure><img src="images/restore.webp" width="1491" height="282" alt="已淘汰列表里，每件商品最右边都有「恢复选品」按钮。"></figure>
+        <p class="fine">想比较多款，切到「全览清单」按销量、售价或评分排序。点「极速筛卡」里的「仅未处理」可回看已处理的商品。</p>
+      </section>
+
+      <section id="research">
+        <div class="way"><span>日常选品</span><a href="#contents">返回目录</a></div>
+        <h2>让助手查一查这款商品</h2>
+        <p>以带盖折叠收纳箱为例。你想知道同类商品卖得怎么样、拿货价多少合适，就在卡片下点<strong>「深度调研」</strong>。再点左侧菜单里的同名入口，找到这款收纳箱。</p>
+        <figure>
+          <img src="images/research.webp" width="1746" height="486" alt="深度调研左边有一件衣柜分层挂袋在排队。选中已完成的带盖折叠收纳箱，右边报告显示「小批量试」、基准售价 1,290 卢布和现款采购上限 44.4 元。">
+          <figcaption>左侧看进度，右侧看选中商品的结论。图中的收纳箱已完成，衣柜分层挂袋还在排队。</figcaption>
+        </figure>
+
+        <h3>看进度，按需要调整顺序</h3>
+        <dl class="rows">
+          <dt>排队等待</dt><dd>助手会定时来取任务。急着看这款，点「置顶优先」。</dd>
+          <dt>分析中</dt><dd>等进度更新。已排队或正在分析的任务都可以点「取消」。</dd>
+          <dt>未完成或已取消</dt><dd>确认助手在线、账号可用后，点「重新排队」。</dd>
+          <dt>已完成</dt><dd>点商品名打开报告。想用新数据再查一次，点「重新调研」。想比较多款，点「全部已调研对比」。</dd>
+        </dl>
+        <h3>打开报告后，先看三处</h3>
+        <ol>
+          <li><strong>结论和建议。</strong>例如「小批量试」，可以先拿样，核实箱盖是否牢固、打包后有多重。</li>
+          <li><strong>需求和风险。</strong>往下看近 24 个月的需求曲线、同类热销款的特点和风险提示。留意销量增长是否只出现在旺季。</li>
+          <li><strong>拿货价。</strong>先看「现款采购上限」，再用<a href="#profit">试算器</a>输入实际报价。看到「—」表示缺少该项结果，不能当成 0。</li>
+        </ol>
+        <p class="tip">准备跟进这款收纳箱？回到「今日选品」→「全览清单」，找到它，点右侧「候选」。以后可直接在<a href="#pools">候选池</a>里找到。</p>
+      </section>
+
+      <section id="profit">
+        <div class="way"><span>日常选品</span><a href="#contents">返回目录</a></div>
+        <h2>供应商报了价，一件能赚多少？</h2>
+        <p>打开「深度调研」，点一款已完成的商品。往下找到「实时采购价上限与单件利润试算器」。输入数字后，下方结果会自动更新。</p>
+        <h3>先核对三个数字和单位</h3>
+        <ol>
+          <li><strong>计划售价（₽）</strong>填打算在 Ozon 上卖的价格，单位是卢布。示例填 1290。</li>
+          <li><strong>含包材重量（g）</strong>填商品连同包装称出来的克数。收纳箱重 400 克，加上包装后是 440 克，这里填 440。</li>
+          <li><strong>实际 1688 拿货价（¥）</strong>填供应商报的每件人民币价格。报价 35 元，就填 35。</li>
+        </ol>
+        <figure>
+          <img src="images/calc.webp" width="1605" height="480" alt="试算器填写售价 1290 卢布、打包重量 440 克、拿货价 35 元。目标净利率 15% 时，采购上限约 44.4 元，单件净利约 24.9 元，净利率约 24.1%。">
+          <figcaption>左边看达到目标时最高能花多少钱拿货，右边看按实际报价每件预计赚多少钱。</figcaption>
+        </figure>
+        <h3>把 35 元改成 45 元试一次</h3>
+        <p>保持其他数字不变。要达到 15% 的目标净利率，每件最多能花约 <strong>44.4 元</strong>拿货。报价涨到 45 元，虽然每件预计还能赚 14.9 元，净利率却降到了 14.4%，低于目标。</p>
+        <table class="money">
+          <thead><tr><th scope="col">拿货价</th><th scope="col">单件净利</th><th scope="col">净利率</th><th scope="col">达标吗</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">35 元</th><td>24.9 元</td><td>24.1%</td><td>达标</td></tr>
+            <tr><th scope="row">45 元</th><td>14.9 元</td><td>14.4%</td><td>未达标</td></tr>
+          </tbody>
+        </table>
+        <p class="tip"><strong>下单前再算一次。</strong>请用自己的运费线路、汇率、广告占比和退货率复核。长期使用的汇率、费率和目标净利率，可在「系统设置」→「费率与测算」修改，点「保存测算参数」。</p>
+        <p class="fine">「一键试算卡线」可以比较调整售价和包装重量后的结果。确认实际能做到再采用。点「重置」可回到原来的试算值。以上均为估算，实际利润以结算为准。</p>
+      </section>
+
+      <section id="pools">
+        <div class="way"><span>跟进商品</span><a href="#contents">返回目录</a></div>
+        <h2>在选品池里跟进商品</h2>
+        <p>点左侧「选品池」。上方四个标签旁的数字表示各有多少件商品。选「候选池」找准备询价的款，选「观察池」看还想再等等的款。</p>
+        <figure><img src="images/pool.webp" width="1491" height="380" alt="候选池里有两件商品。商品行中部可切换候选、开发中和已上架，右侧显示点击关联 SKU。"></figure>
+        <h3>询价、拿样时记录进度</h3>
+        <ul>
+          <li>在「观察池」点商品，可看已观察多久、销量有什么变化。想继续跟进，点「转入候选池」或「发起深度调研」。</li>
+          <li>在「候选池」找到商品，按实际进度点「候选」「开发中」或「已上架」。这些按钮只记录进度，上架操作仍需在店铺里完成。</li>
+        </ul>
+        <div class="pair">
+          <div>
+            <h3>有了自己的商品编号后</h3>
+            <ol>
+              <li>在「候选池」点商品这一行，打开右侧窗口。</li>
+              <li>填自己的店小秘商品 SKU（商品编码）或 Ozon 产品 ID（产品编号），任选一项。请核对是<strong>自己店铺的商品</strong>。</li>
+              <li>点「关联并转入已开发池」。到「已开发」点商品，查看同步后的实际销量、毛利和库存。</li>
+            </ol>
+          </div>
+          <figure><img src="images/link.webp" width="522" height="473" alt="右侧的关联窗口，两个输入框任选一项填写，再点绿色的关联并转入已开发池。"></figure>
+        </div>
+        <h3>需要同步店小秘数据时</h3>
+        <p>进入「系统设置」→「平台账号连接」。请同事协助填写「店小秘开放平台 API」里的四项信息，点「保存密钥」，再点「测试连通性」，核对已授权的店铺数量。</p>
+        <p class="fine">手动同步时，点左下角「系统设置」上方的运行状态，再点「店小秘自有货盘」右侧的刷新图标。若出现「未配对」，先在店小秘把在线商品与仓库商品配对，再同步。</p>
+      </section>
+
+      <section id="share">
+        <div class="way"><span>分享结果</span><a href="#contents">返回目录</a></div>
+        <h2>给同事发清单、交接单或日报</h2>
+        <h3>请采购询价，复制多款商品的清单</h3>
+        <p>打开「今日选品」→「全览清单」，点右上方「复制候选清单」。回到聊天窗口，点输入框，按 Ctrl + V 粘贴（Mac 按 ⌘ + V）。检查内容后再发送。</p>
+        <figure>
+          <img src="images/list.webp" width="1683" height="313" alt="全览清单的排序选项右边是复制候选清单。商品行右侧有深调、候选和观察按钮。">
+          <figcaption>清单会包含本轮标为「候选」「深度调研」和「观察」的商品。只想发其中几款，可以在粘贴后删掉多余的行。</figcaption>
+        </figure>
+        <h3>交接一款商品，复制采购和美工要用的信息</h3>
+        <p>进入「深度调研」，选已完成的商品，核对报告版本，点「复制采购+美工交接单」。粘贴后核对建议售价、采购上限、备货数量和主图要求。若只想复制完整文字报告，点「复制全文」。</p>
+        <p class="tip">交接单使用报告里的数字。在试算器里改过售价或重量，请把确认后的数字另外写进消息。</p>
+        <h3>分享一整天的结果，导出网页版日报</h3>
+        <ol>
+          <li>进「历史报告」，在左边选日期。也可输入日期或大盘标题中的关键词查找。</li>
+          <li>核对右侧日期和商品数量，点「导出离线网页版报告 (.html)」。</li>
+          <li>导出后点「立即打开」预览。点「打开文件夹」，把对应的 <bdi>.html</bdi> 文件发给同事。对方保存到电脑后，双击即可用浏览器查看。</li>
+        </ol>
+        <figure>
+          <img src="images/history.webp" width="1761" height="348" alt="历史报告页左边选中日期，右上方是导出按钮。导出成功后绿色提示条右侧有立即打开和打开文件夹。">
+          <figcaption>只看最近一期，也可在「今日选品」点「导出网页版」。导出文件可能包含成本和调研内容，发送前请核对收件人。</figcaption>
+        </figure>
+      </section>
+
+      <section id="backup">
+        <div class="way"><span>保护数据</span><a href="#contents">返回目录</a></div>
+        <h2>备份、恢复和换电脑</h2>
+        <p>工作区里的商品和报告保存在本机。要换电脑或保留一份云端副本，可以使用 Google Drive。<strong>用 Google 登录工具箱后，仍要单独授权备份。</strong></p>
+        <h3>保存一份当前数据</h3>
+        <ol>
+          <li>点「系统设置」→「平台账号连接」，往下找到 Google Drive，点「授权 Google Drive」。在浏览器选择用于备份的账号，完成授权。</li>
+          <li>回到「系统设置」→「云端备份与恢复」，点「立即备份快照」。快照就是某一时刻的选品数据副本。</li>
+          <li>等列表出现新记录，核对备份时间。换电脑前，在原电脑上确认备份成功。</li>
+        </ol>
+        <figure class="medium">
+          <img src="images/backup.webp" width="1023" height="414" alt="备份页面右上角的蓝色按钮是立即备份快照。每条备份下方有本机日期和时间，右侧有恢复此快照。">
+          <figcaption>按本机时间核对备份。图中最新的一条是 12 月 22 日 09:30。</figcaption>
+        </figure>
+        <h3>换电脑或恢复到某个时间</h3>
+        <p class="caution"><strong>恢复会替换本机选品数据。</strong>快照之后的修改可能丢失。若本机有要保留的内容，先备份并记下时间。不确定哪份正确时，先别恢复。</p>
+        <ol>
+          <li>换电脑时，先从原电脑的工具箱托盘菜单选「退出客户端」。新电脑登录<strong>原工具箱账号</strong>，再授权<strong>原备份用的 Google Drive 账号</strong>。</li>
+          <li>在「云端备份与恢复」核对日期和时间。确定要替换后，点对应的「恢复此快照」，等工作区重新打开。</li>
+          <li>打开「历史报告」和「选品池」核对记录。换电脑后检查平台账号连接，并在新电脑上<a href="#assistant">重新配置助手</a>，暂停原电脑上的定时任务。</li>
+        </ol>
+        <p class="fine">点「查找旧版备份」可找早期备份。若没有账号信息，核实归属后再点「确认导入旧备份」。</p>
+      </section>
+
+      <section id="help">
+        <div class="way"><span>常见问题</span><a href="#contents">返回目录</a></div>
+        <h2>没有推荐，先检查什么？</h2>
+        <div class="pair waiting">
+          <p>新账号第一次打开时，可能会看到「等待今日选品推荐」。设好时间后，要等助手完成第一次选品。若仍显示以前的商品，去「历史报告」看最新一期的日期。</p>
+          <figure><img src="images/waiting.webp" width="703" height="204" alt="等待今日选品推荐，示例中的每日选品时间为 07:30。"></figure>
+        </div>
+        <ol>
+          <li>确认电脑联网且没有休眠，工具箱和助手都已登录。到「平台账号连接」确认 Seerfar 显示「已配置」。遇到验证码或账号异常，请先在 Seerfar 核实。</li>
+          <li>到<a href="#assistant">「自动选品任务」</a>核对助手和时间，点「重新检测」。如果「最近成功调用」仍显示「待首次连接」，去助手里确认两项定时任务都已开启。</li>
+          <li>修改过时间，点「更新配置」。WorkBuddy 还要重新发送任务指令。如果工具箱刚重新登录，重启助手让它重新连接。</li>
+        </ol>
+        <h3>登录后以前的记录不见了</h3>
+        <p>点左下角账号，核对「当前工作区账号」。不同账号的记录分开保存。登录错了就点「切换账号」，用原账号登录。想改密码，点「平台账号连接」里的「管理密码」。忘记密码请联系管理员找回原账号。</p>
+        <p>升级时看到「发现旧版选品数据」，确认账号正确才点「导入已有数据」。不确定可点「使用空白工作区，暂不导入」。如需稍后导入，先别保存设置、连接平台或录入商品，在「平台账号连接」点「导入旧版数据」并重新登录确认。</p>
+        <h3>提示「只读」，无法保存</h3>
+        <ul>
+          <li><strong>授权失效</strong>时点「重新授权 Google Drive」，使用原备份账号。网络恢复后若仍提示检查失败，点「重新检查云盘」。</li>
+          <li><strong>另一台电脑正在使用</strong>时，先在那台电脑完成备份并停止操作。核对云端备份是最新的，再按需点「同步最新数据并切换为本机操作」。此操作可能替换本机记录。</li>
+        </ul>
+        <h3>关掉窗口，任务还会运行吗？</h3>
+        <p>关闭窗口后，工具箱通常仍在系统托盘运行。点侧栏「退出」或「切换账号」会暂停原账号的选品和同步。要完全关闭程序，打开托盘菜单点「退出客户端」。要停掉定时任务，还需到助手里暂停。</p>
+        <p class="fine">仍需帮助时，点左下角版本号复制，连同出现问题的页面和提示文字交给管理员。截图前请遮住账号、密码、密钥和业务数据。</p>
+      </section>
+    </main>
+
+    <dialog aria-label="查看截图" id="viewer">
+      <form method="dialog">
+        <span class="pan">可滑动查看图片</span>
+        <button type="submit" autofocus>关闭大图</button>
+      </form>
+      <div tabindex="0" role="region" aria-label="放大的截图"><img alt=""></div>
+    </dialog>
+    <script>
+      const viewer = document.getElementById('viewer')
+      if (typeof viewer.showModal === 'function') {
+        for (const picture of document.querySelectorAll('figure img')) {
+          const button = document.createElement('button')
+          button.type = 'button'
+          button.className = 'enlarge'
+          button.title = '点击放大'
+          button.setAttribute('aria-haspopup', 'dialog')
+          button.setAttribute('aria-label', '放大截图。' + picture.alt)
+          picture.replaceWith(button)
+          button.append(picture)
+          button.addEventListener('click', () => {
+            const full = viewer.querySelector('img')
+            full.src = picture.src
+            full.alt = picture.alt
+            viewer.showModal()
+            full.parentElement.scrollTo(0, 0)
+          })
+        }
+        viewer.addEventListener('click', event => {
+          if (event.target === viewer) viewer.close()
+        })
+      }
+    </script>
+  </body>
+</html>

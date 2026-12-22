@@ -1,5 +1,7 @@
 # Ozon Selection Toolbox (`selection-toolbox`)
 
+[中文用户手册（图文 PDF）](docs/guide/Ozon智能选品用户手册.pdf)
+
 Cross-platform native GPU-accelerated desktop Ozon smart product selection client and MCP bridge built with **100% Pure Rust (GPUI / `gpui-kit` + `sqlx` + `rmcp` + `keyring`)** — zero WebView and zero Node.js runtime dependencies.
 
 ## Sign-In & Workspace
