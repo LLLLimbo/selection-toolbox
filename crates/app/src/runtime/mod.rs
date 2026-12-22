@@ -4,6 +4,7 @@ pub mod background;
 pub mod callback;
 pub mod bundled_skills;
 pub mod categories;
+pub mod drive;
 pub mod oauth;
 pub mod platform;
 pub mod restore;

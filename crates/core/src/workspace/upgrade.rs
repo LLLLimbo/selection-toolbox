@@ -238,7 +238,7 @@ impl WorkspaceCatalog {
         }
         .await;
         if let Err(e) = result {
-            db.pool().close().await;
+            db.close().await;
             return Err(e);
         }
         import.finish(self, ctx).await;

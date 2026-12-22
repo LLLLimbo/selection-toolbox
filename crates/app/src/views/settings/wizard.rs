@@ -108,7 +108,7 @@ pub fn render_wizard_section(view: &SettingsView, pal: &Palette, cx: &mut Contex
             .as_ref()
             .map_or(&[], |health| health.crons.as_slice()),
     );
-    let accounts = ["seerfar", "dianxiaomi", "google_drive"]
+    let accounts = ["seerfar", "dianxiaomi"]
         .map(|id| store.credentials.iter().any(|c| c.system == id && c.configured));
     let cta = if view.wizard_busy {
         "处理中…"
@@ -198,7 +198,7 @@ pub fn render_wizard_section(view: &SettingsView, pal: &Palette, cx: &mut Contex
         h_flex().items_center().gap_2().flex_wrap()
             .child(cred_chip("Seerfar", accounts[0], pal))
             .child(cred_chip("店小秘", accounts[1], pal))
-            .child(cred_chip("Google 云盘", accounts[2], pal))
+            .child(cred_chip("Google 云盘", store.drive.status.can_backup(), pal))
             .child(div().id("wiz-go-creds").text_xs().text_color(pal.accent_blue).cursor_pointer()
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.store.update(cx, |s, cx| { s.settings_section = SettingsSection::Credentials; cx.notify(); });

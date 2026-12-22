@@ -123,7 +123,7 @@ impl WorkspaceCatalog {
         };
 
         let path = self.root.join(DB);
-        files::check_db(&path)?;
+        files::check_closed_db(&path).await?;
         match inspect(&path).await? {
             Disk::Bound(digest) if digest == owner.digest() => Ok(WorkspacePlan::Upgrade),
             Disk::Bound(_) if anchor.is_none() => Ok(WorkspacePlan::New),
@@ -137,7 +137,7 @@ impl WorkspaceCatalog {
     pub async fn plan(&self, owner: &Owner) -> CoreResult<WorkspacePlan> {
         let ctx = self.context(owner);
         files::check(&self.root.join("workspaces"), true)?;
-        files::validate_workspace(&ctx.dir)?;
+        files::validate_workspace(&ctx.dir).await?;
         let marked = files::check(&ctx.dir.join("legacy-import"), false)?;
         let journal = match Import::read(&self.root) {
             Ok(journal) => journal,

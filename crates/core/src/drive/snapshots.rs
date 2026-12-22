@@ -1,6 +1,7 @@
 use super::{
-    storage::{file_id, send, unavailable},
-    DriveSnapshotEntry, GoogleDriveClient,
+    request::authorized,
+    storage::{file_id, unavailable},
+    DriveSnapshotEntry, DriveStage, DriveToken, GoogleDriveClient,
 };
 use crate::error::{CoreError, CoreResult};
 use chrono::{DateTime, NaiveDateTime, Utc};
@@ -60,7 +61,10 @@ impl GoogleDriveClient {
         (file["appProperties"]["ostKind"] == kind).then_some(kind)
     }
 
-    pub async fn list_snapshots(&self, token: &str) -> CoreResult<Vec<DriveSnapshotEntry>> {
+    pub async fn list_snapshots(
+        &self,
+        token: &(impl DriveToken + ?Sized),
+    ) -> CoreResult<Vec<DriveSnapshotEntry>> {
         let files = self.list_files(token, &self.scope("snapshot")).await?;
         let mut list = Vec::new();
         for file in files {
@@ -76,7 +80,7 @@ impl GoogleDriveClient {
 
     pub async fn upload_snapshot(
         &self,
-        token: &str,
+        token: &(impl DriveToken + ?Sized),
         path: &Path,
         kind: &str,
     ) -> CoreResult<String> {
@@ -108,27 +112,28 @@ impl GoogleDriveClient {
         Ok(id)
     }
 
-    async fn delete_snapshot(&self, token: &str, old: &DriveSnapshotEntry) -> CoreResult<()> {
+    async fn delete_snapshot(
+        &self,
+        token: &(impl DriveToken + ?Sized),
+        old: &DriveSnapshotEntry,
+    ) -> CoreResult<()> {
         let (file, tag) = self.metadata(token, &old.file_id).await?;
         if self.snapshot_kind(&file) != Some(&old.kind)
             || entry(&file, &old.kind, false, false)?.created_time != old.created_time
         {
             return Err(CoreError::OwnerMismatch);
         }
-        let mut req = self
-            .http
-            .delete(self.file_url(&old.file_id)?)
-            .bearer_auth(token);
+        let mut req = self.http.delete(self.file_url(&old.file_id)?);
         if let Some(tag) = tag {
             req = req.header(header::IF_MATCH, tag);
         }
-        send(req).await?;
+        authorized(req, token, DriveStage::Delete).await?;
         Ok(())
     }
 
     pub async fn upload_report_archive(
         &self,
-        token: &str,
+        token: &(impl DriveToken + ?Sized),
         _product_key: &str,
         version: i64,
         markdown: &str,
@@ -160,7 +165,12 @@ impl GoogleDriveClient {
         Ok((md, json))
     }
 
-    pub async fn download_snapshot(&self, token: &str, id: &str, path: &Path) -> CoreResult<()> {
+    pub async fn download_snapshot(
+        &self,
+        token: &(impl DriveToken + ?Sized),
+        id: &str,
+        path: &Path,
+    ) -> CoreResult<()> {
         let (file, _) = self.metadata(token, id).await?;
         self.snapshot_kind(&file).ok_or(CoreError::OwnerMismatch)?;
         self.download_verified(token, &file, path).await
@@ -168,7 +178,7 @@ impl GoogleDriveClient {
 
     pub(super) async fn download_verified(
         &self,
-        token: &str,
+        token: &(impl DriveToken + ?Sized),
         file: &Value,
         path: &Path,
     ) -> CoreResult<()> {

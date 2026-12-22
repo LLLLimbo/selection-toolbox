@@ -1,6 +1,7 @@
 use super::{
-    storage::{file_id, send, unavailable, untagged},
-    GoogleDriveClient, ENVIRONMENT,
+    request::authorized,
+    storage::{file_id, untagged},
+    DriveError, DriveIssue, DriveStage, DriveToken, GoogleDriveClient, ENVIRONMENT,
 };
 use crate::{
     error::{CoreError, CoreResult},
@@ -12,7 +13,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 const LEGACY_LOCK: &str = "device_lock.json";
-const TTL: i64 = 15;
+pub(crate) const TTL: i64 = 15;
+
+fn unavailable() -> CoreError {
+    DriveError::new(DriveStage::CheckLock, DriveIssue::LockInvalid).into()
+}
 
 #[derive(Serialize, Deserialize)]
 struct DeviceLock {
@@ -53,7 +58,11 @@ impl GoogleDriveClient {
             && file["appProperties"]["ostKind"] == "device"
     }
 
-    async fn lock_payload(&self, token: &str, file: &Value) -> CoreResult<DeviceLock> {
+    async fn lock_payload(
+        &self,
+        token: &(impl DriveToken + ?Sized),
+        file: &Value,
+    ) -> CoreResult<DeviceLock> {
         self.media(token, file)
             .await?
             .json()
@@ -63,7 +72,7 @@ impl GoogleDriveClient {
 
     /// A v1 lock has no verifiable owner. Never reveal its device details or
     /// overwrite it, including on a manual takeover.
-    pub async fn ensure_legacy_idle(&self, token: &str) -> CoreResult<()> {
+    pub async fn ensure_legacy_idle(&self, token: &(impl DriveToken + ?Sized)) -> CoreResult<()> {
         let files = self
             .list_files(token, &format!("name = '{LEGACY_LOCK}'"))
             .await?;
@@ -71,16 +80,17 @@ impl GoogleDriveClient {
             if file["name"] != LEGACY_LOCK {
                 return Err(unavailable());
             }
-            if !untagged(&file) || self.lock_payload(token, &file).await?.active()? {
-                return Err(CoreError::Conflict(
-                    "请先关闭旧版工具箱，等待旧设备锁到期后再试。".into(),
-                ));
+            if !untagged(&file) {
+                return Err(unavailable());
+            }
+            if self.lock_payload(token, &file).await?.active()? {
+                return Err(DriveError::new(DriveStage::CheckLock, DriveIssue::LegacyLock).into());
             }
         }
         Ok(())
     }
 
-    async fn current_lock(&self, token: &str) -> CoreResult<Option<Remote>> {
+    async fn current_lock(&self, token: &(impl DriveToken + ?Sized)) -> CoreResult<Option<Remote>> {
         let query = format!("{} and name = '{}'", self.scope("lock"), self.lock_name());
         let files = self.list_files(token, &query).await?;
         let file = match files.as_slice() {
@@ -101,13 +111,14 @@ impl GoogleDriveClient {
     }
 
     /// Read and update the same lock. A heartbeat can never take a live lock
-    /// from another device. Re-read after creation to detect racing creates.
+    /// from another device. A transfer is only valid for the device the
+    /// user saw. Re-read after creation to detect racing creates.
     pub async fn acquire_device_lock(
         &self,
-        token: &str,
+        token: &(impl DriveToken + ?Sized),
         device_id: &str,
         hostname: &str,
-        takeover: bool,
+        takeover_from: Option<&str>,
     ) -> CoreResult<Option<DeviceLockInfo>> {
         self.ensure_legacy_idle(token).await?;
         let existing = self.current_lock(token).await?;
@@ -119,9 +130,12 @@ impl GoogleDriveClient {
             heartbeat_at: Utc::now().to_rfc3339(),
         };
         let bytes = serde_json::to_vec(&lock)?;
-        if let Some(remote) = existing {
+        let write = if let Some(remote) = existing {
             let current = remote.payload;
-            if current.active()? && current.device_id != device_id && !takeover {
+            if current.active()?
+                && current.device_id != device_id
+                && takeover_from != Some(current.device_id.as_str())
+            {
                 return Ok(Some(DeviceLockInfo {
                     device_id: current.device_id,
                     hostname: current.hostname,
@@ -133,13 +147,14 @@ impl GoogleDriveClient {
                 .http
                 .patch(format!("{}/files/{}", self.upload_base, remote.id))
                 .query(&[("uploadType", "media")])
-                .bearer_auth(token)
                 .header(header::CONTENT_TYPE, "application/json")
                 .body(bytes);
             if let Some(tag) = remote.etag {
                 request = request.header(header::IF_MATCH, tag);
             }
-            send(request).await?;
+            authorized(request, token, DriveStage::LockWrite)
+                .await
+                .map(|_| ())
         } else {
             self.upload(
                 token,
@@ -148,15 +163,26 @@ impl GoogleDriveClient {
                 "application/json",
                 bytes,
             )
-            .await?;
-        }
-        let saved = self
-            .current_lock(token)
-            .await?
-            .ok_or_else(unavailable)?
-            .payload;
-        if saved.device_id != lock.device_id || saved.heartbeat_at != lock.heartbeat_at {
-            return Err(unavailable());
+            .await
+            .map(|_| ())
+        };
+        // A lost response is not evidence that the mutation failed. Do not
+        // create/patch a second time. Only the exact written heartbeat counts.
+        let ambiguous = match write {
+            Ok(()) => None,
+            Err(CoreError::Drive(e))
+                if e.issue.retryable() || e.issue == DriveIssue::InvalidResponse =>
+            {
+                Some(e)
+            }
+            Err(e) => return Err(e),
+        };
+        let saved = self.current_lock(token).await?;
+        if !saved.is_some_and(|remote| {
+            remote.payload.device_id == lock.device_id
+                && remote.payload.heartbeat_at == lock.heartbeat_at
+        }) {
+            return Err(ambiguous.map(CoreError::Drive).unwrap_or_else(unavailable));
         }
         Ok(None)
     }

@@ -1,4 +1,6 @@
 mod assistants;
+mod drive;
+pub use drive::{DriveAuthorization, DriveLock, DriveStatus};
 mod research_batch;
 
 use crate::integrations::Assistant;
@@ -56,9 +58,7 @@ pub enum AppEvent {
         status: String,
         message: Option<String>,
     },
-    GoogleDriveConnected {
-        email: Option<String>,
-    },
+    DriveSnapshotUploaded,
     DeviceLockChanged,
 }
 
@@ -71,7 +71,8 @@ pub struct AppService {
     images: Option<ImageCache>,
     events: broadcast::Sender<AppEvent>,
     assistant_gate: Arc<tokio::sync::RwLock<()>>,
-    read_only_lock: Arc<RwLock<Option<DeviceLockInfo>>>,
+    drive_status: Arc<RwLock<DriveStatus>>,
+    drive_vault: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl AppService {
@@ -90,7 +91,8 @@ impl AppService {
             images,
             events,
             assistant_gate: Arc::default(),
-            read_only_lock: Arc::new(RwLock::new(None)),
+            drive_status: Arc::default(),
+            drive_vault: Arc::default(),
         }
     }
 
@@ -114,39 +116,6 @@ impl AppService {
         if self.session.active() {
             let _ = self.events.send(ev);
         }
-    }
-
-    pub fn set_read_only_lock(&self, lock: Option<DeviceLockInfo>) {
-        if let Ok(mut g) = self.read_only_lock.write() {
-            let changed = g.as_ref().map(|info| &info.device_id)
-                != lock.as_ref().map(|info| &info.device_id);
-            *g = lock;
-            drop(g);
-            if changed {
-                self.emit(AppEvent::DeviceLockChanged);
-            }
-        }
-    }
-
-    pub fn get_read_only_lock(&self) -> Option<DeviceLockInfo> {
-        self.read_only_lock.read().ok().and_then(|g| g.clone())
-    }
-
-    pub fn drive_unverified(&self) -> bool {
-        self.get_read_only_lock().is_some_and(|l| l.is_other_device && l.device_id.is_empty())
-    }
-
-    pub fn ensure_writable(&self) -> CoreResult<()> {
-        self.session.check()?;
-        if let Some(lock) = self.get_read_only_lock() {
-            if lock.is_other_device {
-                return Err(CoreError::ReadOnly(format!(
-                    "Another device ({}) holds the active Drive lock; take over before writing.",
-                    lock.hostname
-                )));
-            }
-        }
-        Ok(())
     }
 
     // ============================================================
@@ -364,34 +333,9 @@ impl AppService {
     }
 
     pub async fn save_google_drive_credential(&self, cred: GoogleDriveCredential) -> CoreResult<()> {
-        // Reauthorization can repair an expired Drive grant. Do not modify
-        // the business database until the device lock can be checked again.
-        if self.drive_unverified() {
-            return self.save_secret(KEY_GOOGLE_DRIVE, serde_json::to_string(&cred)?).await;
-        }
         self.ensure_writable()?;
-        let hint = cred
-            .account_email
-            .as_deref()
-            .map(mask_secret)
-            .unwrap_or_else(|| mask_secret(&cred.client_id));
-        self.save_secret(KEY_GOOGLE_DRIVE, serde_json::to_string(&cred)?).await?;
-        let now_s = Utc::now().to_rfc3339();
-        sqlx::query(
-            r#"INSERT INTO credentials_meta (system, configured, masked_hint, token_expires_at, updated_at)
-               VALUES ('google_drive', 1, ?, ?, ?)
-               ON CONFLICT(system) DO UPDATE SET
-                 configured = 1,
-                 masked_hint = excluded.masked_hint,
-                 token_expires_at = excluded.token_expires_at,
-                 updated_at = excluded.updated_at"#,
-        )
-        .bind(&hint)
-        .bind(&cred.expires_at)
-        .bind(&now_s)
-        .execute(self.db.pool())
-        .await?;
-        Ok(())
+        self.store_drive_grant(&cred).await?;
+        self.record_drive_metadata(&cred).await
     }
 
     async fn save_secret(&self, key: &'static str, encoded: String) -> CoreResult<()> {
@@ -415,6 +359,7 @@ impl AppService {
     }
 
     pub async fn load_google_drive_credential(&self) -> CoreResult<Option<GoogleDriveCredential>> {
+        let _guard = self.drive_vault.lock().await;
         match self.load_secret(KEY_GOOGLE_DRIVE).await? {
             Some(raw) => Ok(Some(serde_json::from_str(&raw)?)),
             None => Ok(None),
@@ -430,7 +375,15 @@ impl AppService {
             _ => return Err(CoreError::Validation(format!("Unknown system: {system}"))),
         };
         let vault = self.secrets.clone();
-        self.session.blocking(move || vault.delete_secret(key)).await?;
+        let guard = if key == KEY_GOOGLE_DRIVE {
+            Some(self.drive_vault.clone().lock_owned().await)
+        } else {
+            None
+        };
+        self.session.blocking(move || {
+            let _guard = guard;
+            vault.delete_secret(key)
+        }).await?;
         self.session.check()?;
         sqlx::query("DELETE FROM credentials_meta WHERE system = ?")
             .bind(system)
@@ -526,6 +479,12 @@ impl AppService {
             });
             status.configured = hint.is_some();
             status.masked_hint = hint.cloned();
+            if sys == "google_drive" {
+                let state = self.drive_status();
+                status.token_expiring_soon = state.refresh_expires_at
+                    .is_some_and(|date| date <= Utc::now() + Duration::days(3));
+                status.refresh_token_expires_at = state.refresh_expires_at.map(|date| date.to_rfc3339());
+            }
             out.push(status);
         }
         Ok(out)
@@ -3549,6 +3508,9 @@ impl AppService {
             ));
         }
 
+        if let Some(warning) = self.drive_status().warning() {
+            warnings.push(warning);
+        }
         let overall = if warnings.is_empty() { "ok" } else { "warn" };
 
         Ok(SystemHealthStatus {

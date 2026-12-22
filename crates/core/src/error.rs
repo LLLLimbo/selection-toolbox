@@ -32,7 +32,7 @@ pub enum CoreError {
     #[error("Conflict: {0}")]
     Conflict(String),
 
-    #[error("Read-only mode active: {0}")]
+    #[error("当前工作区只读。{0}")]
     ReadOnly(String),
 
     #[error("{0}")]
@@ -52,6 +52,9 @@ pub enum CoreError {
 
     #[error("External API error ({code}): {message}")]
     ExternalApi { code: String, message: String },
+
+    #[error(transparent)]
+    Drive(#[from] crate::drive::DriveError),
 
     #[error("Database error: {0}")]
     Database(#[from] sqlx::Error),
@@ -82,6 +85,7 @@ impl CoreError {
             CoreError::LegacySnapshot => "LEGACY_SNAPSHOT",
             CoreError::Unauthorized(_) => "UNAUTHORIZED",
             CoreError::ExternalApi { .. } => "EXTERNAL_API",
+            CoreError::Drive(err) => err.issue.code(),
             CoreError::Database(_) => "DB_ERROR",
             CoreError::Io(_) => "IO_ERROR",
             CoreError::Serde(_) => "SERDE_ERROR",

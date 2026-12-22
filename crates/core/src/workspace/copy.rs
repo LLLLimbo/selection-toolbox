@@ -13,7 +13,7 @@ use sqlx::{sqlite::SqliteConnectOptions, Connection, SqliteConnection};
 use std::{collections::BTreeSet, fs, path::Path, sync::Arc};
 
 async fn readonly(path: &Path) -> CoreResult<SqliteConnection> {
-    files::check_db(path)?;
+    files::check_closed_db(path).await?;
     let opts = SqliteConnectOptions::new().filename(path).read_only(true);
     Ok(SqliteConnection::connect_with(&opts).await?)
 }
@@ -151,7 +151,7 @@ pub(super) async fn build(owner: &Owner, root: &Path, stage: &Path) -> CoreResul
         validate(&db).await
     }
     .await;
-    db.pool().close().await;
+    db.close().await;
     res?;
     Database::checkpoint_for_restore(&target).await?;
     if files::check(&root.join("device_id"), false)? {

@@ -58,7 +58,7 @@ impl Owner {
     }
 
     pub async fn probe(&self, path: &Path, store: Arc<dyn SecretStore>) -> CoreResult<Binding> {
-        files::check_db(path)?;
+        files::check_closed_db(path).await?;
         let key = on_worker(move || store.get_secret(KEY_WORKSPACE_OWNER)).await?;
         let pending = key.as_deref() == Some(&self.pending());
         if key.is_some() && !pending && key.as_deref() != Some(&self.ready()) {
@@ -122,7 +122,7 @@ impl Owner {
         }
         .await;
         if let Err(err) = result {
-            db.pool().close().await;
+            db.close().await;
             return Err(err);
         }
         Ok(db)
@@ -148,7 +148,7 @@ impl Owner {
     /// Only operate on a private staging file, never the running database.
     /// Automatic takeover must always leave allow_legacy set to false.
     pub async fn prepare_snapshot(&self, staged: &Path, allow_legacy: bool) -> CoreResult<()> {
-        files::check_db(staged)?;
+        files::check_closed_db(staged).await?;
         let legacy = match inspect(staged).await? {
             Disk::Bound(digest) if digest == self.0 => false,
             Disk::Legacy if allow_legacy => true,
@@ -163,7 +163,7 @@ impl Owner {
             copy::validate(&db).await
         }
         .await;
-        db.pool().close().await;
+        db.close().await;
         result?;
         Database::checkpoint_for_restore(staged).await
     }

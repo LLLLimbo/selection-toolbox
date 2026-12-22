@@ -218,12 +218,16 @@ impl Sidebar {
                                     .flex_1()
                                     .min_w_0()
                                     .gap_0p5()
-                                    .child(div().font_medium().child("Google 云盘自动备份"))
+                                    .child(div().font_medium().child(if state.drive.status.can_backup() {
+                                        "Google 云盘自动备份".to_string()
+                                    } else {
+                                        format!("Google 云盘 · {}", state.drive.label())
+                                    }))
                                     .child(div().text_size(px(11.)).text_color(pal.text_muted).child(
                                         health
                                             .as_ref()
                                             .and_then(|h| h.drive_last_backup.as_deref())
-                                            .map(|s| s.chars().take(16).collect::<String>().replace('T', " "))
+                                            .map(crate::state::drive::backup_time)
                                             .unwrap_or_else(|| "尚未备份".into()),
                                     )),
                             )
@@ -233,11 +237,12 @@ impl Sidebar {
                                     .p_1p5()
                                     .rounded_lg()
                                     .bg(pal.pill_active)
-                                    .cursor_pointer()
-                                    .hover({ let h = pal.pill_hover; move |s| s.bg(h) })
-                                    .on_click(move |_, _, cx| {
-                                        dispatch_drive_backup(store_drive.clone(), cx);
-                                    })
+                                    .when(!state.drive.can_backup(), |el| el.opacity(0.4))
+                                    .when(state.drive.can_backup(), |el| el.cursor_pointer()
+                                        .hover({ let h = pal.pill_hover; move |s| s.bg(h) })
+                                        .on_click(move |_, _, cx| {
+                                            dispatch_drive_backup(store_drive.clone(), cx);
+                                        }))
                                     .child(Icon::new(IconName::CloudUpload).size(px(13.))),
                             ),
                     ),

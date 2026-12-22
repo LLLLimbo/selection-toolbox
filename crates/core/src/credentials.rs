@@ -78,7 +78,7 @@ pub fn sanitize_credential_token(s: &str) -> String {
         .collect()
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct GoogleDriveCredential {
     pub client_id: String,
     pub client_secret: Option<String>,
@@ -86,6 +86,19 @@ pub struct GoogleDriveCredential {
     pub refresh_token: String,
     pub expires_at: Option<String>,
     pub account_email: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refresh_token_expires_at: Option<String>,
+    /// Keep the original account binding but never replay a rejected grant.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reauthorization_required: bool,
+}
+
+impl std::fmt::Debug for GoogleDriveCredential {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.debug_struct("GoogleDriveCredential").finish_non_exhaustive()
+    }
 }
 
 pub trait SecretStore: Send + Sync {

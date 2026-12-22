@@ -6,7 +6,7 @@ use chrono::{TimeDelta, Utc};
 use ozon_sel_core::{
     credentials::{GoogleDriveCredential, MemorySecretStore},
     drive::GoogleDriveClient,
-    service::AppService,
+    service::{AppService, DriveStatus},
     session::Session,
 };
 use serde_json::json;
@@ -16,6 +16,9 @@ use wiremock::{
     matchers::{method, path},
     Mock, MockServer, Request, ResponseTemplate,
 };
+
+#[path = "drive_tests.rs"]
+mod drive_tests;
 
 struct Drive {
     _dir: TempDir,
@@ -55,9 +58,13 @@ impl Drive {
                 refresh_token: String::new(),
                 expires_at: Some((Utc::now() + TimeDelta::hours(1)).to_rfc3339()),
                 account_email: None,
+                account_id: None,
+                refresh_token_expires_at: None,
+                reauthorization_required: false,
             })
             .await
             .unwrap();
+        service.set_drive_status(DriveStatus::checked(None, Utc::now(), None));
         let (tx, restores) = mpsc::channel(1);
         let links =
             ozon_sel_core::integrations::Connectors::load(&identity, store.clone()).unwrap();
@@ -85,6 +92,41 @@ impl Drive {
         }
     }
 
+    fn set_other_device(&self) {
+        let now = Utc::now();
+        self.runtime.service.set_drive_status(DriveStatus::checked(
+            Some(ozon_sel_core::models::DeviceLockInfo {
+                device_id: "remote".into(),
+                hostname: "other".into(),
+                heartbeat_at: now.to_rfc3339(),
+                is_other_device: true,
+            }),
+            now,
+            None,
+        ));
+    }
+
+    async fn reopen(&self) -> Arc<AppRuntime> {
+        let old = &self.runtime;
+        old.service.session().drain().await;
+        old.service.db().close().await;
+        let db = old
+            .owner
+            .open(old.service.db().path().unwrap(), self.store.clone(), None)
+            .await
+            .unwrap();
+        let mut runtime = workspace(
+            AppService::new(db, self.store.clone(), None, session()),
+            old.data_dir.clone(),
+            old.owner.clone(),
+            old.connectors.clone(),
+            false,
+            old.restore.clone(),
+        );
+        Arc::get_mut(&mut runtime).unwrap().drive = old.drive.clone();
+        runtime
+    }
+
     async fn mount_snapshot(&self, subject: &str) {
         let dir = tempfile::tempdir().unwrap();
         let vault = Arc::new(MemorySecretStore::new());
@@ -106,7 +148,7 @@ impl Drive {
             .create_compressed_snapshot(&snapshot)
             .await
             .unwrap();
-        service.db().pool().close().await;
+        service.db().close().await;
         let env = if cfg!(debug_assertions) {
             "dev"
         } else {
@@ -157,6 +199,7 @@ async fn a_foreign_snapshot_can_neither_restore_nor_take_over() {
     fixture.mount_snapshot("other").await;
     let rt = &fixture.runtime;
     assert!(restore_drive_snapshot(rt, "latest").await.is_err());
+    fixture.set_other_device();
     assert!(takeover_device_lock(rt).await.is_err());
     assert!(fixture.restores.try_recv().is_err());
     assert!(!rt.service.db().pool().is_closed());
@@ -168,7 +211,7 @@ async fn a_foreign_snapshot_can_neither_restore_nor_take_over() {
         .unwrap()
         .iter()
         .all(|r| r.method.as_str() == "GET"));
-    rt.service.db().pool().close().await;
+    rt.service.db().close().await;
 }
 
 #[tokio::test]
@@ -178,12 +221,13 @@ async fn same_owner_restore_is_staged_and_keeps_a_local_backup() {
         fixture.mount_snapshot("local").await;
         let rt = &fixture.runtime;
         if takeover {
+            fixture.set_other_device();
             takeover_device_lock(rt).await.unwrap();
         } else {
             restore_drive_snapshot(rt, "latest").await.unwrap();
         }
         let staged = fixture.restores.try_recv().unwrap();
-        assert_eq!(staged.takeover, takeover);
+        assert_eq!(staged.takeover_from.as_deref(), takeover.then_some("remote"));
         assert_ne!(rt.service.get_settings().await.unwrap().rec_count, 47);
         assert!(fixture
             .remote
@@ -193,7 +237,7 @@ async fn same_owner_restore_is_staged_and_keeps_a_local_backup() {
             .iter()
             .all(|r| r.method.as_str() == "GET"));
         rt.service.pause_workspace().await.unwrap();
-        rt.service.db().pool().close().await;
+        rt.service.db().close().await;
         let target = rt.service.db().path().unwrap();
         staged
             .install(target, &rt.owner, fixture.store.clone())
@@ -210,7 +254,7 @@ async fn same_owner_restore_is_staged_and_keeps_a_local_backup() {
             .unwrap();
         let reopened = AppService::new(db, fixture.store.clone(), None, session());
         assert_eq!(reopened.get_settings().await.unwrap().rec_count, 47);
-        reopened.db().pool().close().await;
+        reopened.db().close().await;
     }
 }
 
@@ -221,14 +265,18 @@ async fn failure_to_check_drive_never_overwrites_a_lock_or_backs_up() {
     Mock::given(method("GET"))
         .and(path("/files"))
         .respond_with(ResponseTemplate::new(503))
-        .expect(1)
+        .expect(3)
         .mount(&fixture.remote)
         .await;
-    check_drive_lock(rt, false).await;
+    check_drive_lock(rt, None).await;
     assert!(rt.service.drive_unverified() && is_read_only(&rt.service));
     assert!(run_drive_snapshot_backup(rt, "manual").await.is_err());
-    assert_eq!(fixture.remote.received_requests().await.unwrap().len(), 1);
-    rt.service.db().pool().close().await;
+    let requests = fixture.remote.received_requests().await.unwrap();
+    assert_eq!(requests.len(), 3);
+    assert!(requests
+        .iter()
+        .all(|request| request.method.as_str() == "GET"));
+    rt.service.db().close().await;
 }
 
 #[tokio::test]
@@ -258,5 +306,5 @@ async fn sign_out_during_a_download_never_applies_the_snapshot() {
     fixture.runtime.service.pause_workspace().await.unwrap();
     assert!(matches!(job.await.unwrap(), Err(CoreError::AuthRequired)));
     assert!(fixture.restores.try_recv().is_err());
-    fixture.runtime.service.db().pool().close().await;
+    fixture.runtime.service.db().close().await;
 }

@@ -10,9 +10,8 @@ use crate::runtime::background::{
     list_drive_snapshots, list_legacy_snapshots, restore_drive_snapshot, restore_old_snapshot,
     test_dxm_connection, GlobalRuntime,
 };
-use crate::runtime::oauth::connect_google_drive;
 use crate::runtime::tokio_bridge::TokioBridge;
-use crate::state::navigation::SettingsSection;
+use crate::state::navigation::{NavTab, SettingsSection};
 use crate::state::store::{dispatch_save_settings, refresh_store, AppStore};
 use crate::state::theme::{animate_card_in, Palette};
 use crate::views::settings::credentials_cloud::{render_cloud_section, render_credentials_section};
@@ -78,6 +77,8 @@ pub struct SettingsView {
     pub legacy_snapshot: Option<String>,
     pub old_backups: bool,
     pub loading_backups: bool,
+    pub snapshot_error: Option<String>,
+    snapshot_revision: Option<u64>,
     snapshot_request: u64,
     pub audit_logs: Vec<AuditLogEntry>,
     pub audit_filter: String,
@@ -122,7 +123,15 @@ impl SettingsView {
         let research_interval_in = mk("10".into(), "10", window, cx);
 
         let mut subs = Vec::new();
-        subs.push(cx.observe(&store, |_, _, cx| cx.notify()));
+        subs.push(cx.observe(&store, |this, store, cx| {
+            let state = store.read(cx);
+            if state.active_tab == NavTab::Settings && state.settings_section == SettingsSection::Cloud
+                && this.snapshot_revision != Some(state.drive.snapshot_revision)
+            {
+                this.load_drive_snapshots(cx);
+            }
+            cx.notify();
+        }));
         subs.push(cx.subscribe(&cat_search_in, |_, _, ev: &InputEvent, cx| {
             if matches!(ev, InputEvent::Change) {
                 cx.notify();
@@ -171,6 +180,8 @@ impl SettingsView {
             legacy_snapshot: None,
             old_backups: false,
             loading_backups: false,
+            snapshot_error: None,
+            snapshot_revision: None,
             snapshot_request: 0,
             audit_logs: Vec::new(),
             audit_filter: String::new(),
@@ -323,28 +334,20 @@ impl SettingsView {
         let Some(rt) = GlobalRuntime::active(cx) else { return; };
         let tokio = cx.global::<TokioBridge>().clone();
         let store = self.store.clone();
-        let rx = tokio.spawn_for_ui(async move { rt.service.delete_credential(system).await });
+        let rx = tokio.spawn_for_ui(async move {
+            if system == "google_drive" {
+                crate::runtime::drive::disconnect(&rt).await
+            } else {
+                rt.service.delete_credential(system).await
+            }
+        });
         cx.spawn(async move |_, cx| {
             if let Ok(res) = rx.await {
                 cx.update(|cx| {
+                    let is_error = res.is_err();
                     let msg = res.map(|_| if system == "google_drive" { "已断开 Google Drive 授权。".into() } else { format!("已清除 {system} 凭证") }).unwrap_or_else(|e| format!("操作失败：{e}"));
-                    store.update(cx, |s, cx| { s.show_toast(msg, false, false); cx.notify(); });
+                    store.update(cx, |s, cx| { s.show_toast(msg, is_error, false); cx.notify(); });
                     refresh_store(store, cx);
-                });
-            }
-        }).detach();
-    }
-
-    pub fn connect_google_drive(&mut self, cx: &mut Context<Self>) {
-        let Some(rt) = GlobalRuntime::active(cx) else { return; };
-        let tokio = cx.global::<TokioBridge>().clone();
-        let store = self.store.clone();
-        let rx = tokio.spawn_for_ui(async move { connect_google_drive(rt).await });
-        cx.spawn(async move |_, cx| {
-            if let Ok(res) = rx.await {
-                cx.update(|cx| match res {
-                    Ok(_) => store.update(cx, |s, cx| { s.show_toast("Google Drive 已授权。", false, false); cx.notify(); }),
-                    Err(e) => store.update(cx, |s, cx| { s.show_toast(format!("授权失败：{e}"), true, false); cx.notify(); }),
                 });
             }
         }).detach();
@@ -359,8 +362,15 @@ impl SettingsView {
         self.legacy_snapshot = None;
         self.snapshots.clear();
         self.old_backups = old;
-        self.loading_backups = true;
-        self.snapshot_request += 1;
+        self.snapshot_error = None;
+        self.snapshot_request = self.snapshot_request.wrapping_add(1);
+        let drive = &self.store.read(cx).drive;
+        self.snapshot_revision = Some(drive.snapshot_revision);
+        self.loading_backups = drive.can_list();
+        if !self.loading_backups {
+            cx.notify();
+            return;
+        }
         let request = self.snapshot_request;
         cx.notify();
         let tokio = cx.global::<TokioBridge>().clone();
@@ -374,10 +384,7 @@ impl SettingsView {
                     v.loading_backups = false;
                     match result {
                         Ok(list) => v.snapshots = list,
-                        Err(_) => v.store.update(cx, |s, cx| {
-                            s.show_toast("无法加载备份，请检查云盘授权和网络。", true, false);
-                            cx.notify();
-                        }),
+                        Err(error) => v.snapshot_error = Some(format!("备份列表加载失败。{error}")),
                     }
                     cx.notify();
                 });

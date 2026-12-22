@@ -1,3 +1,5 @@
+pub use super::drive::check_drive_lock;
+use super::drive::{access, DriveControl};
 use super::restore::Staged;
 use crate::runtime::platform::{
     load_or_create_device_id, local_hostname, resolve_bridge_binary_path,
@@ -5,13 +7,12 @@ use crate::runtime::platform::{
 };
 use chrono::{Datelike, Duration, Utc};
 use gpui_kit::Global;
-use ozon_sel_core::credentials::{get_or_create_mcp_token, GoogleDriveCredential, SecretStore};
+use ozon_sel_core::credentials::{get_or_create_mcp_token, SecretStore};
 use ozon_sel_core::dianxiaomi::{DianxiaomiClient, DxmSyncReport};
 use ozon_sel_core::drive::{DriveSnapshotEntry, GoogleDriveClient};
 use ozon_sel_core::images::ImageCache;
 use ozon_sel_core::integrations::Connectors;
-use ozon_sel_core::models::DeviceLockInfo;
-use ozon_sel_core::service::{AppEvent, AppService};
+use ozon_sel_core::service::{AppEvent, AppService, DriveLock, DriveStatus};
 use ozon_sel_core::workspace::Owner;
 use ozon_sel_mcp::{
     dispatcher::McpAccess,
@@ -19,7 +20,7 @@ use ozon_sel_mcp::{
 };
 use std::path::PathBuf;
 use std::sync::Arc;
-use tokio::sync::{mpsc, Mutex};
+use tokio::sync::mpsc;
 
 pub struct AppRuntime {
     pub service: AppService,
@@ -34,7 +35,7 @@ pub struct AppRuntime {
     pub connectors: Arc<Connectors>,
     pub can_import: bool,
     pub restore: mpsc::Sender<Staged>,
-    pub drive_authorization: Mutex<()>,
+    pub drive_control: DriveControl,
 }
 
 #[derive(Clone)]
@@ -56,6 +57,12 @@ pub fn workspace(
     can_import: bool,
     restore: mpsc::Sender<Staged>,
 ) -> Arc<AppRuntime> {
+    if service.drive_status() == DriveStatus::default() {
+        service.set_drive_status(DriveStatus {
+            lock: DriveLock::Checking,
+            ..DriveStatus::default()
+        });
+    }
     Arc::new(AppRuntime {
         image_cache: service.images().cloned(),
         service,
@@ -69,7 +76,7 @@ pub fn workspace(
         connectors,
         can_import,
         restore,
-        drive_authorization: Mutex::new(()),
+        drive_control: DriveControl::default(),
     })
 }
 
@@ -87,42 +94,6 @@ pub async fn serve_mcp(store: Arc<dyn SecretStore>, access: McpAccess) {
     {
         tracing::error!("本机 MCP 通道已停止");
     }
-}
-
-pub async fn check_drive_lock(st: &AppRuntime, takeover: bool) {
-    let checked = async {
-        let Some(cred) = ensure_fresh_drive_cred(&st.service, &st.drive).await? else {
-            return Ok::<_, anyhow::Error>(None);
-        };
-        st.service.session().check()?;
-        let lock = st
-            .drive
-            .acquire_device_lock(&cred.access_token, &st.device_id, &st.hostname, takeover)
-            .await?;
-        st.service.session().check()?;
-        Ok(lock)
-    };
-    let read_only = |message: &str| {
-        Some(DeviceLockInfo {
-            device_id: String::new(),
-            hostname: message.into(),
-            heartbeat_at: Utc::now().to_rfc3339(),
-            is_other_device: true,
-        })
-    };
-    let lock = match tokio::time::timeout(std::time::Duration::from_secs(15), checked).await {
-        Ok(Ok(lock)) => lock,
-        Ok(Err(err))
-            if matches!(
-                err.downcast_ref::<ozon_sel_core::error::CoreError>(),
-                Some(ozon_sel_core::error::CoreError::Conflict(_))
-            ) =>
-        {
-            read_only("旧版设备锁仍有效。请退出所有旧版客户端，等待 15 分钟后重新检查。")
-        }
-        _ => read_only("无法核实云盘设备状态。请检查网络或在设置中重新授权 Google Drive。"),
-    };
-    st.service.set_read_only_lock(lock);
 }
 
 fn spawn(service: &AppService, task: impl std::future::Future<Output = ()> + Send + 'static) {
@@ -206,9 +177,9 @@ pub fn spawn_background_services(state: Arc<AppRuntime>) {
                 hb_interval.tick().await;
                 ticks += 1;
                 if ticks > 1 {
-                    check_drive_lock(&st, false).await;
+                    check_drive_lock(&st, None).await;
                 }
-                if is_read_only(&st.service) {
+                if !st.service.drive_status().can_backup() {
                     continue;
                 }
                 if ticks.is_multiple_of(72) {
@@ -271,43 +242,12 @@ pub fn spawn_background_services(state: Arc<AppRuntime>) {
 }
 
 pub fn is_read_only(service: &AppService) -> bool {
-    service
-        .get_read_only_lock()
-        .map(|l| l.is_other_device)
-        .unwrap_or(false)
-}
-
-pub async fn ensure_fresh_drive_cred(
-    service: &AppService,
-    drive: &GoogleDriveClient,
-) -> anyhow::Result<Option<GoogleDriveCredential>> {
-    let Some(cred) = service.load_google_drive_credential().await? else {
-        return Ok(None);
-    };
-    let expiring = cred
-        .expires_at
-        .as_deref()
-        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
-        .map(|dt| (dt.with_timezone(&Utc) - Utc::now()) <= Duration::minutes(5))
-        .unwrap_or(true);
-
-    if expiring && !cred.refresh_token.is_empty() {
-        let refreshed = drive.refresh_access_token(&cred).await?;
-        if !is_read_only(service) {
-            service
-                .save_google_drive_credential(refreshed.clone())
-                .await?;
-        }
-        return Ok(Some(refreshed));
-    }
-    Ok(Some(cred))
+    service.drive_status().read_only()
 }
 
 pub async fn run_drive_snapshot_backup(state: &AppRuntime, kind: &str) -> anyhow::Result<String> {
     state.service.ensure_writable()?;
-    let Some(cred) = ensure_fresh_drive_cred(&state.service, &state.drive).await? else {
-        anyhow::bail!("Google Drive 未授权");
-    };
+    let token = access(state, true).await?;
     let staging = ozon_sel_core::workspace::private_dir(&state.data_dir.join("staging"))?;
     let snap_dir = tempfile::tempdir_in(staging)?;
     let snap_file = snap_dir.path().join(format!(
@@ -322,27 +262,24 @@ pub async fn run_drive_snapshot_backup(state: &AppRuntime, kind: &str) -> anyhow
     state.service.ensure_writable()?;
     let file_id = state
         .drive
-        .upload_snapshot(&cred.access_token, &snap_file, kind)
+        .upload_snapshot(&token, &snap_file, kind)
         .await?;
     state.service.ensure_writable()?;
     state.service.record_drive_backup_result(true).await?;
+    state.service.emit(AppEvent::DriveSnapshotUploaded);
     Ok(file_id)
 }
 
 pub async fn list_drive_snapshots(state: &AppRuntime) -> anyhow::Result<Vec<DriveSnapshotEntry>> {
-    let cred = ensure_fresh_drive_cred(&state.service, &state.drive)
-        .await?
-        .ok_or_else(|| anyhow::anyhow!("Google Drive 未授权"))?;
-    Ok(state.drive.list_snapshots(&cred.access_token).await?)
+    let token = access(state, false).await?;
+    Ok(state.drive.list_snapshots(&token).await?)
 }
 
 pub async fn list_legacy_snapshots(state: &AppRuntime) -> anyhow::Result<Vec<DriveSnapshotEntry>> {
-    let cred = ensure_fresh_drive_cred(&state.service, &state.drive)
-        .await?
-        .ok_or_else(|| anyhow::anyhow!("Google Drive 未授权"))?;
+    let token = access(state, false).await?;
     Ok(state
         .drive
-        .list_legacy_snapshots(state.service.session(), &state.data_dir, &cred.access_token)
+        .list_legacy_snapshots(state.service.session(), &state.data_dir, &token)
         .await?)
 }
 
@@ -380,9 +317,10 @@ async fn upload_report_to_drive_if_configured(
     product_key: &str,
     version: i64,
 ) -> anyhow::Result<()> {
-    let Some(cred) = ensure_fresh_drive_cred(&state.service, &state.drive).await? else {
+    if !state.service.drive_status().can_backup() {
         return Ok(());
-    };
+    }
+    let token = access(state, true).await?;
     state.service.ensure_writable()?;
     let reports = state.service.list_reports_for_product(product_key).await?;
     if let Some(rep) = reports
@@ -392,13 +330,7 @@ async fn upload_report_to_drive_if_configured(
         let json_str = serde_json::to_string_pretty(&rep.report)?;
         state
             .drive
-            .upload_report_archive(
-                &cred.access_token,
-                product_key,
-                version,
-                &rep.markdown,
-                &json_str,
-            )
+            .upload_report_archive(&token, product_key, version, &rep.markdown, &json_str)
             .await?;
     }
     Ok(())

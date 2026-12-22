@@ -64,7 +64,7 @@ async fn native_keyring_upgrade_and_switch() {
         )
         .await
         .unwrap();
-    db.pool().close().await;
+    db.close().await;
     for key in keys {
         vault.set_secret(key, &legacy).unwrap();
     }
@@ -73,14 +73,58 @@ async fn native_keyring_upgrade_and_switch() {
         assert!(other.secrets().get_secret(key).unwrap().is_none());
         other.secrets().set_secret(key, &new).unwrap();
     }
-    db.pool().close().await;
+    db.close().await;
     let (original, db) = cat.open(&a, None).await.unwrap();
     for key in keys {
         assert!(original.secrets().get_secret(key).unwrap().as_ref() == Some(&legacy));
         assert!(vault.get_secret(key).unwrap().is_none());
         assert!(other.secrets().get_secret(key).unwrap().as_ref() == Some(&new));
     }
-    db.pool().close().await;
+    let service = crate::service::AppService::new(
+        db,
+        original.secrets(),
+        None,
+        crate::session::Session::until(chrono::DateTime::<chrono::Utc>::MAX_UTC),
+    );
+    let mut grant = GoogleDriveCredential {
+        client_id: "test.apps.example.invalid".into(),
+        client_secret: Some(generate_random_token(36)),
+        access_token: generate_random_token(420),
+        refresh_token: generate_random_token(128),
+        expires_at: Some(chrono::Utc::now().to_rfc3339()),
+        account_email: Some("test@example.invalid".into()),
+        account_id: Some("native-test".into()),
+        refresh_token_expires_at: Some(
+            (chrono::Utc::now() + chrono::Duration::days(2)).to_rfc3339(),
+        ),
+        reauthorization_required: true,
+    };
+    for rejected in [true, false] {
+        grant.reauthorization_required = rejected;
+        service.store_drive_grant(&grant).await.unwrap();
+        let saved = service
+            .load_google_drive_credential()
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            saved.refresh_token == grant.refresh_token && saved.access_token == grant.access_token
+        );
+        assert!(
+            saved.account_id == grant.account_id
+                && saved.refresh_token_expires_at == grant.refresh_token_expires_at
+        );
+        assert_eq!(saved.reauthorization_required, rejected);
+        assert!(
+            other
+                .secrets()
+                .get_secret(KEY_GOOGLE_DRIVE)
+                .unwrap()
+                .as_ref()
+                == Some(&new)
+        );
+    }
+    service.db().close().await;
     let links = Connectors::load(&a, vault.clone()).unwrap();
     links.enable(Assistant::Antigravity).unwrap();
     assert!(Connectors::load(&a, vault.clone())

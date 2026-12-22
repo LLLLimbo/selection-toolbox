@@ -796,7 +796,7 @@ pub struct SystemHealthStatus {
     pub read_only_lock: Option<DeviceLockInfo>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct DeviceLockInfo {
     pub device_id: String,
     pub hostname: String,

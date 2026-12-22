@@ -1,7 +1,9 @@
 use crate::runtime::background::{
-    run_drive_snapshot_backup, takeover_device_lock, trigger_dxm_sync, AppRuntime, GlobalRuntime,
+    trigger_dxm_sync, AppRuntime, GlobalRuntime,
 };
 use crate::runtime::assistants::AssistantOverview;
+pub use super::drive::dispatch_drive_backup;
+use super::drive::DriveUi;
 use crate::runtime::platform::apply_autostart;
 use crate::runtime::tokio_bridge::TokioBridge;
 use crate::state::navigation::{NavTab, SettingsSection};
@@ -40,6 +42,7 @@ pub struct AppStore {
     pub developed_summary: Option<DevelopedPoolSummary>,
     pub feedback: Option<FeedbackSummary>,
     pub credentials: Vec<CredentialStatusItem>,
+    pub drive: DriveUi,
     pub health: Option<SystemHealthStatus>,
     pub assistants: Option<AssistantOverview>,
     pub toast: Option<ToastNotice>,
@@ -124,13 +127,6 @@ impl AppStore {
                 .as_ref()
                 .map(|d| d.items.len())
                 .unwrap_or(0)
-    }
-
-    pub fn read_only_lock(&self) -> Option<&DeviceLockInfo> {
-        self.health
-            .as_ref()
-            .and_then(|h| h.read_only_lock.as_ref())
-            .filter(|l| l.is_other_device)
     }
 
     pub fn set_tab(&mut self, tab: NavTab) {
@@ -263,6 +259,7 @@ pub fn refresh_store(store: Entity<AppStore>, cx: &mut App) {
 pub fn subscribe_store_events(store: Entity<AppStore>, cx: &mut App) {
     let Some(rt) = GlobalRuntime::active(cx) else { return; };
     let mut rx = rt.service.subscribe();
+    store.update(cx, |s, _| s.drive.apply(rt.service.drive_status()));
     let session = rt.service.session().clone();
 
     cx.spawn(async move |cx| {
@@ -277,7 +274,14 @@ pub fn subscribe_store_events(store: Entity<AppStore>, cx: &mut App) {
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
             };
             if !session.active() { break; }
-            if matches!(&ev, AppEvent::DeviceLockChanged) {
+            if matches!(&ev, AppEvent::DeviceLockChanged | AppEvent::DriveSnapshotUploaded) {
+                store.update(cx, |s, cx| {
+                    s.drive.apply(rt.service.drive_status());
+                    if matches!(&ev, AppEvent::DriveSnapshotUploaded) {
+                        s.drive.snapshot_revision = s.drive.snapshot_revision.wrapping_add(1);
+                    }
+                    cx.notify();
+                });
                 cx.update(|cx| crate::update_tray(cx));
             }
             let mut should_refresh = false;
@@ -298,7 +302,7 @@ pub fn subscribe_store_events(store: Entity<AppStore>, cx: &mut App) {
                 | AppEvent::ResearchTaskUpdated { .. }
                 | AppEvent::ResearchReportSubmitted { .. }
                 | AppEvent::RunStatusReported { .. }
-                | AppEvent::GoogleDriveConnected { .. } => {
+                | AppEvent::DriveSnapshotUploaded => {
                     should_refresh = true;
                 }
                 _ => {}
@@ -439,71 +443,6 @@ pub fn dispatch_dxm_sync(store: Entity<AppStore>, cx: &mut App) {
                 Err(e) => {
                     store.update(cx, |s, cx| {
                         s.show_toast(format!("店小秘同步失败：{e}"), true, false);
-                        cx.notify();
-                    });
-                }
-            });
-        }
-    })
-    .detach();
-}
-
-pub fn dispatch_drive_backup(store: Entity<AppStore>, cx: &mut App) {
-    let Some(rt) = GlobalRuntime::active(cx) else { return; };
-    let tokio = cx.global::<TokioBridge>().clone();
-    let rx = tokio.spawn_for_ui(async move { run_drive_snapshot_backup(&rt, "manual").await });
-
-    cx.spawn(async move |cx| {
-        if let Ok(res) = rx.await {
-            cx.update(|cx| match res {
-                Ok(_) => {
-                    store.update(cx, |s, cx| {
-                        s.show_toast("Google Drive 快照备份成功", false, false);
-                        cx.notify();
-                    });
-                    refresh_store(store, cx);
-                }
-                Err(e) => {
-                    store.update(cx, |s, cx| {
-                        s.show_toast(format!("云端备份失败：{e}"), true, false);
-                        cx.notify();
-                    });
-                }
-            });
-        }
-    })
-    .detach();
-}
-
-pub fn dispatch_takeover_lock(store: Entity<AppStore>, cx: &mut App) {
-    let Some(rt) = GlobalRuntime::active(cx) else { return; };
-    let tokio = cx.global::<TokioBridge>().clone();
-    let retry = rt.service.drive_unverified();
-    let rx = tokio.spawn_for_ui(async move {
-        if retry {
-            crate::runtime::background::check_drive_lock(&rt, false).await;
-            if let Some(lock) = rt.service.get_read_only_lock().filter(|l| l.device_id.is_empty()) {
-                anyhow::bail!("{}", lock.hostname);
-            }
-            Ok(())
-        } else {
-            takeover_device_lock(&rt).await
-        }
-    });
-
-    cx.spawn(async move |cx| {
-        if let Ok(res) = rx.await {
-            cx.update(|cx| match res {
-                Ok(()) => {
-                    store.update(cx, |s, cx| {
-                        s.show_toast(if retry {"已更新设备状态"} else {"设备接管请求已完成"}, false, false);
-                        cx.notify();
-                    });
-                    refresh_store(store, cx);
-                }
-                Err(e) => {
-                    store.update(cx, |s, cx| {
-                        s.show_toast(format!("设备状态更新失败：{e}"), true, false);
                         cx.notify();
                     });
                 }

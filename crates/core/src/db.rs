@@ -96,6 +96,19 @@ impl Database {
         &self.pool
     }
 
+    /// Close all SQLite handles before moving or reopening a workspace.
+    /// SQLx 0.8 can return from close while a connection is still being
+    /// returned, especially if the pool also had idle connections.
+    pub async fn close(&self) {
+        self.pool.close().await;
+        while self.pool.size() != 0 {
+            // Acquisitions are disabled. Let pending releases run and drain
+            // any connections that rejoined the idle queue after the sweep.
+            tokio::time::sleep(Duration::from_millis(1)).await;
+            self.pool.close().await;
+        }
+    }
+
     pub fn path(&self) -> Option<&Path> {
         self.db_path.as_deref()
     }
@@ -227,6 +240,56 @@ async fn reconcile_eol_migration_checksums(
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[tokio::test]
+    async fn closing_a_workspace_drains_a_connection_returned_during_shutdown() {
+        use std::sync::Arc;
+        use tokio::sync::Notify;
+        let returning = Arc::new(Notify::new());
+        let resume = Arc::new(Notify::new());
+        let (started, proceed) = (returning.clone(), resume.clone());
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .after_release(move |_, _| {
+                let (started, proceed) = (started.clone(), proceed.clone());
+                Box::pin(async move {
+                    started.notify_one();
+                    proceed.notified().await;
+                    Ok(true)
+                })
+            })
+            .connect_lazy("sqlite::memory:").unwrap();
+        let db = Database { pool, db_path: None };
+        tokio::time::timeout(Duration::from_secs(5), async {
+            drop(db.pool().acquire().await.unwrap());
+            returning.notified().await;
+            tokio::join!(biased; db.close(), async {
+                assert!(db.pool().is_closed());
+                resume.notify_one();
+            });
+        }).await.unwrap();
+        assert_eq!(db.pool().size(), 0);
+        assert!(db.pool().acquire().await.is_err());
+    }
+
+    #[tokio::test]
+    async fn closing_an_idle_connection_also_waits_for_active_queries() {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(2)
+            .connect_lazy("sqlite::memory:").unwrap();
+        let db = Database { pool, db_path: None };
+        let active = db.pool().acquire().await.unwrap();
+        let mut idle = db.pool().acquire().await.unwrap();
+        idle.return_to_pool().await;
+        assert_eq!(db.pool().num_idle(), 1);
+        let close = db.close();
+        tokio::pin!(close);
+        assert!(tokio::time::timeout(Duration::from_millis(50), &mut close).await.is_err());
+        assert!(db.pool().is_closed());
+        drop(active);
+        tokio::time::timeout(Duration::from_secs(5), close).await.unwrap();
+        assert_eq!(db.pool().size(), 0);
+    }
 
     #[tokio::test]
     async fn test_snapshot_and_restore_roundtrip() {

@@ -150,12 +150,13 @@ async fn test_read_only_device_lock_blocks_writes() {
     let service = AppService::new(db, secrets, None,
         ozon_sel_core::session::Session::until(chrono::DateTime::<chrono::Utc>::MAX_UTC));
 
-    service.set_read_only_lock(Some(DeviceLockInfo {
+    use ozon_sel_core::service::DriveStatus;
+    service.set_drive_status(DriveStatus::checked(Some(DeviceLockInfo {
         device_id: "dev_other".to_string(),
         hostname: "OTHER-PC".to_string(),
-        heartbeat_at: "2026-12-15T00:00:00Z".to_string(),
+        heartbeat_at: chrono::Utc::now().to_rfc3339(),
         is_other_device: true,
-    }));
+    }), chrono::Utc::now(), None));
 
     let err = service
         .save_seerfar_credential(SeerfarCredential {
@@ -171,7 +172,7 @@ async fn test_read_only_device_lock_blocks_writes() {
     );
 
     // Releasing the foreign lock restores write access
-    service.set_read_only_lock(None);
+    service.set_drive_status(DriveStatus::default());
     service
         .save_seerfar_credential(SeerfarCredential {
             username: "u".to_string(),

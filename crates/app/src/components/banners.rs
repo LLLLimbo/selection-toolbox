@@ -1,5 +1,6 @@
 use crate::state::navigation::{NavTab, SettingsSection};
-use crate::state::store::{dispatch_takeover_lock, AppStore};
+use crate::state::drive::{dispatch, Action as DriveAction};
+use crate::state::store::AppStore;
 use crate::state::theme::Palette;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{h_flex, Icon, StyledExt as _};
@@ -12,52 +13,60 @@ pub fn render_top_banners(
 ) -> Option<AnyElement> {
     let state = store.read(cx);
 
-    // 1. Multi-device read-only lock banner (highest priority)
-    if let Some(lock) = state.read_only_lock() {
-        let host = lock.hostname.clone();
-        let retry = lock.device_id.is_empty();
-        let store_btn = store.clone();
-        return Some(
-            h_flex()
-                .h(px(38.))
-                .px_4()
-                .justify_between()
-                .items_center()
-                .flex_shrink_0()
-                .bg(pal.soft_tint(pal.accent_amber, 0.16))
-                .border_b_1()
-                .border_color(pal.soft_tint(pal.accent_amber, 0.28))
-                .text_xs()
-                .child(
-                    h_flex()
-                        .gap_2()
-                        .items_center()
-                        .font_semibold()
-                        .child(Icon::new(IconName::Lock).size(px(13.)))
-                        .child(if retry {
-                            format!("暂时只读。{host}")
-                        } else {
-                            format!("只读模式，另一台电脑（{host}）正在使用中")
-                        }),
-                )
-                .child(
-                    div()
-                        .id("btn-takeover-lock")
-                        .px_3()
-                        .py_1()
-                        .rounded_full()
-                        .bg(pal.accent_amber)
-                        .text_color(rgb(0xffffff))
-                        .text_xs()
-                        .font_semibold()
-                        .cursor_pointer()
-                        .on_click(move |_, _, cx| {
-                            dispatch_takeover_lock(store_btn.clone(), cx);
-                        })
-                        .child(if retry { "重新检查云盘" } else { "同步最新数据并切换为本机操作" }),
-                )
-                .into_any_element(),
-        );
+    let drive = &state.drive;
+    let message = if let Some(prompt) = &drive.confirmation {
+        Some(format!("请确认所选 Google 账号（{}）是原备份账号。", prompt.account))
+    } else if drive.authorizing && drive.status.lock != ozon_sel_core::service::DriveLock::Checking {
+        Some("正在授权 Google Drive，请在浏览器中完成操作。".into())
+    } else if drive.checking {
+        Some("正在核验 Google Drive 设备状态…".into())
+    } else if let Some(remote) = drive.status.remote() {
+        Some(format!("当前工作区只读，另一台电脑（{}）正在使用中。", remote.hostname))
+    } else {
+        drive.status.warning().map(|reason| {
+            if drive.status.read_only() { format!("暂时只读。{reason}") } else { reason }
+        })
+    };
+    if let Some(message) = message {
+        let button = |id: &'static str| {
+            div().id(id).px_3().py_1().rounded_full().flex_shrink_0()
+                .bg(pal.accent_amber).text_color(rgb(0x211609))
+                .text_xs().font_semibold().cursor_pointer()
+        };
+        let mut banner = h_flex()
+            .min_h(px(38.)).py_1().px_4().gap_3()
+            .items_center().flex_shrink_0()
+            .bg(pal.soft_tint(pal.accent_amber, 0.16))
+            .border_b_1().border_color(pal.soft_tint(pal.accent_amber, 0.28))
+            .text_xs().font_semibold()
+            .child(Icon::new(IconName::Lock).size(px(13.)))
+            .child(div().flex_1().min_w_0().child(message));
+        if drive.confirmation.is_some() {
+            for (id, label, accept) in [
+                ("cancel-drive-account", "取消", false),
+                ("confirm-drive-account", "确认是原账号", true),
+            ] {
+                let target = store.clone();
+                banner = banner.child(button(id).child(label).on_click(move |_, _, cx| {
+                    target.update(cx, |s, cx| {
+                        if let Some(prompt) = s.drive.confirmation.take() {
+                            let _ = prompt.answer.try_send(accept);
+                        }
+                        cx.notify();
+                    });
+                }));
+            }
+        } else if let Some(action) = drive.action() {
+            let target = store.clone();
+            let label = match action {
+                DriveAction::Authorize => "重新授权 Google Drive",
+                DriveAction::Retry => "重新检查云盘",
+                DriveAction::Takeover => "同步最新数据并切换为本机操作",
+            };
+            banner = banner.child(button("drive-action").child(label)
+                .on_click(move |_, _, cx| dispatch(target.clone(), action, cx)));
+        }
+        return Some(banner.into_any_element());
     }
 
     // 2. Only the active assistant contributes a setup reminder.

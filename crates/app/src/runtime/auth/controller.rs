@@ -230,7 +230,7 @@ impl Controller {
                 };
             }
         }
-        let mut takeover = false;
+        let mut takeover_from: Option<String> = None;
         let mut save = true;
         loop {
             self.publish(LoginState::Opening);
@@ -248,12 +248,12 @@ impl Controller {
             let path = context.database();
             let directory = context.directory().to_owned();
             if !session.active() {
-                db.pool().close().await;
+                db.close().await;
                 return Next::Idle(Some(AuthError::Expired));
             }
             if save {
                 if let Err(err) = self.vault.save(user.refresh.as_ref(), interactive).await {
-                    db.pool().close().await;
+                    db.close().await;
                     self.revoke(provider, user.refresh.as_ref()).await;
                     return self.reject(err).await;
                 }
@@ -268,7 +268,7 @@ impl Controller {
             let links = match links {
                 Ok(links) => std::sync::Arc::new(links),
                 Err(err) => {
-                    db.pool().close().await;
+                    db.close().await;
                     return Next::Idle(Some(workspace_error(err)));
                 }
             };
@@ -284,7 +284,7 @@ impl Controller {
                 send,
             );
             let init = session
-                .run(background::check_drive_lock(&runtime, takeover))
+                .run(background::check_drive_lock(&runtime, takeover_from.as_deref()))
                 .await;
             if init.is_err()
                 || self
@@ -293,7 +293,7 @@ impl Controller {
                     .is_err()
             {
                 session.drain().await;
-                runtime.service.db().pool().close().await;
+                runtime.service.db().close().await;
                 return Next::Idle(Some(AuthError::Expired));
             }
             background::spawn_background_services(runtime.clone());
@@ -302,7 +302,7 @@ impl Controller {
                 account: user.account.clone(),
             });
             let end = self.active(provider, &mut user, &runtime, receive).await;
-            if matches!(end, End::Quit) && runtime.service.ensure_writable().is_ok() {
+            if matches!(end, End::Quit) && runtime.service.drive_status().can_backup() {
                 self.publish(LoginState::Closing);
                 let _ = timeout(
                     Duration::from_secs(12),
@@ -325,7 +325,7 @@ impl Controller {
                 None
             };
             let paused = runtime.service.pause_workspace().await;
-            runtime.service.db().pool().close().await;
+            runtime.service.db().close().await;
             if paused.is_err() {
                 tracing::warn!("工作区未能完整释放调研租约");
             }
@@ -345,7 +345,7 @@ impl Controller {
                 End::Reject(err) => return Next::Idle(Some(clear.unwrap_or(err))),
                 End::Expired => return Next::Idle(Some(AuthError::Expired)),
                 End::Restore(staged) => {
-                    takeover = staged.takeover;
+                    takeover_from = staged.takeover_from.clone();
                     if paused.is_err()
                         || staged
                             .install(&path, &user.owner, context.secrets())

@@ -13,7 +13,7 @@ use gpui_kit::*;
 use login::{LoginScreen, Screen};
 use ozon_sel_core::init_rolling_logging;
 use runtime::auth::{Command, Login, LoginState};
-use runtime::background::{is_read_only, GlobalRuntime};
+use runtime::background::GlobalRuntime;
 use runtime::platform::resolve_data_dir;
 use runtime::tokio_bridge::TokioBridge;
 use runtime::tray::{init_tray, TrayCommand, TrayHandle};
@@ -162,7 +162,7 @@ fn main() {
                         TrayCommand::ShowWindow => cx.update(open_or_focus_main_window),
                         TrayCommand::BackupNow => cx.update(|cx| {
                             if let Some(rt) = GlobalRuntime::active(cx) {
-                                if !is_read_only(&rt.service) {
+                                if rt.service.drive_status().can_backup() {
                                     let store = cx.global::<GlobalAppStore>().0.clone();
                                     dispatch_drive_backup(store, cx);
                                 }
@@ -258,7 +258,7 @@ fn display_state(state: LoginState, bridge: &TokioBridge, cx: &mut App) {
 
 fn update_tray(cx: &App) {
     if let Some(tray) = &cx.global::<GlobalTray>().0 {
-        tray.enable_backup(GlobalRuntime::active(cx).is_some_and(|rt| !is_read_only(&rt.service)));
+        tray.enable_backup(GlobalRuntime::active(cx).is_some_and(|rt| rt.service.drive_status().can_backup()));
     }
 }
 

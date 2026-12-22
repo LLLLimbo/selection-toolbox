@@ -46,16 +46,16 @@ async fn upgrade_includes_a_commit_present_only_in_the_legacy_wal() {
     fs::write(crash.path().join(DB), before).unwrap();
     let wal = format!("{DB}-wal");
     assert!(fs::copy(writer.path().join(&wal), crash.path().join(&wal)).unwrap() > 32);
-    db.pool().close().await;
+    db.close().await;
     let catalog = WorkspaceCatalog::new(crash.path().to_owned(), store);
     let (ctx, migrated) = catalog.open(&owner("a"), None).await.unwrap();
     assert_eq!(title(&migrated).await.as_deref(), Some("only in WAL"));
-    migrated.pool().close().await;
+    migrated.close().await;
     let backup = Database::open(ctx.directory().join("upgrade_backup").join(DB))
         .await
         .unwrap();
     assert_eq!(title(&backup).await.as_deref(), Some("only in WAL"));
-    backup.pool().close().await;
+    backup.close().await;
 }
 
 #[tokio::test]
@@ -70,7 +70,7 @@ async fn missing_keyring_anchor_uses_database_identity_and_ignores_stale_hints()
     })
     .await
     .unwrap();
-    svc.db().pool().close().await;
+    svc.db().close().await;
     store.delete_secret(KEY_SEERFAR).unwrap();
     store.delete_secret(KEY_WORKSPACE_OWNER).unwrap();
     let cat = WorkspaceCatalog::new(tmp.path().to_owned(), store.clone());
@@ -82,7 +82,7 @@ async fn missing_keyring_anchor_uses_database_identity_and_ignores_stale_hints()
     assert!(status
         .iter()
         .all(|c| !c.configured && c.masked_hint.is_none()));
-    service.db().pool().close().await;
+    service.db().close().await;
 }
 
 #[tokio::test]
@@ -101,7 +101,7 @@ async fn corrupt_or_missing_bound_database_never_assigns_orphan_credentials() {
         let cat = WorkspaceCatalog::new(tmp.path().to_owned(), store.clone());
         let (ctx, db) = cat.open(&owner("b"), Some(Binding::New)).await.unwrap();
         assert!(ctx.secrets().get_secret(KEY_SEERFAR).unwrap().is_none());
-        db.pool().close().await;
+        db.close().await;
         assert!(cat.open(&a, Some(Binding::New)).await.is_err());
         assert!(cat.open(&a, Some(Binding::Legacy)).await.is_err());
         assert!(!cat.context(&a).directory().exists());
@@ -121,7 +121,7 @@ async fn damaged_or_swapped_targets_do_not_fall_back_to_an_empty_database() {
     for user in ["a", "b"] {
         let (_, db) = cat.open(&owner(user), Some(Binding::New)).await.unwrap();
         product(&db, user, &[]).await;
-        db.pool().close().await;
+        db.close().await;
         Database::checkpoint_for_restore(db.path().unwrap())
             .await
             .unwrap();
@@ -134,7 +134,7 @@ async fn damaged_or_swapped_targets_do_not_fall_back_to_an_empty_database() {
     }
     let (_, db) = cat.open(&owner("b"), None).await.unwrap();
     assert_eq!(title(&db).await.as_deref(), Some("b"));
-    db.pool().close().await;
+    db.close().await;
 }
 async fn seed(path: &Path, store: Arc<dyn SecretStore>) -> Database {
     owner("a")
@@ -179,7 +179,7 @@ async fn unbound(path: &Path) {
         .execute(db.pool())
         .await
         .unwrap();
-    db.pool().close().await;
+    db.close().await;
 }
 
 #[tokio::test]
@@ -203,7 +203,7 @@ async fn b_signs_in_first_a_keeps_database_images_and_all_connections() {
         &[old.display().to_string(), "../other/image.jpg".into()],
     )
     .await;
-    db.pool().close().await;
+    db.close().await;
     let creds = [
         (KEY_SEERFAR, r#"{"username":"before","password":"fixture"}"#),
         (
@@ -235,7 +235,7 @@ async fn b_signs_in_first_a_keeps_database_images_and_all_connections() {
         assert!(ctx_b.secrets().get_secret(key).is_err());
     }
     product(&db_b, "B", &[]).await;
-    db_b.pool().close().await;
+    db_b.close().await;
     assert!(before == fs::read(root.join(DB)).unwrap());
     assert_eq!(catalog.plan(&a).await.unwrap(), WorkspacePlan::Upgrade);
     let (ctx_a, db_a) = catalog.open(&a, None).await.unwrap();
@@ -294,18 +294,18 @@ async fn b_signs_in_first_a_keeps_database_images_and_all_connections() {
         "drive"
     );
     svc.delete_credential("seerfar").await.unwrap();
-    svc.db().pool().close().await;
+    svc.db().close().await;
     let (_, db) = catalog.open(&b, None).await.unwrap();
     assert_eq!(title(&db).await.as_deref(), Some("B"));
     assert_eq!(
         ctx_b.secrets().get_secret(KEY_SEERFAR).unwrap().as_deref(),
         Some("b")
     );
-    db.pool().close().await;
+    db.close().await;
     let (again, db) = catalog.open(&a, None).await.unwrap();
     assert!(again.secrets().get_secret(KEY_SEERFAR).unwrap().is_none());
     assert_eq!(title(&db).await.as_deref(), Some("A"));
-    db.pool().close().await;
+    db.close().await;
 }
 
 #[tokio::test]
@@ -328,20 +328,21 @@ async fn skip_does_not_claim_then_explicit_import_can_only_replace_empty() {
         if edited {
             product(&db, "new", &[]).await;
         }
-        db.pool().close().await;
+        db.close().await;
+        assert_eq!(db.pool().size(), 0);
         assert_eq!(catalog.can_import(&a).await.unwrap(), !edited);
         let result = catalog.open(&a, Some(Binding::Legacy)).await;
         if edited {
             assert!(result.is_err());
             let (_, db) = catalog.open(&a, None).await.unwrap();
             assert_eq!(title(&db).await.as_deref(), Some("new"));
-            db.pool().close().await;
+            db.close().await;
             let (_, db) = catalog
                 .open(&owner("b"), Some(Binding::Legacy))
                 .await
                 .unwrap();
             assert_eq!(title(&db).await.as_deref(), Some("original"));
-            db.pool().close().await;
+            db.close().await;
         } else {
             let (ctx, db) = result.unwrap();
             assert_eq!(title(&db).await.as_deref(), Some("original"));
@@ -349,7 +350,7 @@ async fn skip_does_not_claim_then_explicit_import_can_only_replace_empty() {
                 ctx.secrets().get_secret(KEY_SEERFAR).unwrap().as_deref(),
                 Some("original")
             );
-            db.pool().close().await;
+            db.close().await;
             assert_eq!(catalog.plan(&owner("b")).await.unwrap(), WorkspacePlan::New);
         }
     }
@@ -404,12 +405,12 @@ async fn retry_before_publication_and_after_commit_never_replays_old_secrets() {
         .execute(db.pool())
         .await
         .unwrap();
-    db.pool().close().await;
+    db.close().await;
     let (ctx, db) = cat.open(&owner("a"), None).await.unwrap();
     assert_eq!(title(&db).await.as_deref(), Some("changed"));
     assert!(ctx.secrets().get_secret(KEY_SEERFAR).unwrap().is_none());
     assert!(vault.get_secret(KEY_SEERFAR).unwrap().is_none());
-    db.pool().close().await;
+    db.close().await;
 }
 
 #[tokio::test]
@@ -420,9 +421,9 @@ async fn a_damaged_journal_cannot_claim_a_workspace_or_lock_an_independent_owner
     unbound(temp.path()).await;
     let (_, db) = cat.open(&owner("b"), Some(Binding::New)).await.unwrap();
     product(&db, "independent", &[]).await;
-    db.pool().close().await;
+    db.close().await;
     let (_, db) = cat.open(&owner("a"), Some(Binding::Legacy)).await.unwrap();
-    db.pool().close().await;
+    db.close().await;
     fs::write(temp.path().join("migration/legacy.json"), "broken").unwrap();
     assert!(cat.open(&owner("a"), None).await.is_err());
     assert!(cat
@@ -431,7 +432,7 @@ async fn a_damaged_journal_cannot_claim_a_workspace_or_lock_an_independent_owner
         .is_err());
     let (_, db) = cat.open(&owner("b"), None).await.unwrap();
     assert_eq!(title(&db).await.as_deref(), Some("independent"));
-    db.pool().close().await;
+    db.close().await;
 }
 
 #[tokio::test]
@@ -442,7 +443,7 @@ async fn a_separately_authorized_assistant_prevents_replacing_a_skipped_workspac
     let cat = WorkspaceCatalog::new(temp.path().to_owned(), vault.clone());
     unbound(temp.path()).await;
     let (_, db) = cat.open(&owner("a"), Some(Binding::New)).await.unwrap();
-    db.pool().close().await;
+    db.close().await;
     let links = Connectors::load(&owner("a"), vault).unwrap();
     links.enable(Assistant::WorkBuddyCn).unwrap();
     assert!(!cat.can_import(&owner("a")).await.unwrap());
@@ -464,7 +465,7 @@ async fn interrupted_keychain_transfer_is_reserved_and_retried_without_replacing
     assert!(cat.open(&owner("b"), Some(Binding::Legacy)).await.is_err());
     let (ctx, b) = cat.open(&owner("b"), Some(Binding::New)).await.unwrap();
     assert!(ctx.secrets().get_secret(KEY_SEERFAR).unwrap().is_none());
-    b.pool().close().await;
+    b.close().await;
     let restart = WorkspaceCatalog::new(tmp.path().to_owned(), vault);
     let (ctx, db) = restart.open(&owner("a"), None).await.unwrap();
     assert_eq!(title(&db).await.as_deref(), Some("original"));
@@ -475,7 +476,7 @@ async fn interrupted_keychain_transfer_is_reserved_and_retried_without_replacing
             .as_deref(),
         Some("g")
     );
-    db.pool().close().await;
+    db.close().await;
     Database::checkpoint_for_restore(&ctx.database())
         .await
         .unwrap();
@@ -534,7 +535,7 @@ async fn same_day_exports_and_image_names_cannot_cross_workspaces() {
         reports.push(first);
         detail.run_date = "../another".into();
         assert!(save(&detail).is_err());
-        db.pool().close().await;
+        db.close().await;
     }
     assert_eq!(reports[0].file_name, reports[1].file_name);
     assert_ne!(reports[0].dir_path, reports[1].dir_path);

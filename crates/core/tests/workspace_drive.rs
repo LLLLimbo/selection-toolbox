@@ -42,6 +42,8 @@ struct Cloud {
     sequence: usize,
     changed: Option<String>,
     ignore_conditions: bool,
+    lose_lock_response: bool,
+    reject_update: bool,
 }
 
 impl Cloud {
@@ -78,6 +80,9 @@ impl Cloud {
             file["createdTime"] = json!("2026-12-10T00:00:00Z");
             file["appProperties"] = header["appProperties"].clone();
             self.insert(file, r.body[body_at..body_end].to_vec());
+            if self.lose_lock_response && header["appProperties"]["ostType"] == "lock" {
+                return ResponseTemplate::new(503);
+            }
             return ok().set_body_json(json!({"id":id}));
         }
         if path == "/files" {
@@ -121,7 +126,14 @@ impl Cloud {
         }
         if r.method.as_str() == "PATCH" {
             if q("uploadType") == "media" {
+                assert_eq!(r.headers["if-match"], "\"v8\"");
+                if self.reject_update {
+                    return ResponseTemplate::new(412);
+                }
                 bytes.clone_from(&r.body);
+                if self.lose_lock_response {
+                    return ResponseTemplate::new(503);
+                }
             } else {
                 assert_eq!(r.headers["if-match"], "\"v8\"");
                 file["appProperties"] = r.body_json::<Value>().unwrap()["appProperties"].clone();
@@ -259,24 +271,31 @@ async fn locks_refresh_and_transfer_only_within_one_workspace() {
     let b = drive(&server, "B");
     for (client, id) in [(&a, "a1"), (&b, "b1"), (&a, "a1")] {
         assert!(client
-            .acquire_device_lock("token", id, id, false)
+            .acquire_device_lock("token", id, id, None)
             .await
             .unwrap()
             .is_none());
     }
     assert_eq!(
-        a.acquire_device_lock("token", "a2", "a2", false)
+        a.acquire_device_lock("token", "a2", "a2", None)
             .await
             .unwrap()
             .unwrap()
             .device_id,
         "a1"
     );
-    a.acquire_device_lock("token", "a2", "a2", true)
+    // An old takeover action cannot evict a different device.
+    let still_owned = a
+        .acquire_device_lock("token", "a2", "a2", Some("stale-device"))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(still_owned.device_id, "a1");
+    a.acquire_device_lock("token", "a2", "a2", Some("a1"))
         .await
         .unwrap();
     assert_eq!(
-        a.acquire_device_lock("token", "a1", "a1", false)
+        a.acquire_device_lock("token", "a1", "a1", None)
             .await
             .unwrap()
             .unwrap()
@@ -284,7 +303,7 @@ async fn locks_refresh_and_transfer_only_within_one_workspace() {
         "a2"
     );
     assert_eq!(
-        b.acquire_device_lock("token", "b2", "b2", false)
+        b.acquire_device_lock("token", "b2", "b2", None)
             .await
             .unwrap()
             .unwrap()
@@ -299,15 +318,83 @@ async fn locks_refresh_and_transfer_only_within_one_workspace() {
     );
     for client in [a, b] {
         let err = client
-            .acquire_device_lock("token", "new", "new", true)
+            .acquire_device_lock("token", "new", "new", Some("a1"))
             .await
             .unwrap_err();
         assert!(!err.to_string().contains("private"));
+        assert_eq!(err.code(), "DRIVE_LEGACY_LOCK");
     }
     assert_eq!(
         state.lock().unwrap().files["old"].1,
         serde_json::to_vec(&old).unwrap()
     );
+}
+
+#[tokio::test]
+async fn uncertain_writes_are_confirmed_by_readback_and_conflicts_never_overwrite() {
+    let (server, state) = setup(Cloud {
+        lose_lock_response: true,
+        ..Cloud::default()
+    })
+    .await;
+    let client = drive(&server, "A");
+    for _ in 0..2 {
+        assert!(client
+            .acquire_device_lock("fixture", "a1", "one", None)
+            .await
+            .unwrap()
+            .is_none());
+    }
+    state.lock().unwrap().reject_update = true;
+    let err = client
+        .acquire_device_lock("fixture", "a2", "two", Some("a1"))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), "DRIVE_LOCK_INVALID");
+    let current = client
+        .acquire_device_lock("fixture", "a2", "two", None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(current.device_id, "a1");
+    let requests = server.received_requests().await.unwrap();
+    for (method, expected) in [("POST", 1), ("PATCH", 2)] {
+        assert_eq!(
+            requests
+                .iter()
+                .filter(|r| r.method.as_str() == method)
+                .count(),
+            expected
+        );
+    }
+    assert_eq!(state.lock().unwrap().files.len(), 1);
+}
+
+#[tokio::test]
+async fn malformed_and_duplicate_locks_fail_closed_even_with_takeover() {
+    let (server, state) = setup(Cloud::default()).await;
+    let client = drive(&server, "A");
+    client
+        .acquire_device_lock("fixture", "a1", "one", None)
+        .await
+        .unwrap();
+    let (mut file, bytes) = state.lock().unwrap().files["new-1"].clone();
+    state
+        .lock()
+        .unwrap()
+        .insert(file.clone(), b"malformed".to_vec());
+    let check = || client.acquire_device_lock("fixture", "a2", "two", Some("a1"));
+    assert_eq!(check().await.unwrap_err().code(), "DRIVE_LOCK_INVALID");
+    state.lock().unwrap().insert(file.clone(), bytes.clone());
+    file["id"] = json!("duplicate");
+    state.lock().unwrap().insert(file, bytes);
+    assert_eq!(check().await.unwrap_err().code(), "DRIVE_LOCK_INVALID");
+    assert!(server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .all(|req| req.method.as_str() != "PATCH"));
 }
 
 async fn snapshot_bytes(user: Option<&str>) -> Vec<u8> {
@@ -343,7 +430,7 @@ async fn snapshot_bytes(user: Option<&str>) -> Vec<u8> {
     };
     let path = dir.path().join("snap.zst");
     db.create_compressed_snapshot(&path).await.unwrap();
-    db.pool().close().await;
+    db.close().await;
     std::fs::read(path).unwrap()
 }
 

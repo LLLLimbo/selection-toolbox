@@ -28,6 +28,32 @@ async fn switch(service: &AppService, assistant: Assistant) {
 }
 
 #[tokio::test]
+async fn drive_recovery_gates_mcp_writes_without_implying_a_remote_device() {
+    use ozon_sel_core::{drive::DriveIssue, service::DriveStatus};
+    let service = service().await;
+    let caller = Assistant::Antigravity.stdio_caller();
+    for issue in [DriveIssue::GrantExpired, DriveIssue::Timeout, DriveIssue::Keyring] {
+        service.set_drive_status(DriveStatus::default().failed(issue));
+        assert!(service.get_read_only_lock().is_none());
+        let health = service.get_system_health().await.unwrap();
+        assert!(health.warnings.contains(&issue.to_string()));
+        assert_eq!(dispatch_tool(&service, "ping", json!({}), caller).await["ok"], true);
+        for (tool, args) in [
+            ("acquire_session_lock", json!({"holder":"probe"})),
+            ("save_snapshots", json!({"run_date":"2026-12-14", "items":[]})),
+            ("claim_research_task", json!({"worker_id":"probe"})),
+            ("report_run_status", json!({"run_type":"daily", "run_date":"2026-12-14", "status":"ok"})),
+        ] {
+            let response = dispatch_tool(&service, tool, args, caller).await;
+            assert_eq!(response["error"]["code"], "READ_ONLY", "{tool}");
+        }
+    }
+    service.set_drive_status(DriveStatus::checked(None, chrono::Utc::now(), None));
+    let lock = dispatch_tool(&service, "acquire_session_lock", json!({"holder":"probe"}), caller).await;
+    assert_eq!(lock["acquired"], true);
+}
+
+#[tokio::test]
 async fn only_selected_assistant_can_use_tools_and_switches_are_durable() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("routing.db");

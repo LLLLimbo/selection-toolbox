@@ -1,6 +1,9 @@
 //! Never replace a live pool's file. Download and validate in a private sibling
 //! directory, then hand ownership to the login controller for a quiescent swap.
-use super::background::{ensure_fresh_drive_cred, AppRuntime};
+use super::{
+    background::AppRuntime,
+    drive::{access, check_drive_lock, Access},
+};
 use ozon_sel_core::{
     credentials::SecretStore,
     db::Database,
@@ -20,7 +23,7 @@ mod tests;
 
 pub struct Staged {
     dir: TempDir,
-    pub takeover: bool,
+    pub takeover_from: Option<String>,
 }
 
 impl Staged {
@@ -64,12 +67,12 @@ impl Staged {
 async fn stage(
     state: &AppRuntime,
     file_id: &str,
-    token: &str,
-    takeover: bool,
+    token: &Access<'_>,
+    takeover_from: Option<String>,
 ) -> anyhow::Result<()> {
     let staged = Staged {
         dir: tempfile::tempdir_in(private_dir(&state.data_dir.join("staging"))?)?,
-        takeover,
+        takeover_from,
     };
     let compressed = staged.dir.path().join("snapshot.zst");
     state
@@ -95,7 +98,16 @@ async fn stage(
 
 fn publish(state: &AppRuntime, staged: Staged) -> anyhow::Result<()> {
     state.service.session().check()?;
-    if !staged.takeover {
+    if let Some(expected) = &staged.takeover_from {
+        if !state
+            .service
+            .drive_status()
+            .remote()
+            .is_some_and(|device| device.device_id == *expected)
+        {
+            anyhow::bail!("云盘设备状态已变更，请重新检查。");
+        }
+    } else {
         state.service.ensure_writable()?;
     }
     state
@@ -107,10 +119,8 @@ fn publish(state: &AppRuntime, staged: Staged) -> anyhow::Result<()> {
 
 pub async fn restore_drive_snapshot(state: &AppRuntime, file_id: &str) -> anyhow::Result<String> {
     state.service.ensure_writable()?;
-    let cred = ensure_fresh_drive_cred(&state.service, &state.drive)
-        .await?
-        .ok_or_else(|| anyhow::anyhow!("Google Drive 未授权"))?;
-    stage(state, file_id, &cred.access_token, false).await?;
+    let token = access(state, true).await?;
+    stage(state, file_id, &token, None).await?;
     Ok("备份已验证，正在重新打开工作区。".into())
 }
 
@@ -120,16 +130,14 @@ pub async fn restore_old_snapshot(
     confirmed: bool,
 ) -> anyhow::Result<String> {
     state.service.ensure_writable()?;
-    let cred = ensure_fresh_drive_cred(&state.service, &state.drive)
-        .await?
-        .ok_or_else(|| anyhow::anyhow!("Google Drive 未授权"))?;
-    state.drive.ensure_legacy_idle(&cred.access_token).await?;
+    let token = access(state, true).await?;
+    state.drive.ensure_legacy_idle(&token).await?;
     let dir = state
         .drive
         .prepare_legacy_restore(
             state.service.session(),
             &state.data_dir,
-            &cred.access_token,
+            &token,
             selected,
             confirmed,
         )
@@ -138,27 +146,37 @@ pub async fn restore_old_snapshot(
         state,
         Staged {
             dir,
-            takeover: false,
+            takeover_from: None,
         },
     )?;
     Ok("备份已验证，正在重新打开工作区。".into())
 }
 
 pub async fn takeover_device_lock(state: &AppRuntime) -> anyhow::Result<()> {
-    let cred = ensure_fresh_drive_cred(&state.service, &state.drive)
-        .await?
-        .ok_or_else(|| anyhow::anyhow!("Google Drive 未授权"))?;
-    state.drive.ensure_legacy_idle(&cred.access_token).await?;
-    let snaps = state.drive.list_snapshots(&cred.access_token).await?;
+    let status = state.service.drive_status();
+    let Some(other) = status.remote() else {
+        anyhow::bail!("未确认其他设备占用，请先重新检查云盘。");
+    };
+    let token = access(state, false).await?;
+    state.drive.ensure_legacy_idle(&token).await?;
+    let snaps = state.drive.list_snapshots(&token).await?;
     if let Some(latest) = snaps.first() {
-        return stage(state, &latest.file_id, &cred.access_token, true).await;
+        return stage(
+            state,
+            &latest.file_id,
+            &token,
+            Some(other.device_id.clone()),
+        )
+        .await;
     }
+    drop(token);
+    let status = check_drive_lock(state, Some(&other.device_id)).await;
     state.service.session().check()?;
-    state
-        .drive
-        .acquire_device_lock(&cred.access_token, &state.device_id, &state.hostname, true)
-        .await?;
-    state.service.session().check()?;
-    state.service.set_read_only_lock(None);
+    if !status.can_backup() {
+        anyhow::bail!(
+            "{}",
+            status.warning().unwrap_or_else(|| "未能接管设备。".into())
+        );
+    }
     Ok(())
 }

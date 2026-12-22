@@ -11,7 +11,7 @@ impl AppService {
     /// return only this runtime's live leases to the queue without a failed attempt.
     pub async fn pause_workspace(&self) -> CoreResult<()> {
         self.session.drain().await;
-        if self.get_read_only_lock().is_some_and(|lock| lock.is_other_device) {
+        if self.drive_status().read_only() {
             return Ok(());
         }
         let mut tx = self.db.pool().begin_with("BEGIN IMMEDIATE").await?;

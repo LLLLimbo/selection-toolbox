@@ -1,9 +1,10 @@
 //! Manual recovery of snapshots made before account-scoped Drive metadata.
 //! No normal listing, takeover or retention path calls this code.
 use super::{
+    request::authorized,
     snapshots::{entry, parse_name},
-    storage::{send, untagged},
-    DriveSnapshotEntry, GoogleDriveClient,
+    storage::untagged,
+    DriveSnapshotEntry, DriveStage, DriveToken, GoogleDriveClient,
 };
 use crate::{
     db::Database,
@@ -31,7 +32,7 @@ impl GoogleDriveClient {
         &self,
         session: &Session,
         root: &Path,
-        token: &str,
+        token: &(impl DriveToken + ?Sized),
         file: &Value,
     ) -> CoreResult<(TempDir, bool)> {
         session.check()?;
@@ -62,7 +63,7 @@ impl GoogleDriveClient {
         &self,
         session: &Session,
         root: &Path,
-        token: &str,
+        token: &(impl DriveToken + ?Sized),
     ) -> CoreResult<Vec<DriveSnapshotEntry>> {
         let files = self
             .list_files(token, "name contains 'ozon_snapshot_'")
@@ -73,8 +74,10 @@ impl GoogleDriveClient {
             let Some(kind) = self.legacy_kind(&file) else {
                 continue;
             };
-            let Ok((_, legacy)) = self.inspect_old(session, root, token, &file).await else {
-                continue;
+            let legacy = match self.inspect_old(session, root, token, &file).await {
+                Ok((_, legacy)) => legacy,
+                Err(err @ (CoreError::Drive(_) | CoreError::AuthRequired)) => return Err(err),
+                Err(_) => continue,
             };
             list.push(entry(&file, kind, true, legacy && untagged(&file))?);
         }
@@ -86,7 +89,7 @@ impl GoogleDriveClient {
         &self,
         session: &Session,
         root: &Path,
-        token: &str,
+        token: &(impl DriveToken + ?Sized),
         selected: &DriveSnapshotEntry,
         confirmed: bool,
     ) -> CoreResult<TempDir> {
@@ -115,18 +118,11 @@ impl GoogleDriveClient {
             // Refuse providers which ignore preconditions. Never try an
             // unconditional update after a concurrent claim or a lost response.
             let url = self.file_url(id)?;
-            let probe = self
-                .http
-                .get(&url)
-                .bearer_auth(token)
-                .query(&[("fields", "id")])
-                .header(
-                    header::IF_MATCH,
-                    format!("\"{}\"", uuid::Uuid::new_v4().simple()),
-                )
-                .send()
-                .await
-                .map_err(|_| cannot_claim())?;
+            let probe = self.http.get(&url).query(&[("fields", "id")]).header(
+                header::IF_MATCH,
+                format!("\"{}\"", uuid::Uuid::new_v4().simple()),
+            );
+            let probe = authorized(probe, token, DriveStage::ClaimProbe).await?;
             if probe.status() != reqwest::StatusCode::PRECONDITION_FAILED {
                 return Err(cannot_claim());
             }
@@ -134,10 +130,9 @@ impl GoogleDriveClient {
             let request = self
                 .http
                 .patch(url)
-                .bearer_auth(token)
                 .header(header::IF_MATCH, tag)
                 .json(&json!({"appProperties": self.properties("legacy", &selected.kind)}));
-            send(request).await.map_err(|_| cannot_claim())?;
+            authorized(request, token, DriveStage::Claim).await?;
             let (claimed, _) = self.metadata(token, id).await?;
             if !self.owns(&claimed, "legacy") || self.legacy_kind(&claimed) != Some(&selected.kind)
             {

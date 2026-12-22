@@ -28,7 +28,7 @@ async fn legacy(path: &Path) {
         .execute(db.pool())
         .await
         .unwrap();
-    db.pool().close().await;
+    db.close().await;
     // Establish a stable byte-for-byte baseline after the fixture's own WAL
     // writes, before the read-only ownership checks start.
     Database::checkpoint_for_restore(path).await.unwrap();
@@ -66,7 +66,7 @@ async fn legacy_consent_is_explicit_and_stable_across_restarts() {
         .unwrap();
     assert_eq!(digest, owner().digest());
     assert_eq!(digest.len(), 64);
-    db.pool().close().await;
+    db.close().await;
     assert_eq!(
         owner().probe(&path, store.clone()).await.unwrap(),
         Binding::Matched
@@ -134,14 +134,14 @@ async fn interrupted_bind_only_allows_original_principal() {
         .await
         .is_err());
     assert!(!path.exists());
-    Database::open(&path).await.unwrap().pool().close().await;
+    Database::open(&path).await.unwrap().close().await;
     assert!(other().open(&path, store.clone(), None).await.is_err());
     let db = owner().open(&path, store.clone(), None).await.unwrap();
     sqlx::query("DELETE FROM workspace_owner")
         .execute(db.pool())
         .await
         .unwrap();
-    db.pool().close().await;
+    db.close().await;
     for marker in [Some("corrupt"), None] {
         if let Some(value) = marker {
             store.set_secret(KEY_WORKSPACE_OWNER, value).unwrap();

@@ -114,7 +114,9 @@ pub fn render_credentials_section(
     let gd = creds.iter().find(|c| c.system == "google_drive");
     let sf_ok = sf.map(|c| c.configured).unwrap_or(false);
     let dxm_ok = dxm.map(|c| c.configured).unwrap_or(false);
-    let gd_ok = gd.map(|c| c.configured).unwrap_or(false);
+    let drive = view.store.read(cx).drive.clone();
+    let gd_ok = drive.status.can_backup();
+    let can_connect = !drive.busy() && drive.status.remote().is_none() && !drive.backing_up;
 
     v_flex()
         .w_full()
@@ -212,10 +214,9 @@ pub fn render_credentials_section(
                         .child(div().text_size(px(14.)).font_semibold().child("3. Google Drive 云端持久化"))
                         .child(status_pill(
                             gd_ok,
-                            if gd_ok {
-                                format!("已授权 ({})", gd.and_then(|c| c.masked_hint.as_deref()).unwrap_or("Google"))
-                            } else {
-                                "未授权".into()
+                            match gd.and_then(|c| c.masked_hint.as_deref()) {
+                                Some(hint) if gd_ok => format!("{} ({hint})", drive.label()),
+                                _ => drive.label().to_string(),
                             },
                             pal,
                         )),
@@ -225,13 +226,13 @@ pub fn render_credentials_section(
                 ))
                 .child(
                     h_flex().gap_2()
-                        .child(
+                        .when(can_connect, |row| row.child(
                             div().id("gd-connect").px_4().py_2().rounded_xl().bg(pal.accent_emerald).text_color(rgb(0xffffff))
                                 .text_size(px(12.5)).font_semibold().cursor_pointer().hover(|s| s.opacity(0.88))
-                                .on_click(cx.listener(|this, _, _, cx| this.connect_google_drive(cx)))
-                                .child(if gd_ok { "重新授权 Google Drive" } else { "授权 Google Drive" }),
-                        )
-                        .when(gd_ok, |el| {
+                                .on_click(cx.listener(|this, _, _, cx| crate::state::drive::authorize(this.store.clone(), cx)))
+                                .child(if drive.linked() { "重新授权 Google Drive" } else { "授权 Google Drive" }),
+                        ))
+                        .when(gd_ok && can_connect, |el| {
                             el.child(
                                 div().id("gd-del").px_3p5().py_2().rounded_xl().bg(pal.pill_bg).border_1().border_color(pal.border_subtle)
                                     .text_xs().text_color(pal.text_secondary).cursor_pointer().hover({ let h = pal.pill_hover; move |s| s.bg(h) })
@@ -248,6 +249,8 @@ pub fn render_cloud_section(
     pal: &Palette,
     cx: &mut Context<SettingsView>,
 ) -> Div {
+    let drive = view.store.read(cx).drive.clone();
+    let can_backup = drive.can_backup();
     v_flex()
         .w_full()
         .max_w(px(640.))
@@ -258,31 +261,43 @@ pub fn render_cloud_section(
                 .child(div().text_size(px(18.)).font_semibold().child("Google Drive 快照与恢复"))
                 .child(
                     div().id("gd-backup-now").px_4().py_1p5().rounded_xl().bg(pal.accent_blue).text_color(rgb(0xffffff))
-                        .text_size(px(12.5)).font_semibold().cursor_pointer().hover(|s| s.opacity(0.88))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            dispatch_drive_backup(this.store.clone(), cx);
-                            this.load_drive_snapshots(cx);
-                        }))
-                        .child("立即备份快照"),
+                        .text_size(px(12.5)).font_semibold()
+                        .when(!can_backup, |el| el.opacity(0.5))
+                        .when(can_backup, |el| el.cursor_pointer().hover(|s| s.opacity(0.88))
+                            .on_click(cx.listener(|this, _, _, cx| dispatch_drive_backup(this.store.clone(), cx))))
+                        .child(if drive.backing_up { "正在备份…" } else { "立即备份快照" }),
                 ),
         )
         .child(h_flex().justify_between().items_center().gap_2()
             .child(div().text_xs().text_color(pal.text_secondary).child(if view.old_backups {
                 "仅显示当前账号可用的旧备份。请核对无账号信息的备份来源。"
             } else { "当前账号的备份" }))
-            .child(div().id("gd-old-backups").text_sm().text_color(pal.accent_blue).cursor_pointer()
+            .when(drive.can_list(), |el| el.child(div().id("gd-old-backups").text_sm().text_color(pal.accent_blue).cursor_pointer()
                 .on_click(cx.listener(|this, _, _, cx| this.show_snapshots(!this.old_backups, cx)))
-                .child(if view.old_backups { "返回当前备份" } else { "查找旧版备份" })))
+                .child(if view.old_backups { "返回当前备份" } else { "查找旧版备份" }))))
         .child(
             pal.card()
                 .p_4()
                 .gap_2()
-                .children(if view.snapshots.is_empty() {
+                .children(if !drive.can_list() {
+                    vec![div().py_6().text_sm().text_color(pal.text_secondary)
+                        .child(if drive.linked() || drive.busy() {
+                            "完成云盘状态核验后可查看备份。"
+                        } else { "请先在「平台账号连接」授权 Google Drive。" })
+                        .into_any_element()]
+                } else if let Some(message) = &view.snapshot_error {
+                    vec![h_flex().py_4().gap_3().items_center()
+                        .child(div().flex_1().text_sm().text_color(pal.accent_amber).child(message.clone()))
+                        .child(div().id("retry-drive-list").text_sm().text_color(pal.accent_blue).cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| this.show_snapshots(this.old_backups, cx)))
+                            .child("重新加载"))
+                        .into_any_element()]
+                } else if view.snapshots.is_empty() {
                     vec![div()
                         .py_8().flex().justify_center().text_size(px(13.)).text_color(pal.text_muted)
-                        .child(if view.loading_backups { "正在核验云端备份…" } else if view.old_backups {
+                        .child(if view.loading_backups || view.snapshot_revision != Some(drive.snapshot_revision) { "正在核验云端备份…" } else if view.old_backups {
                             "没有可导入的旧版备份。"
-                        } else { "暂无云端备份（请先在「平台账号连接」完成 Google 云盘授权）。" })
+                        } else { "暂无云端备份。" })
                         .into_any_element()]
                 } else {
                     view.snapshots.iter().enumerate().map(|(i, s)| {
@@ -297,17 +312,17 @@ pub fn render_cloud_section(
                                         .child("旧备份无账号信息。确认来源后，将替换本机数据并绑定到当前账号。")))
                                     .child(div().text_size(px(11.)).text_color(pal.text_muted).child(format!(
                                         "{} · {}",
-                                        s.created_time.chars().take(19).collect::<String>().replace('T', " "),
+                                        crate::state::drive::backup_time(&s.created_time),
                                         s.size_bytes.map(|b| format!("{} KB", b / 1024)).unwrap_or_else(|| "—".into())
                                     ))),
                             )
-                            .child(
+                            .when(can_backup, |el| el.child(
                                 div().id(SharedString::from(format!("snap-rest-{i}"))).px_3().py_1().rounded_lg()
                                     .bg(pal.pill_active).border_1().border_color(pal.border_subtle)
                                     .text_xs().text_color(pal.accent_blue).cursor_pointer()
                                     .on_click(cx.listener(move |this, _, _, cx| this.restore_snapshot(fid.clone(), cx)))
                                     .child(if legacy { "确认导入旧备份" } else { "恢复此快照" }),
-                            )
+                            ))
                             .into_any_element()
                     }).collect()
                 }),

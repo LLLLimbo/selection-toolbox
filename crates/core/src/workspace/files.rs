@@ -59,6 +59,10 @@ fn single_link(path: &Path) -> std::io::Result<bool> {
     if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
         return Err(std::io::Error::last_os_error());
     }
+    if info.nNumberOfLinks == 0 {
+        // The file was unlinked between the metadata and handle checks.
+        return Err(ErrorKind::NotFound.into());
+    }
     Ok(info.nNumberOfLinks == 1 && info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT == 0)
 }
 
@@ -76,21 +80,42 @@ pub fn private_dir(dir: &Path) -> CoreResult<PathBuf> {
     Ok(dir.to_owned())
 }
 
-/// After a successful checkpoint Windows can still briefly retain the
-/// handle of a closing SQLite worker. Never force a close or unlink a WAL.
-pub async fn rename_closed(from: &Path, to: &Path) -> std::io::Result<()> {
-    let mut retries = 0;
+// A closing SQLite worker can outlive a checkpoint on Windows. Directory
+// renames can report access denied (5) as well as a sharing violation (32/33).
+// The delays total 310 ms. Never force a close or unlink a WAL.
+async fn after_close<T, E>(
+    mut operation: impl FnMut() -> Result<T, E>,
+    retry: impl Fn(&E) -> bool,
+) -> Result<T, E> {
+    let mut retries = 0u32;
     loop {
-        match fs::rename(from, to) {
-            Err(e)
-                if cfg!(windows) && matches!(e.raw_os_error(), Some(32 | 33)) && retries < 10 =>
-            {
+        match operation() {
+            Err(e) if cfg!(windows) && retries < 5 && retry(&e) => {
+                let delay = 10 << retries;
                 retries += 1;
-                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
             }
             result => return result,
         }
     }
+}
+
+fn busy(err: &std::io::Error) -> bool {
+    matches!(err.raw_os_error(), Some(5 | 32 | 33))
+}
+
+pub async fn rename_closed(from: &Path, to: &Path) -> std::io::Result<()> {
+    after_close(|| fs::rename(from, to), busy).await
+}
+
+/// The WAL or SHM can disappear between symlink_metadata and single_link.
+/// Repeat the entire validation, never accept an unchecked file.
+pub(super) async fn check_closed_db(path: &Path) -> CoreResult<()> {
+    after_close(
+        || check_db(path),
+        |e| matches!(e, CoreError::Io(err) if busy(err) || err.kind() == ErrorKind::NotFound),
+    )
+    .await
 }
 
 pub(crate) fn check_db(path: &Path) -> CoreResult<()> {
@@ -105,9 +130,9 @@ pub(crate) fn check_db(path: &Path) -> CoreResult<()> {
     Ok(())
 }
 
-pub(super) fn validate_workspace(dir: &Path) -> CoreResult<()> {
+pub(super) async fn validate_workspace(dir: &Path) -> CoreResult<()> {
     if check(dir, true)? {
-        check_db(&dir.join(super::catalog::DB))?;
+        check_closed_db(&dir.join(super::catalog::DB)).await?;
         for name in ["images", "staging", "exports", "pre_migration_backups"] {
             check(&dir.join(name), true)?;
         }
@@ -115,4 +140,40 @@ pub(super) fn validate_workspace(dir: &Path) -> CoreResult<()> {
         check(&dir.join("legacy-import"), false)?;
     }
     Ok(())
+}
+
+#[cfg(all(test, windows))]
+#[tokio::test]
+async fn restore_retries_a_closing_handle_but_keeps_both_files_when_blocked() {
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::time::Duration;
+
+    let dir = tempfile::tempdir().unwrap();
+    let staged = dir.path().join("staged.db");
+    let live = dir.path().join("workspace.db");
+    fs::write(&staged, b"replacement").unwrap();
+    fs::write(&live, b"original").unwrap();
+    let hold = || {
+        fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&live)
+            .unwrap()
+    };
+    let handle = hold();
+    let err = tokio::time::timeout(Duration::from_secs(3), rename_closed(&staged, &live))
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert!(matches!(err.raw_os_error(), Some(5 | 32 | 33)));
+    drop(handle);
+    assert_eq!(fs::read(&staged).unwrap(), b"replacement");
+    assert_eq!(fs::read(&live).unwrap(), b"original");
+    let handle = hold();
+    let (result, ()) = tokio::join!(rename_closed(&staged, &live), async {
+        tokio::time::sleep(Duration::from_millis(40)).await;
+        drop(handle);
+    });
+    result.unwrap();
+    assert_eq!(fs::read(&live).unwrap(), b"replacement");
 }

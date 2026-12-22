@@ -79,7 +79,7 @@ impl Fixture {
         .execute(db.pool())
         .await
         .unwrap();
-        db.pool().close().await;
+        db.close().await;
         Database::checkpoint_for_restore(&path).await.unwrap();
     }
 

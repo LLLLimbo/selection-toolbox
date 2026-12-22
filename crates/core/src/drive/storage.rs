@@ -1,24 +1,15 @@
-use super::{GoogleDriveClient, ENVIRONMENT};
+use super::{
+    request::authorized, DriveError, DriveStage, DriveToken, GoogleDriveClient, ENVIRONMENT,
+};
 use crate::error::{CoreError, CoreResult};
-use reqwest::{header, RequestBuilder, Response};
+use reqwest::{header, Response};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 
 const FIELDS: &str = "id,name,spaces,trashed,createdTime,size,appProperties,version";
 
 pub(super) fn unavailable() -> CoreError {
-    CoreError::ExternalApi {
-        code: "DRIVE_STORAGE".into(),
-        message: "无法核实云盘文件，请检查网络和云盘授权后重试。".into(),
-    }
-}
-
-pub(super) async fn send(request: RequestBuilder) -> CoreResult<Response> {
-    request
-        .send()
-        .await
-        .and_then(Response::error_for_status)
-        .map_err(|_| unavailable())
+    DriveError::invalid(DriveStage::Metadata)
 }
 
 pub(super) fn valid_id(id: &str) -> bool {
@@ -77,30 +68,34 @@ impl GoogleDriveClient {
 
     /// Filter metadata again at each caller. Never interpret a partial page as
     /// proof that a lock or a backup is absent.
-    pub(super) async fn list_files(&self, token: &str, query: &str) -> CoreResult<Vec<Value>> {
+    pub(super) async fn list_files(
+        &self,
+        token: &(impl DriveToken + ?Sized),
+        query: &str,
+    ) -> CoreResult<Vec<Value>> {
         let mut seen = HashSet::new();
         let mut ids = HashSet::new();
         let mut next = String::new();
         let mut files = Vec::new();
         loop {
-            let mut req = self
-                .http
-                .get(format!("{}/files", self.api_base))
-                .bearer_auth(token)
-                .query(&[
-                    ("spaces", "appDataFolder"),
-                    ("q", &format!("({query}) and trashed = false")),
-                    (
-                        "fields",
-                        &format!("nextPageToken,incompleteSearch,files({FIELDS})"),
-                    ),
-                    ("orderBy", "createdTime desc"),
-                    ("pageSize", "100"),
-                ]);
+            let mut req = self.http.get(format!("{}/files", self.api_base)).query(&[
+                ("spaces", "appDataFolder"),
+                ("q", &format!("({query}) and trashed = false")),
+                (
+                    "fields",
+                    &format!("nextPageToken,incompleteSearch,files({FIELDS})"),
+                ),
+                ("orderBy", "createdTime desc"),
+                ("pageSize", "100"),
+            ]);
             if !next.is_empty() {
                 req = req.query(&[("pageToken", &next)]);
             }
-            let page: Value = send(req).await?.json().await.map_err(|_| unavailable())?;
+            let page: Value = authorized(req, token, DriveStage::List)
+                .await?
+                .json()
+                .await
+                .map_err(|_| DriveError::invalid(DriveStage::List))?;
             if page["incompleteSearch"] == true {
                 return Err(unavailable());
             }
@@ -128,15 +123,14 @@ impl GoogleDriveClient {
 
     pub(super) async fn metadata(
         &self,
-        token: &str,
+        token: &(impl DriveToken + ?Sized),
         id: &str,
     ) -> CoreResult<(Value, Option<header::HeaderValue>)> {
         let req = self
             .http
             .get(self.file_url(id)?)
-            .bearer_auth(token)
             .query(&[("fields", FIELDS)]);
-        let res = send(req).await?;
+        let res = authorized(req, token, DriveStage::Metadata).await?;
         let etag = res.headers().get(header::ETAG).cloned();
         let file: Value = res.json().await.map_err(|_| unavailable())?;
         if file_id(&file)? != id || !in_app_data(&file) {
@@ -145,18 +139,21 @@ impl GoogleDriveClient {
         Ok((file, etag))
     }
 
-    pub(super) async fn media(&self, token: &str, file: &Value) -> CoreResult<Response> {
+    pub(super) async fn media(
+        &self,
+        token: &(impl DriveToken + ?Sized),
+        file: &Value,
+    ) -> CoreResult<Response> {
         let req = self
             .http
             .get(self.file_url(file_id(file)?)?)
-            .bearer_auth(token)
             .query(&[("alt", "media")]);
-        send(req).await
+        authorized(req, token, DriveStage::Download).await
     }
 
     pub(super) async fn upload(
         &self,
-        token: &str,
+        token: &(impl DriveToken + ?Sized),
         name: &str,
         properties: Value,
         mime: &str,
@@ -173,13 +170,21 @@ impl GoogleDriveClient {
             .http
             .post(format!("{}/files", self.upload_base))
             .query(&[("uploadType", "multipart"), ("fields", "id")])
-            .bearer_auth(token)
             .header(
                 header::CONTENT_TYPE,
                 format!("multipart/related; boundary={boundary}"),
             )
             .body(body);
-        let file: Value = send(req).await?.json().await.map_err(|_| unavailable())?;
+        let stage = if properties["ostType"] == "lock" {
+            DriveStage::LockWrite
+        } else {
+            DriveStage::Upload
+        };
+        let file: Value = authorized(req, token, stage)
+            .await?
+            .json()
+            .await
+            .map_err(|_| DriveError::invalid(stage))?;
         Ok(file_id(&file)?.to_owned())
     }
 }

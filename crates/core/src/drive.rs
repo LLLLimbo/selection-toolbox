@@ -3,8 +3,11 @@ use crate::credentials::GoogleDriveCredential;
 use crate::error::{CoreError, CoreResult};
 mod legacy;
 mod locks;
+mod request;
 mod snapshots;
 mod storage;
+pub(crate) use locks::TTL as LOCK_TTL_MINUTES;
+pub use request::{DriveError, DriveIssue, DriveStage, DriveToken};
 
 use crate::workspace::Owner;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -27,7 +30,7 @@ const ENVIRONMENT: &str = if cfg!(debug_assertions) {
     "prod"
 };
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone)]
 pub struct PkceChallenge {
     pub code_verifier: String,
     pub code_challenge: String,
@@ -54,6 +57,7 @@ pub struct GoogleDriveClient {
     api_base: String,
     upload_base: String,
     token_endpoint: String,
+    profile_endpoint: String,
 }
 
 impl GoogleDriveClient {
@@ -68,6 +72,7 @@ impl GoogleDriveClient {
             api_base: DRIVE_API_BASE.to_string(),
             upload_base: DRIVE_UPLOAD_BASE.to_string(),
             token_endpoint: GOOGLE_TOKEN_ENDPOINT.to_string(),
+            profile_endpoint: "https://www.googleapis.com/oauth2/v2/userinfo".into(),
         }
     }
 
@@ -80,6 +85,7 @@ impl GoogleDriveClient {
         Self {
             owner: owner.clone(),
             http: Client::new(),
+            profile_endpoint: format!("{api_base}/userinfo"),
             api_base,
             upload_base,
             token_endpoint,
@@ -155,69 +161,56 @@ impl GoogleDriveClient {
             }
         }
 
-        let resp = self
-            .http
-            .post(&self.token_endpoint)
-            .form(&params)
-            .send()
-            .await
-            .map_err(|e| CoreError::ExternalApi {
-                code: "DRIVE_OAUTH".to_string(),
-                message: e.to_string(),
-            })?;
-
-        let status = resp.status();
-        let body: Value = resp.json().await.map_err(|e| CoreError::ExternalApi {
-            code: "DRIVE_OAUTH".to_string(),
-            message: e.to_string(),
-        })?;
-
-        if !status.is_success() {
-            return Err(CoreError::ExternalApi {
-                code: body["error"].as_str().unwrap_or("oauth_error").to_string(),
-                message: body["error_description"]
-                    .as_str()
-                    .unwrap_or("OAuth token exchange failed")
-                    .to_string(),
-            });
-        }
-
-        let access_token = body["access_token"]
-            .as_str()
-            .ok_or_else(|| CoreError::ExternalApi {
-                code: "DRIVE_OAUTH".to_string(),
-                message: "Missing access_token".to_string(),
-            })?
-            .to_string();
-        let refresh_token = body["refresh_token"].as_str().unwrap_or("").to_string();
-        let expires_in = body["expires_in"].as_i64().unwrap_or(3600);
-        let expires_at = (Utc::now() + Duration::seconds(expires_in)).to_rfc3339();
-        let account_email = self.fetch_user_email(&access_token).await;
-
+        let stage = DriveStage::Exchange;
+        let body = self.token_response(params, stage).await?;
+        let refresh_token = nonempty(&body["refresh_token"])
+            .ok_or_else(|| DriveError::new(stage, DriveIssue::MissingRefresh))?;
+        validate_scope(&body, stage)?;
+        let access_token =
+            nonempty(&body["access_token"]).ok_or_else(|| DriveError::invalid(stage))?;
+        let expires_at = access_expiry(&body, stage)?;
+        let refresh_token_expires_at = expiry(&body["refresh_token_expires_in"], stage)?;
+        let (account_id, account_email) = self.profile(access_token).await?;
         Ok(GoogleDriveCredential {
-            client_id: client_id.to_string(),
-            client_secret: client_secret.map(|s| s.to_string()),
-            access_token,
-            refresh_token,
-            expires_at: Some(expires_at),
-            account_email,
+            client_id: client_id.into(),
+            client_secret: client_secret.map(str::to_owned),
+            access_token: access_token.into(),
+            refresh_token: refresh_token.into(),
+            expires_at,
+            refresh_token_expires_at,
+            account_email: Some(account_email),
+            account_id: Some(account_id),
+            reauthorization_required: false,
         })
     }
 
-    /// Best-effort fetch of signed-in Google account email for masked UI display.
-    pub async fn fetch_user_email(&self, access_token: &str) -> Option<String> {
-        let resp = self
-            .http
-            .get("https://www.googleapis.com/oauth2/v2/userinfo")
-            .bearer_auth(access_token)
-            .send()
+    async fn token_response(
+        &self,
+        params: Vec<(&str, String)>,
+        stage: DriveStage,
+    ) -> CoreResult<Value> {
+        let req = self.http.post(&self.token_endpoint).form(&params);
+        request::send(req, stage)
+            .await?
+            .json()
             .await
-            .ok()?;
-        if !resp.status().is_success() {
-            return None;
+            .map_err(|_| DriveError::invalid(stage))
+    }
+
+    async fn profile(&self, token: &str) -> CoreResult<(String, String)> {
+        let stage = DriveStage::Profile;
+        let req = self.http.get(&self.profile_endpoint).bearer_auth(token);
+        let body: Value = request::send(req, stage)
+            .await?
+            .json()
+            .await
+            .map_err(|_| DriveError::invalid(stage))?;
+        match (nonempty(&body["id"]), nonempty(&body["email"])) {
+            (Some(id), Some(email)) if body["verified_email"] == true => {
+                Ok((id.into(), email.into()))
+            }
+            _ => Err(DriveError::new(stage, DriveIssue::Identity).into()),
         }
-        let body: Value = resp.json().await.ok()?;
-        body["email"].as_str().map(|s| s.to_string())
     }
 
     /// Refreshes Google Drive access token using the stored refresh token.
@@ -235,46 +228,65 @@ impl GoogleDriveClient {
                 params.push(("client_secret", sec.clone()));
             }
         }
-        let resp = self
-            .http
-            .post(&self.token_endpoint)
-            .form(&params)
-            .send()
-            .await
-            .map_err(|e| CoreError::ExternalApi {
-                code: "DRIVE_REFRESH".to_string(),
-                message: e.to_string(),
-            })?;
-        let status = resp.status();
-        let body: Value = resp.json().await.map_err(|e| CoreError::ExternalApi {
-            code: "DRIVE_REFRESH".to_string(),
-            message: e.to_string(),
-        })?;
-        if !status.is_success() {
-            return Err(CoreError::ExternalApi {
-                code: body["error"]
-                    .as_str()
-                    .unwrap_or("invalid_grant")
-                    .to_string(),
-                message: body["error_description"]
-                    .as_str()
-                    .unwrap_or("Refresh token expired or revoked (check Google Cloud In Production status)")
-                    .to_string(),
-            });
+        let stage = DriveStage::Refresh;
+        let body = self.token_response(params, stage).await?;
+        if body.get("scope").is_some() {
+            validate_scope(&body, stage)?;
         }
-
         let mut updated = cred.clone();
-        updated.access_token = body["access_token"]
-            .as_str()
-            .ok_or_else(|| CoreError::ExternalApi {
-                code: "DRIVE_REFRESH".to_string(),
-                message: "Missing access_token in refresh response".to_string(),
-            })?
-            .to_string();
-        let expires_in = body["expires_in"].as_i64().unwrap_or(3600);
-        updated.expires_at = Some((Utc::now() + Duration::seconds(expires_in)).to_rfc3339());
+        updated.access_token = nonempty(&body["access_token"])
+            .ok_or_else(|| DriveError::invalid(stage))?
+            .into();
+        updated.expires_at = access_expiry(&body, stage)?;
+        if let Some(rotated) = nonempty(&body["refresh_token"]) {
+            updated.refresh_token = rotated.to_owned();
+        }
+        if let Some(exp) = expiry(&body["refresh_token_expires_in"], stage)? {
+            updated.refresh_token_expires_at = Some(exp);
+        }
         Ok(updated)
     }
+}
+
+fn nonempty(value: &Value) -> Option<&str> {
+    value.as_str().filter(|s| !s.trim().is_empty())
+}
+
+fn validate_scope(body: &Value, stage: DriveStage) -> CoreResult<()> {
+    let scopes = body["scope"].as_str().unwrap_or_default();
+    if scopes
+        .split_ascii_whitespace()
+        .any(|s| s == "https://www.googleapis.com/auth/drive.appdata")
+        && scopes.split_ascii_whitespace().any(|s| {
+            matches!(
+                s,
+                "email" | "https://www.googleapis.com/auth/userinfo.email"
+            )
+        })
+    {
+        return Ok(());
+    }
+    Err(DriveError::new(stage, DriveIssue::Permissions).into())
+}
+
+fn access_expiry(body: &Value, stage: DriveStage) -> CoreResult<Option<String>> {
+    // Keep the existing default for a missing access lifetime only. A
+    // refresh grant has no inferred lifetime.
+    let default = Value::from(3600);
+    expiry(body.get("expires_in").unwrap_or(&default), stage)
+}
+
+fn expiry(value: &Value, stage: DriveStage) -> CoreResult<Option<String>> {
+    if value.is_null() {
+        return Ok(None);
+    }
+    value
+        .as_i64()
+        .filter(|s| *s > 0)
+        .and_then(Duration::try_seconds)
+        .and_then(|duration| Utc::now().checked_add_signed(duration))
+        .map(|date| Some(date.to_rfc3339()))
+        .ok_or_else(|| DriveError::invalid(stage))
 }
 
 #[cfg(test)]

@@ -288,7 +288,7 @@ async fn a_new_phone_preserves_the_original_snapshot_but_cannot_transfer_it() {
         .await
         .unwrap();
     db.create_compressed_snapshot(&backup).await.unwrap();
-    db.pool().close().await;
+    db.close().await;
     vault.save(original.refresh.as_ref(), true).await.unwrap();
     Mock::given(method("POST"))
         .and(path("/oidc/token"))
