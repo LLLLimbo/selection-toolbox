@@ -10,6 +10,7 @@ use ozon_sel_core::models::TodayQueueResponse;
 use serde_json::json;
 
 mod guidance;
+mod selection;
 
 fn sample() -> AppStore {
     let mut store = AppStore::for_workspace(true, false);
@@ -48,10 +49,14 @@ struct Fixture {
 
 impl Fixture {
     fn mount(cx: &mut TestAppContext, state: AppStore) -> Self {
+        Self::mount_at(cx, state, 960., 620.)
+    }
+
+    fn mount_at(cx: &mut TestAppContext, state: AppStore, width: f32, height: f32) -> Self {
         cx.update(init);
         let store = cx.new(|_| state);
         let mut shell = None;
-        let handle = cx.open_window(size(px(960.), px(620.)), |window, cx| {
+        let handle = cx.open_window(size(px(width), px(height)), |window, cx| {
             let view = cx.new(|cx| AppShell::new(store.clone(), window, cx));
             shell = Some(view.clone());
             Root::new(view, window, cx)

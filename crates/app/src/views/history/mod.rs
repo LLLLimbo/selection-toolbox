@@ -1,5 +1,6 @@
 use crate::components::product_drawer::{decision_label, render_product_drawer, tier_label, DrawerCallbacks};
 use crate::components::product_image::{render_product_thumb, resolve_product_image, GlobalImageRegistry};
+use crate::components::run_outcome::run_outcome;
 use crate::runtime::background::GlobalRuntime;
 use crate::runtime::platform::{open_external_url, open_local_path};
 use crate::runtime::tokio_bridge::TokioBridge;
@@ -274,10 +275,10 @@ impl Render for HistoryReportsView {
                                                     el.child(div().px_1p5().py_0p5().rounded_full().bg(pal.soft_tint(pal.accent_blue, 0.12)).text_color(pal.accent_blue).text_size(px(10.5)).font_medium().child("含大盘"))
                                                 }),
                                         )
+                                        .children(run_outcome(&r, &pal))
                                         .child(
                                             h_flex().gap_1p5().text_size(px(11.5)).text_color(pal.text_muted)
-                                                .child(format!("{} 品", r.actual_count))
-                                                .child(format!("· 已处理 {}/{}", r.decided_count, r.actual_count))
+                                                .child(format!("已处理 {}/{} 款", r.decided_count, r.actual_count))
                                                 .when(r.researched_count > 0, |el| {
                                                     el.child(div().text_color(pal.accent_emerald).child(format!("· {} 深调", r.researched_count)))
                                                 }),

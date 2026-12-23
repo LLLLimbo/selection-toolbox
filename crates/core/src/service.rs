@@ -229,7 +229,12 @@ impl AppService {
                 .fetch_optional(self.db.pool())
                 .await?;
         match row {
-            Some((raw,)) => Ok(serde_json::from_str(&raw).unwrap_or_default()),
+            Some((raw,)) => {
+                let mut settings: AppSettings = serde_json::from_str(&raw).unwrap_or_default();
+                settings.target_categories =
+                    crate::category_scope::sanitize_target_categories(settings.target_categories);
+                Ok(settings)
+            }
             None => Ok(AppSettings::default()),
         }
     }
@@ -1001,10 +1006,9 @@ impl AppService {
             r#"INSERT INTO rec_runs (
                 run_id, run_date, requested, actual_count, skill_version, status,
                 rejected_hot_json, funnel_json, notes_json, insight_json, created_at, updated_at
-               ) VALUES (?, ?, ?, ?, ?, 'ok', ?, ?, ?, ?, ?, ?)
+               ) VALUES (?, ?, ?, 0, ?, 'ok', ?, ?, ?, ?, ?, ?)
                ON CONFLICT(run_date) DO UPDATE SET
                 requested = excluded.requested,
-                actual_count = excluded.actual_count,
                 skill_version = excluded.skill_version,
                 rejected_hot_json = excluded.rejected_hot_json,
                 funnel_json = excluded.funnel_json,
@@ -1015,7 +1019,6 @@ impl AppService {
         .bind(&run_id)
         .bind(&req.run_date)
         .bind(req.requested)
-        .bind(req.items.len() as i64)
         .bind(&req.skill_version)
         .bind(serde_json::to_string(&req.rejected_hot)?)
         .bind(req.funnel.as_ref().map(serde_json::to_string).transpose()?)
@@ -1192,12 +1195,15 @@ impl AppService {
             saved_count += 1;
         }
 
-        // Update actual_count accurately
-        sqlx::query("UPDATE rec_runs SET actual_count = ? WHERE run_date = ?")
-            .bind(saved_count as i64)
-            .bind(&req.run_date)
-            .execute(self.db.pool())
-            .await?;
+        // A retry may update only part of the day's list. Each (date, product) has one row.
+        let actual_count: i64 = sqlx::query_scalar(
+            "UPDATE rec_runs SET actual_count = (
+                 SELECT COUNT(*) FROM recommendations WHERE run_date = rec_runs.run_date
+             ) WHERE run_date = ? RETURNING actual_count",
+        )
+        .bind(&req.run_date)
+        .fetch_one(self.db.pool())
+        .await?;
 
         self.record_cron_heartbeat(caller, "daily", "save_recommendations", "ok", None)
             .await?;
@@ -1213,7 +1219,7 @@ impl AppService {
 
         self.emit(AppEvent::RecommendationsUpdated {
             run_date: req.run_date,
-            count: saved_count,
+            count: actual_count as usize,
         });
 
         Ok(SaveRecommendationsResponse {
@@ -2348,7 +2354,7 @@ impl AppService {
     pub async fn list_rec_runs(&self, limit: i64) -> CoreResult<Vec<RecRunSummary>> {
         self.session.check()?;
         let rows = sqlx::query(
-            r#"SELECT run_id, run_date, requested, actual_count, skill_version, status, insight_json, created_at
+            r#"SELECT run_id, run_date, requested, skill_version, status, insight_json, created_at
                FROM rec_runs
                ORDER BY run_date DESC
                LIMIT ?"#,
@@ -2394,6 +2400,7 @@ impl AppService {
             .await?;
 
             let mut tier_counts: HashMap<String, usize> = HashMap::new();
+            let actual_count = rec_rows.len() as i64;
             let mut decided_count = 0usize;
             let mut researched_count = 0usize;
             for rr in rec_rows {
@@ -2412,7 +2419,7 @@ impl AppService {
                 run_id: r.get("run_id"),
                 run_date,
                 requested: r.get("requested"),
-                actual_count: r.get("actual_count"),
+                actual_count,
                 skill_version: r.get("skill_version"),
                 status: r.get("status"),
                 has_insight,
@@ -2433,7 +2440,7 @@ impl AppService {
         let fx = settings.economics.fx_rub_per_cny.max(0.01);
 
         let run_row = sqlx::query(
-            r#"SELECT run_id, run_date, requested, actual_count, skill_version, status,
+            r#"SELECT run_id, run_date, requested, skill_version, status,
                       rejected_hot_json, funnel_json, notes_json, insight_json
                FROM rec_runs WHERE run_date = ?"#,
         )
@@ -2456,6 +2463,7 @@ impl AppService {
         .fetch_all(self.db.pool())
         .await?;
 
+        let actual_count = rec_keys.len() as i64;
         let mut items = Vec::with_capacity(rec_keys.len());
         for pkey in rec_keys {
             let is_watch = latest_dec_map
@@ -2499,7 +2507,7 @@ impl AppService {
             run_id: run_row.get("run_id"),
             run_date: run_row.get("run_date"),
             requested: run_row.get("requested"),
-            actual_count: run_row.get("actual_count"),
+            actual_count,
             skill_version: run_row.get("skill_version"),
             status: run_row.get("status"),
             items,

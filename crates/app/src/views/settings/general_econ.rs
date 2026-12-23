@@ -99,18 +99,7 @@ pub fn render_general_section(
                     ),
                 ),
         )
-        .child(render_selection_preferences_panel(
-            draft.category_scope_enabled,
-            &draft.target_categories,
-            draft.rec_count,
-            view.cat_expanded,
-            &view.cat_expanded_roots,
-            &view.cat_search_in,
-            view.cat_limit_hint.as_deref(),
-            &view.custom_prefs_in,
-            pal,
-            cx,
-        ))
+        .child(render_selection_preferences_panel(view, pal, cx))
 }
 
 pub fn render_economics_section(

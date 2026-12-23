@@ -131,7 +131,7 @@
 `system` 固定为 `"seerfar"`。返回 `{acquired, holder, until}`。同一 `holder` 再次调用即为续期。保证同一时间只有一个 Agent 登录 Seerfar，避免互相顶号。拿到锁的任务结束前**必须**释放，出错时也要释放。
 
 ### `get_credential({system})`
-`system` 固定为 `"seerfar"`。返回 `{username, password}`。客户端会记录每次调用。拿到的密码只用于在 Seerfar 登录页输入，不要写进日志、报告、备注或任何工具参数。
+`system` 固定为 `"seerfar"`。返回 `{username, password}`。客户端会记录每次调用。登录名和密码仅用于 Seerfar 登录和核对身份，不得写进日志、报告、备注、任务状态或其他工具参数。
 
 ### `report_run_status({run_type, run_date, status, message})`
 `run_type`：`"daily"`。`status`：`"ok"`、`"partial"`、`"failed"`。每日选品结束时调用一次；失败时 `message` 写清原因（例如「登录页出现验证码，未能登录」）。限定类目模式下，若仅因某类目合格候选少于其 `quota` 而导致总数少于 `requested`，仍正常报 `"ok"`。
@@ -148,7 +148,7 @@
 ```
 
 ### `save_recommendations({run_date, skill_version, requested, items, rejected_hot, funnel, notes, insight})`
-以 `run_date + product_key` 去重，重复调用会覆盖同一天的同一商品。`items` 只放**新推荐**，全类目模式下 `requested` 等于 `settings.rec_count`，限定类目模式下 `requested` 等于 `target_categories` 的 `quota` 之和（若某类目合格品不足其 `quota`，有多少写多少，不要跨类凑数）；观察池商品已经通过 `save_snapshots` 刷新，客户端会自动置顶，不要放进 `items`。
+以 `run_date + product_key` 去重。重复调用会覆盖同一天的同一商品，保留此前写入的其他商品。`saved_count` 是本次调用成功写入的条数，报告按当天去重后的实际商品数统计。`items` 只放**新推荐**，全类目模式下 `requested` 等于 `settings.rec_count`，限定类目模式下 `requested` 等于 `target_categories` 的 `quota` 之和（若某类目合格品不足其 `quota`，有多少写多少，不要跨类凑数）；观察池商品已经通过 `save_snapshots` 刷新，客户端会自动置顶，不要放进 `items`。
 
 推荐项 `RecItem`：
 

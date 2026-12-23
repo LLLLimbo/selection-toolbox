@@ -42,5 +42,13 @@ mod tests {
         let tree = ozon_category_tree();
         assert!(!tree.is_empty(), "category tree should not be empty");
         assert!(tree.iter().any(|r| !r.children.is_empty()));
+        let mut ids = std::collections::HashSet::new();
+        for root in tree {
+            for child in &root.children {
+                assert_eq!(child.id.split_once('/').unwrap().0, root.id);
+                assert_eq!(child.id.matches('/').count(), 1);
+                assert!(ids.insert(&child.id));
+            }
+        }
     }
 }

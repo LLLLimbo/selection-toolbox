@@ -92,7 +92,8 @@ impl AppStore {
 
     pub fn all_today_products(&self) -> &[ExploreCardItem] {
         match &self.queue {
-            Some(q) if !q.all_items.is_empty() => &q.all_items,
+            // A dated batch can have no recommendations even with pinned watchlist cards.
+            Some(q) if q.run_date.is_some() || !q.all_items.is_empty() => &q.all_items,
             Some(q) => &q.items,
             None => &[],
         }
@@ -435,9 +436,14 @@ pub fn dispatch_save_settings(store: Entity<AppStore>, next: AppSettings, cx: &m
             cx.update(|cx| match res {
                 Ok(saved) => {
                     store.update(cx, |s, cx| {
+                        let notice = if saved.category_scope_enabled || !saved.target_categories.is_empty() {
+                            format!("设置已保存 · {}", super::selection::scope_label(&saved))
+                        } else {
+                            "系统设置已保存".to_string()
+                        };
                         s.settings = saved;
                         s.can_import = false;
-                        s.show_toast("系统设置已保存", false, false);
+                        s.show_toast(notice, false, false);
                         cx.notify();
                     });
                     refresh_store(store, cx);

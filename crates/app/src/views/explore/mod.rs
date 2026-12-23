@@ -7,6 +7,7 @@ pub mod pass_modal;
 
 use crate::components::product_drawer::{decision_label, render_product_drawer, tier_label, DrawerCallbacks};
 use crate::components::product_image::GlobalImageRegistry;
+use crate::components::run_outcome::run_outcome;
 use crate::runtime::background::GlobalRuntime;
 use crate::runtime::platform::open_local_path;
 use crate::runtime::tokio_bridge::TokioBridge;
@@ -133,7 +134,7 @@ impl ExploreQueueView {
 
     fn active_deck(&self, cx: &App) -> Vec<ExploreCardItem> {
         let (undecided, all) = self.decks(cx);
-        if self.show_all_in_card_mode { all } else { undecided }
+        if self.show_all_in_card_mode && !all.is_empty() { all } else { undecided }
     }
 
     fn current_item(&self, cx: &App) -> Option<ExploreCardItem> {
@@ -338,9 +339,13 @@ impl Render for ExploreQueueView {
         let pal = Palette::for_mode(cx.theme().is_dark());
         let queue_opt = self.store.read(cx).queue.clone();
         let (undecided, all_items) = self.decks(cx);
-        let deck = if self.show_all_in_card_mode { &all_items } else { &undecided };
+        let deck = if self.show_all_in_card_mode && !all_items.is_empty() { &all_items } else { &undecided };
         let safe_idx = if deck.is_empty() { 0 } else { self.card_idx.min(deck.len() - 1) };
         let run_date = queue_opt.as_ref().and_then(|q| q.run_date.clone());
+        let outcome = run_date.as_ref().and_then(|date| {
+            let run = self.store.read(cx).runs.iter().find(|r| &r.run_date == date)?;
+            run_outcome(run, &pal)
+        });
         let has_insight = queue_opt.as_ref().and_then(|q| q.insight.as_ref()).is_some();
         let has_funnel = queue_opt.as_ref().and_then(|q| q.funnel.as_ref()).is_some();
 
@@ -449,6 +454,7 @@ impl Render for ExploreQueueView {
                                             .child(format!("全览清单 ({})", all_items.len())),
                                     ),
                             )
+                            .children(outcome)
                             .when(self.view_mode == ViewMode::Card && !all_items.is_empty(), |el| {
                                 el.child(
                                     h_flex()
@@ -531,7 +537,7 @@ impl Render for ExploreQueueView {
                     ),
             )
             // Main Workspace
-            .child(if all_items.is_empty() {
+            .child(if all_items.is_empty() && (self.view_mode == ViewMode::List || deck.is_empty()) {
                 crate::onboarding::empty(&self.store, &self.tutorial_entry, &pal, cx)
             } else {
                 match self.view_mode {

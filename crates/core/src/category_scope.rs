@@ -65,6 +65,19 @@ impl crate::service::AppService {
     }
 }
 
+// Earlier desktop builds prefixed an already qualified child ID with the root.
+// Only collapse root/root/child. A legitimate root/root is a two-level ID.
+fn canonical_category_id(id: &str) -> &str {
+    if let Some((root, rest)) = id.split_once('/') {
+        if let Some((parent, child)) = rest.split_once('/') {
+            if root == parent && !root.is_empty() && !child.is_empty() && !child.contains('/') {
+                return rest;
+            }
+        }
+    }
+    id
+}
+
 /// Sanitizes whitelist category rules:
 /// - trims all strings and drops entries missing `id` or `name_zh`
 /// - fills `path_zh` with `name_zh` when blank
@@ -80,7 +93,7 @@ pub fn sanitize_target_categories(rules: Vec<TargetCategoryRule>) -> Vec<TargetC
         if cleaned.len() >= MAX_TARGET_CATEGORIES || total_quota >= MAX_TOTAL_CATEGORY_QUOTA {
             break;
         }
-        let id = rule.id.trim().to_string();
+        let id = canonical_category_id(rule.id.trim()).to_string();
         let name_zh = rule.name_zh.trim().to_string();
         if id.is_empty() || name_zh.is_empty() {
             continue;
@@ -159,6 +172,20 @@ mod tests {
         assert_eq!(out[2].id, "electronics/smart-home");
         assert_eq!(out[2].quota, 49);
         assert_eq!(out.iter().map(|r| r.quota).sum::<i64>(), 100);
+    }
+
+    #[test]
+    fn normalizes_legacy_child_ids_once_before_counting_quotas() {
+        let rules = sanitize_target_categories(vec![
+            sample_rule("clothing/clothing/underwear", "内衣", 5),
+            sample_rule("clothing/underwear", "内衣", 5),
+            sample_rule("clothing/clothing", "服装", 3),
+            sample_rule("clothing/clothing/clothing", "服装", 3),
+        ]);
+        assert_eq!(rules.len(), 2);
+        assert_eq!(rules[0].id, "clothing/underwear");
+        assert_eq!(rules[1].id, "clothing/clothing");
+        assert_eq!(sanitize_target_categories(rules.clone()), rules);
     }
 
     #[test]

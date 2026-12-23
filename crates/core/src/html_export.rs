@@ -20,6 +20,7 @@ pub fn render_run_html_report(
         "run_date": detail.run_date,
         "requested": detail.requested,
         "actual_count": detail.actual_count,
+        "status": detail.status,
         "items": detail.items,
         "funnel": detail.funnel,
         "rejected_hot": detail.rejected_hot,
@@ -229,7 +230,8 @@ const esc = s => String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&
 const fmt = n => n==null||isNaN(n)?'—':Number(n).toLocaleString('en-US');
 const $ = id => document.getElementById(id);
 
-$('subhead').textContent = `选品日期 ${D.run_date} · 共 ${ITEMS.length} 个推荐商品 · ${REPORTS.length} 份深度调研报告 · 双击即可离线查阅与试算`;
+const outcome = D.status === 'partial' ? '部分完成 · ' : D.status === 'failed' ? '选品失败 · ' : '';
+$('subhead').textContent = `选品日期 ${D.run_date} · ${outcome}推荐 ${D.actual_count} 款 · 目标 ${D.requested} 款 · ${REPORTS.length} 份深度调研报告`;
 $('t-queue').textContent = `今日选品（${ITEMS.length}）`;
 $('t-table').textContent = `全览清单（${ITEMS.length}）`;
 $('t-deep').textContent = `深度调研（${REPORTS.length}）`;
@@ -594,7 +596,7 @@ mod tests {
             requested: 30,
             actual_count: 1,
             skill_version: "2.1".to_string(),
-            status: "ok".to_string(),
+            status: "partial".to_string(),
             items: vec![ExploreCardItem {
                 product_key: "ozon:5834404163".to_string(),
                 sku: "5834404163".to_string(),
@@ -667,6 +669,7 @@ mod tests {
         .unwrap();
 
         assert!(html.contains("Ozon 选品报告 · 2026-12-14"));
+        assert!(html.contains(r#""status":"partial""#));
         assert!(html.contains("星空投影夜灯"));
         // Verify raw </script> inside JSON was safely escaped
         assert!(!html.contains("Проектор </script>"));

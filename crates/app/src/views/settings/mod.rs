@@ -136,6 +136,14 @@ impl SettingsView {
             }
             cx.notify();
         }));
+        subs.push(cx.subscribe(&rec_count_in, |this, field, ev: &InputEvent, cx| {
+            if matches!(ev, InputEvent::Change) {
+                if let Ok(count) = field.read(cx).value().trim().parse::<i64>() {
+                    this.draft.rec_count = count.clamp(5, 100);
+                    cx.notify();
+                }
+            }
+        }));
         subs.push(cx.subscribe(&cat_search_in, |_, _, ev: &InputEvent, cx| {
             if matches!(ev, InputEvent::Change) {
                 cx.notify();

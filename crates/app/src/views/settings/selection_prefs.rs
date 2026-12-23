@@ -1,14 +1,13 @@
+use crate::state::selection::scope_label;
 use crate::state::theme::Palette;
-use crate::views::settings::target_category::{render_target_category_body, MIN_QUOTA};
+use crate::views::settings::target_category::render_target_category_body;
 use crate::views::settings::SettingsView;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::input::{InputState, Textarea, TextareaState};
+use gpui_kit::component::input::Textarea;
 use gpui_kit::component::{h_flex, v_flex, Icon, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use ozon_sel_core::category_scope::MAX_CUSTOM_PREFERENCES_CHARS;
-use ozon_sel_core::models::TargetCategoryRule;
-use std::collections::HashMap;
 
 #[derive(Clone, Copy)]
 pub struct SelectionPrefPreset {
@@ -82,32 +81,30 @@ pub fn toggle_preference_preset(current: &str, preset: &str) -> String {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn render_selection_preferences_panel(
-    enabled: bool,
-    categories: &[TargetCategoryRule],
-    default_rec_count: i64,
-    expanded: bool,
-    expanded_roots: &HashMap<String, bool>,
-    search_input: &Entity<InputState>,
-    limit_hint: Option<&str>,
-    custom_prefs_input: &Entity<TextareaState>,
+    view: &SettingsView,
     pal: &Palette,
     cx: &mut Context<SettingsView>,
 ) -> Div {
-    let total_quota: i64 = categories.iter().map(|c| c.quota.max(MIN_QUOTA)).sum();
-    let active_scope = enabled && !categories.is_empty();
+    let enabled = view.draft.category_scope_enabled;
+    let categories = &view.draft.target_categories;
+    let expanded = view.cat_expanded;
+    let custom_prefs_input = &view.custom_prefs_in;
     let custom_text = custom_prefs_input.read(cx).value().to_string();
     let custom_trimmed = custom_text.trim();
     let has_custom = !custom_trimmed.is_empty();
     let char_count = custom_trimmed.chars().count();
-    let any_active = active_scope || has_custom;
-
-    let badge_label = match (active_scope, has_custom) {
-        (true, true) => format!("已限定 {} 个类目（共 {} 款）· 已设其他偏好", categories.len(), total_quota),
-        (true, false) => format!("已限定 {} 个类目 · 目标共 {} 款", categories.len(), total_quota),
-        (false, true) => format!("全类目（默认每日 {default_rec_count} 款）· 已设其他偏好"),
-        (false, false) => format!("默认全类目（每日 {default_rec_count} 款）· 未设额外偏好"),
+    let mut badge_label = scope_label(&view.draft);
+    if has_custom {
+        badge_label.push_str(" · 已设其他偏好");
+    }
+    let has_categories = !categories.is_empty();
+    let badge_color = if enabled != has_categories {
+        Some(pal.accent_amber)
+    } else if enabled || has_custom {
+        Some(pal.accent_emerald)
+    } else {
+        None
     };
 
     pal.card()
@@ -119,6 +116,7 @@ pub fn render_selection_preferences_panel(
                 .py_3p5()
                 .justify_between()
                 .items_center()
+                .flex_wrap()
                 .gap_3()
                 .cursor_pointer()
                 .hover({
@@ -138,23 +136,17 @@ pub fn render_selection_preferences_panel(
                 )
                 .child(
                     h_flex()
+                        .min_w_0()
                         .gap_2()
                         .items_center()
                         .child(
                             div()
+                                .min_w_0()
                                 .px_2p5()
                                 .py_0p5()
                                 .rounded_full()
-                                .bg(if any_active {
-                                    pal.soft_tint(pal.accent_emerald, 0.14)
-                                } else {
-                                    pal.pill_bg
-                                })
-                                .text_color(if any_active {
-                                    pal.accent_emerald
-                                } else {
-                                    pal.text_secondary
-                                })
+                                .bg(badge_color.map_or(pal.pill_bg, |color| pal.soft_tint(color, 0.14)))
+                                .text_color(badge_color.unwrap_or(pal.text_secondary))
                                 .text_size(px(11.5))
                                 .font_medium()
                                 .child(badge_label),
@@ -183,9 +175,9 @@ pub fn render_selection_preferences_panel(
                     .child(render_target_category_body(
                         enabled,
                         categories,
-                        expanded_roots,
-                        search_input,
-                        limit_hint,
+                        &view.cat_expanded_roots,
+                        &view.cat_search_in,
+                        view.cat_limit_hint.as_deref(),
                         pal,
                         cx,
                     ))
@@ -357,7 +349,7 @@ pub fn render_selection_preferences_panel(
                                 div()
                                     .text_size(px(11.5))
                                     .text_color(pal.text_muted)
-                                    .child("保存后将在下次自动选品时生效。"),
+                                    .child("下次选品生效，已生成的报告保持不变。"),
                             ),
                     ),
             )

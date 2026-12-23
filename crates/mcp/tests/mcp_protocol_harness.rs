@@ -141,6 +141,86 @@ async fn test_stdio_handshake_lists_exact_16_tools_and_executes_ping() {
 }
 
 #[tokio::test]
+async fn daily_scope_and_partial_report_keep_the_targets_of_their_own_runs() {
+    use ozon_sel_core::models::AppSettings;
+    let service = setup_service().await;
+    let date = "2026-12-23";
+    // A saved but disabled list, with a duplicate left by an older desktop build.
+    let settings = AppSettings {
+        target_categories: serde_json::from_value(json!([
+            {"id":"construction-and-renovation/construction-and-renovation/household-lighting","name_zh":"家用照明","quota":5},
+            {"id":"construction-and-renovation/household-lighting","name_zh":"家用照明","quota":5},
+            {"id":"pet-products","name_zh":"宠物用品","quota":5}
+        ])).unwrap(),
+        ..AppSettings::default()
+    };
+    let raw = serde_json::to_string(&settings).unwrap();
+    sqlx::query("INSERT INTO settings (key, value_json, updated_at) VALUES ('app_settings', ?, ?)")
+        .bind(&raw)
+        .bind(date)
+        .execute(service.db().pool())
+        .await
+        .unwrap();
+    let ctx = dispatch_tool(&service, "get_run_context", json!({"purpose":"daily"}), CALLER).await;
+    let prefs = dispatch_tool(&service, "get_selection_preferences", json!({}), CALLER).await;
+    assert_eq!(ctx["settings"]["rec_count"], 30);
+    assert_eq!(prefs["category_scope_enabled"], false);
+    assert_eq!(ctx["settings"]["target_categories"], prefs["target_categories"]);
+    assert_eq!(prefs["target_categories"].as_array().unwrap().len(), 2);
+    assert_eq!(prefs["target_categories"][0]["id"], "construction-and-renovation/household-lighting");
+    let unchanged: String = sqlx::query_scalar("SELECT value_json FROM settings WHERE key='app_settings'")
+        .fetch_one(service.db().pool()).await.unwrap();
+    assert_eq!(unchanged, raw);
+
+    let batch = |skus: &[u32]| {
+        let items: Vec<_> = skus.iter().map(|sku| json!({
+            "product_key": format!("ozon:{sku}"), "sku": sku.to_string(),
+            "title_ru":"Товар", "tier":"watch", "total_score":3.0,
+            "scores":{"demand":3,"trend":3,"comp":3,"proof":3,"after":3,"window":3,"ship":3}
+        })).collect();
+        json!({"run_date":date, "skill_version":"test", "requested":30, "items":items})
+    };
+    let saved = dispatch_tool(&service, "save_recommendations", batch(&[1, 2, 3, 4]), CALLER).await;
+    assert_eq!(saved["saved_count"], 4);
+    let status = dispatch_tool(
+        &service,
+        "report_run_status",
+        json!({"run_type":"daily", "run_date":date, "status":"partial", "message":"会话中断"}),
+        CALLER,
+    ).await;
+    assert_eq!(status["ok"], true);
+
+    let mut next = service.get_settings().await.unwrap();
+    next.category_scope_enabled = true;
+    service.update_settings(next).await.unwrap();
+    let next_prefs = dispatch_tool(&service, "get_selection_preferences", json!({}), CALLER).await;
+    let next_ctx = dispatch_tool(&service, "get_run_context", json!({"purpose":"daily"}), CALLER).await;
+    assert_eq!(next_ctx["settings"]["category_scope_enabled"], true);
+    assert_eq!(next_prefs["category_scope_enabled"], true);
+    let rules = next_prefs["target_categories"].as_array().unwrap();
+    assert_eq!(rules.iter().map(|r| r["quota"].as_i64().unwrap()).sum::<i64>(), 10);
+    let report = service.get_rec_run_detail(date).await.unwrap();
+    assert_eq!(report.status, "partial");
+    assert_eq!((report.actual_count, report.requested), (4, 30));
+    let today = service.get_today_queue().await.unwrap();
+    assert_eq!((today.all_items.len(), today.requested), (4, 30));
+
+    // Updating a product and adding another on the same date must not discard the previous three.
+    let saved = dispatch_tool(&service, "save_recommendations", batch(&[4, 5]), CALLER).await;
+    assert_eq!(saved["saved_count"], 2);
+    let report = service.get_rec_run_detail(date).await.unwrap();
+    assert_eq!(report.items.len(), 5);
+    assert_eq!(report.actual_count, 5);
+    assert_eq!(service.list_rec_runs(1).await.unwrap()[0].actual_count, 5);
+    let stored: i64 = sqlx::query_scalar("SELECT actual_count FROM rec_runs WHERE run_date = ?")
+        .bind(date)
+        .fetch_one(service.db().pool())
+        .await
+        .unwrap();
+    assert_eq!(stored, 5);
+}
+
+#[tokio::test]
 async fn test_all_16_mcp_tools_end_to_end_lifecycle() {
     let service = setup_service().await;
     service
