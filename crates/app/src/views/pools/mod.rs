@@ -244,7 +244,7 @@ impl Render for SelectionPoolsView {
                                 PoolTab::Candidate => v_flex()
                                     .child(table_hdr(["商品名称", "开发阶段", "采购上限 / 预测毛利", "关联状态"], [196., 160., 124.], &pal))
                                     .children(if state.candidate_pool.is_empty() {
-                                        vec![empty_row("候选池为空。在「今日选品」按 4 加入候选。", &pal)]
+                                        vec![empty_row("候选池为空。在「选品候选池」点「候选」，或在极速筛卡时按 4。", &pal)]
                                     } else {
                                         state.candidate_pool.iter().enumerate().map(|(i, c)| {
                                             let title = c.title_zh.as_deref().filter(|s| !s.is_empty()).unwrap_or(&c.title_ru).to_string();
@@ -283,7 +283,7 @@ impl Render for SelectionPoolsView {
                                 PoolTab::Watch => v_flex()
                                     .child(table_hdr(["商品名称", "当前售价", "较昨日销量", "观察天数"], [150., 150., 130.], &pal))
                                     .children(if state.watch_pool.is_empty() {
-                                        vec![empty_row("观察池为空。在「今日选品」按 2 加入观察。", &pal)]
+                                        vec![empty_row("观察池为空。在「选品候选池」点「观察」，或在极速筛卡时按 2。", &pal)]
                                     } else {
                                         state.watch_pool.iter().enumerate().map(|(i, w)| {
                                             let title = w.title_zh.as_deref().filter(|s| !s.is_empty()).unwrap_or(&w.title_ru).to_string();
@@ -343,7 +343,7 @@ impl Render for SelectionPoolsView {
                                 PoolTab::Passed => v_flex()
                                     .child(table_hdr(["已淘汰商品", "淘汰理由", "决策日期", "反悔恢复"], [180., 110., 110.], &pal))
                                     .children(if state.passed_pool.is_empty() {
-                                        vec![empty_row("暂无淘汰商品记录。在「今日选品」点「不感兴趣」的商品会归档在此，随时可反悔恢复。", &pal)]
+                                        vec![empty_row("暂无淘汰商品记录。在「选品候选池」点「不感兴趣」的商品会归档在此，随时可反悔恢复。", &pal)]
                                     } else {
                                         state.passed_pool.iter().enumerate().map(|(i, p)| {
                                             let title = p.title_zh.as_deref().filter(|s| !s.is_empty()).unwrap_or(&p.title_ru).to_string();

@@ -7,16 +7,17 @@ use ozon_sel_core::models::RecRunSummary;
 // A successful scoped run may legitimately finish below its target. Conversely,
 // a failed watchlist refresh can make a run partial even when all slots are filled.
 pub fn run_outcome(run: &RecRunSummary, pal: &Palette) -> Option<AnyElement> {
-    let (prefix, color) = match run.status.as_str() {
+    recorded_outcome(&run.status, run.actual_count, run.requested, pal)
+}
+
+pub fn recorded_outcome(status: &str, actual: i64, requested: i64, pal: &Palette) -> Option<AnyElement> {
+    let (prefix, color) = match status {
         "partial" => ("部分完成 · ", pal.accent_amber),
         "failed" => ("选品失败 · ", pal.accent_red),
-        _ if run.actual_count < run.requested => ("", pal.text_secondary),
+        _ if actual < requested => ("", pal.text_secondary),
         _ => return None,
     };
-    let label = format!(
-        "{prefix}推荐 {} 款 · 目标 {} 款",
-        run.actual_count, run.requested
-    );
+    let label = format!("{prefix}推荐 {actual} 款 · 目标 {requested} 款");
     Some(
         div()
             .id("run-outcome")

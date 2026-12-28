@@ -361,8 +361,8 @@ async fn test_configurable_insight_interval_days_and_due_calculation() {
     high.insight_interval_days = 200;
     assert_eq!(service.update_settings(high).await.unwrap().insight_interval_days, 90);
 
-    // 4. Insert an insight saved 3 days ago
-    let today = Utc::now().date_naive();
+    // Use the scheduled selection day, which can differ from the UTC date.
+    let today = chrono::NaiveDate::parse_from_str(&ctx_empty.run_date, "%Y-%m-%d").unwrap();
     let three_days_ago = (today - Duration::days(3)).format("%Y-%m-%d").to_string();
     let now_ts = Utc::now().to_rfc3339();
     sqlx::query(

@@ -2,6 +2,7 @@ use crate::state::navigation::NavTab;
 use crate::state::store::{dispatch_drive_backup, dispatch_dxm_sync, AppStore};
 use crate::state::theme::{animate_modal_in, Palette};
 use gpui_kit::assets::IconName;
+use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::theme::ActiveTheme as _;
 use gpui_kit::component::{h_flex, v_flex, Icon, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -279,7 +280,7 @@ impl Render for Sidebar {
         let pal = Palette::for_mode(cx.theme().is_dark());
         let state = self.store.read(cx);
         let active_tab = state.active_tab;
-        let explore_count = state.all_today_products().len();
+        let explore_count = state.archive.pending;
         let research_count = if !state.latest_reports.is_empty() {
             state.latest_reports.len()
         } else {
@@ -372,6 +373,11 @@ impl Render for Sidebar {
                             let active_shadow = pal.pill_shadow();
                             h_flex()
                                 .id(SharedString::from(format!("nav-{:?}", tab)))
+                                .test_support()
+                                .aria_label(match badge {
+                                    Some(n) => format!("{} ({n})", tab.label()),
+                                    None => tab.label().to_string(),
+                                })
                                 .justify_between()
                                 .items_center()
                                 .px_2p5()

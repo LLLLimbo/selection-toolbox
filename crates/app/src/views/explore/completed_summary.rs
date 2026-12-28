@@ -1,6 +1,6 @@
 use crate::state::navigation::NavTab;
 use crate::state::theme::{animate_card_in, format_cny, format_rub, Palette};
-use crate::views::explore::ExploreQueueView;
+use crate::views::explore::{ExploreQueueView, ViewMode};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{h_flex, v_flex, Icon, StyledExt as _};
@@ -8,32 +8,34 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use ozon_sel_core::models::ExploreCardItem;
 
+const SUMMARY_LIMIT: usize = 12;
+
 pub fn render_completed_summary(
-    all_items: &[ExploreCardItem],
+    all_items: &[&ExploreCardItem],
     run_date: Option<&str>,
     pal: &Palette,
     cx: &mut Context<ExploreQueueView>,
 ) -> Div {
-    let cand_res: Vec<ExploreCardItem> = all_items
+    let cand_res: Vec<_> = all_items
         .iter()
         .filter(|x| matches!(x.current_decision.as_deref(), Some("candidate" | "research")))
-        .cloned()
+        .copied()
         .collect();
-    let watched: Vec<ExploreCardItem> = all_items
+    let watched: Vec<_> = all_items
         .iter()
         .filter(|x| x.current_decision.as_deref() == Some("watch"))
-        .cloned()
+        .copied()
         .collect();
-    let passed: Vec<ExploreCardItem> = all_items
+    let passed: Vec<_> = all_items
         .iter()
         .filter(|x| x.current_decision.as_deref() == Some("pass"))
-        .cloned()
+        .copied()
         .collect();
 
     let total = all_items.len();
     let rd = run_date.map(str::to_string);
 
-    let cols: [(&str, Vec<ExploreCardItem>, Hsla); 3] = [
+    let cols: [(&str, Vec<&ExploreCardItem>, Hsla); 3] = [
         ("候选 / 深度调研", cand_res, pal.accent_emerald),
         ("观察池", watched, pal.accent_amber),
         ("已淘汰 / 跳过", passed, pal.text_muted),
@@ -64,10 +66,10 @@ pub fn render_completed_summary(
                         .p_6()
                         .gap_3()
                         .child(div().text_size(px(20.)).font_bold().child(format!(
-                            "本轮今日选品已全部决策完成（共 {total} 品）"
+                            "所选日期的 {total} 件候选品已全部处理"
                         )))
                         .child(div().text_size(px(13.)).text_color(pal.text_secondary).child(
-                            "下方汇总了您本轮加入候选/深度调研、加入观察与已跳过的全部商品，可一键复制清单发微信/飞书，或直接导出网页版日报。",
+                            "可回看所有商品，或复制候选、深度调研和观察中的商品清单。",
                         ))
                         .child(
                             h_flex()
@@ -89,7 +91,7 @@ pub fn render_completed_summary(
                                             .id("done-export-html")
                                             .gap_1p5().items_center().px_4().py_2().rounded_xl()
                                             .bg(pal.accent_blue).text_color(rgb(0xffffff)).text_size(px(13.)).font_semibold().cursor_pointer()
-                                            .on_click(cx.listener(move |this, _, _, cx| this.export_today_html(d.clone(), cx)))
+                                            .on_click(cx.listener(move |this, _, _, cx| this.export_html(d.clone(), cx)))
                                             .child(Icon::new(IconName::Download).size(px(14.)))
                                             .child("导出离线网页版日报"),
                                     )
@@ -140,6 +142,7 @@ pub fn render_completed_summary(
                         .gap_3p5()
                         .items_start()
                         .children(cols.into_iter().enumerate().map(|(ci, (title, list, color))| {
+                            let has_more = list.len() > SUMMARY_LIMIT;
                             pal.card()
                                 .flex_1()
                                 .min_w_0()
@@ -154,7 +157,7 @@ pub fn render_completed_summary(
                                 } else {
                                     v_flex()
                                         .gap_1p5()
-                                        .children(list.into_iter().enumerate().map(|(pi, p)| {
+                                        .children(list.into_iter().take(SUMMARY_LIMIT).enumerate().map(|(pi, p)| {
                                             let name = p.title_zh.as_deref().filter(|s| !s.is_empty()).unwrap_or(&p.title_ru).to_string();
                                             let sub = format!("{} · 上限 {}", format_rub(p.price_rub), format_cny(p.purchase_ceiling_cny));
                                             let p_draw = p.clone();
@@ -169,6 +172,18 @@ pub fn render_completed_summary(
                                                 .child(div().text_xs().font_medium().truncate().child(name))
                                                 .child(div().text_size(px(11.)).text_color(pal.text_muted).child(sub))
                                         }))
+                                        .when(has_more, |el| el.child(
+                                            div()
+                                                .id(SharedString::from(format!("done-all-{ci}")))
+                                                .text_xs().text_color(pal.accent_blue).cursor_pointer()
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.view_mode = ViewMode::List;
+                                                    this.tier_filter = "all".into();
+                                                    this.list_page = 0;
+                                                    cx.notify();
+                                                }))
+                                                .child("在全览清单查看所有商品")
+                                        ))
                                         .into_any_element()
                                 })
                         })),

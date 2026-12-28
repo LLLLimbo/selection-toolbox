@@ -71,7 +71,7 @@ pub fn render_top_banners(
     }
 
     // 2. Only the active assistant contributes a setup reminder.
-    if in_tutorial || (state.active_tab == NavTab::Explore && state.all_today_products().is_empty()) {
+    if in_tutorial || (state.active_tab == NavTab::Explore && !state.has_selection_products()) {
         return None;
     }
     let on_wizard = state.active_tab == NavTab::Settings

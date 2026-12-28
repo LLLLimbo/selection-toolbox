@@ -1,4 +1,7 @@
 mod assistants;
+mod selection;
+pub use assistants::selection_date;
+pub use selection::{SelectionArchive, SelectionBatch};
 mod drive;
 pub use drive::{DriveAuthorization, DriveLock, DriveStatus};
 mod research_batch;
@@ -524,9 +527,7 @@ impl AppService {
 
         let settings = self.get_settings().await?;
         let prefs = self.assistant_preferences().await?;
-        let timezone = prefs.schedules.get(&prefs.active)
-            .map(|cfg| cfg.timezone.clone())
-            .unwrap_or(settings.timezone);
+        let timezone = prefs.selection_timezone(&settings.timezone).to_owned();
         let today = assistants::selection_date(Utc::now(), &timezone)?;
         let run_date = today.format("%Y-%m-%d").to_string();
 
@@ -2201,10 +2202,11 @@ impl AppService {
     // ============================================================
 
     pub async fn get_today_queue(&self) -> CoreResult<TodayQueueResponse> {
-        self.session.check()?;
         let settings = self.get_settings().await?;
-        let fx = settings.economics.fx_rub_per_cny.max(0.01);
+        self.latest_queue(&settings).await
+    }
 
+    async fn latest_queue(&self, settings: &AppSettings) -> CoreResult<TodayQueueResponse> {
         // Find latest recommendation run
         let latest_run = sqlx::query(
             "SELECT run_date, requested, rejected_hot_json, funnel_json, notes_json, insight_json FROM rec_runs ORDER BY run_date DESC LIMIT 1",
@@ -2237,14 +2239,6 @@ impl AppService {
             ),
         };
 
-        // Determine latest active decision per product
-        let latest_dec_map: HashMap<String, (String, String)> = self
-            .fetch_latest_active_decisions()
-            .await?
-            .into_iter()
-            .map(|(k, act, _, dt, _)| (k, (act, dt)))
-            .collect();
-
         // Count decisions made today
         let today_prefix = Utc::now().format("%Y-%m-%d").to_string();
         let decided_today: (i64,) = sqlx::query_as(
@@ -2254,73 +2248,12 @@ impl AppService {
         .fetch_one(self.db.pool())
         .await?;
 
-        let mut cards: Vec<ExploreCardItem> = Vec::new();
-        let mut seen_keys: HashSet<String> = HashSet::new();
-
-        // 1. Pinned Watchlist products first (F3)
-        let mut watch_entries: Vec<(String, String)> = latest_dec_map
-            .iter()
-            .filter(|(_, (act, _))| act == "watch")
-            .map(|(k, (_, dt))| (k.clone(), dt.clone()))
-            .collect();
-        watch_entries.sort_by(|a, b| a.1.cmp(&b.1));
-
-        for (pkey, added_at) in watch_entries {
-            if let Some(card) = self
-                .build_explore_card(&pkey, run_date.as_deref(), true, Some(&added_at), fx, settings.watch_remind_days)
-                .await?
-            {
-                seen_keys.insert(pkey);
-                cards.push(card);
-            }
-        }
-
-        // 2. Today's undecided new recommendations + full all_items list
-        let mut all_items: Vec<ExploreCardItem> = Vec::new();
-        if let Some(ref rdate) = run_date {
-            let rec_keys: Vec<String> = sqlx::query_scalar(
-                "SELECT product_key FROM recommendations WHERE run_date = ? ORDER BY rank ASC",
-            )
-            .bind(rdate)
-            .fetch_all(self.db.pool())
-            .await?;
-
-            for pkey in rec_keys {
-                let is_watch = latest_dec_map
-                    .get(&pkey)
-                    .map(|(act, _)| act == "watch")
-                    .unwrap_or(false);
-                let watch_dt = latest_dec_map
-                    .get(&pkey)
-                    .filter(|(act, _)| act == "watch")
-                    .map(|(_, dt)| dt.as_str());
-
-                if let Some(card) = self
-                    .build_explore_card(
-                        &pkey,
-                        Some(rdate.as_str()),
-                        is_watch,
-                        watch_dt,
-                        fx,
-                        settings.watch_remind_days,
-                    )
-                    .await?
-                {
-                    all_items.push(card.clone());
-                    if !seen_keys.contains(&pkey) {
-                        let already_decided_other = latest_dec_map
-                            .get(&pkey)
-                            .map(|(act, _)| act != "watch")
-                            .unwrap_or(false);
-                        if !already_decided_other {
-                            seen_keys.insert(pkey);
-                            cards.push(card);
-                        }
-                    }
-                }
-            }
-        }
-
+        let mut cards = self.selection_cards(selection::CardQuery::Watch, settings).await?;
+        let all_items = match run_date.as_deref() {
+            Some(date) => self.selection_cards(selection::CardQuery::On(date), settings).await?,
+            None => Vec::new(),
+        };
+        cards.extend(all_items.iter().filter(|item| item.current_decision.is_none()).cloned());
         let total = cards.len();
         let with_images = all_items
             .iter()
@@ -2437,7 +2370,6 @@ impl AppService {
     pub async fn get_rec_run_detail(&self, run_date: &str) -> CoreResult<RecRunDetailResponse> {
         self.session.check()?;
         let settings = self.get_settings().await?;
-        let fx = settings.economics.fx_rub_per_cny.max(0.01);
 
         let run_row = sqlx::query(
             r#"SELECT run_id, run_date, requested, skill_version, status,
@@ -2449,46 +2381,8 @@ impl AppService {
         .await?
         .ok_or_else(|| CoreError::NotFound(format!("未找到 {run_date} 的选品记录")))?;
 
-        let latest_dec_map: HashMap<String, (String, String)> = self
-            .fetch_latest_active_decisions()
-            .await?
-            .into_iter()
-            .map(|(k, act, _, dt, _)| (k, (act, dt)))
-            .collect();
-
-        let rec_keys: Vec<String> = sqlx::query_scalar(
-            "SELECT product_key FROM recommendations WHERE run_date = ? ORDER BY rank ASC",
-        )
-        .bind(run_date)
-        .fetch_all(self.db.pool())
-        .await?;
-
-        let actual_count = rec_keys.len() as i64;
-        let mut items = Vec::with_capacity(rec_keys.len());
-        for pkey in rec_keys {
-            let is_watch = latest_dec_map
-                .get(&pkey)
-                .map(|(act, _)| act == "watch")
-                .unwrap_or(false);
-            let watch_dt = latest_dec_map
-                .get(&pkey)
-                .filter(|(act, _)| act == "watch")
-                .map(|(_, dt)| dt.as_str());
-            if let Some(card) = self
-                .build_explore_card(
-                    &pkey,
-                    Some(run_date),
-                    is_watch,
-                    watch_dt,
-                    fx,
-                    settings.watch_remind_days,
-                )
-                .await?
-            {
-                items.push(card);
-            }
-        }
-
+        let items = self.selection_cards(selection::CardQuery::On(run_date), &settings).await?;
+        let actual_count = items.len() as i64;
         let rejected_hot = serde_json::from_str::<Vec<RejectedHotItem>>(
             &run_row.get::<String, _>("rejected_hot_json"),
         )
@@ -3607,235 +3501,6 @@ impl AppService {
             .collect())
     }
 
-    #[allow(clippy::too_many_arguments)]
-    async fn build_explore_card(
-        &self,
-        product_key: &str,
-        run_date: Option<&str>,
-        is_watchlisted: bool,
-        watch_added_at: Option<&str>,
-        fx_rub_per_cny: f64,
-        watch_remind_days: i64,
-    ) -> CoreResult<Option<ExploreCardItem>> {
-        let Some(prod) = sqlx::query(
-            r#"SELECT sku, title_ru, title_zh, category, ozon_url, image_urls, cached_images,
-                      weight_g, launch_date, seller_type, fulfillment
-               FROM products WHERE product_key = ?"#,
-        )
-        .bind(product_key)
-        .fetch_optional(self.db.pool())
-        .await?
-        else {
-            return Ok(None);
-        };
-
-        let snaps = sqlx::query(
-            r#"SELECT price_rub, sales_30d, sales_growth_pct, revenue_30d_rub, rating, reviews, sellers, gross_margin_pct
-               FROM product_snapshots WHERE product_key = ? ORDER BY snapshot_date DESC LIMIT 2"#,
-        )
-        .bind(product_key)
-        .fetch_all(self.db.pool())
-        .await?;
-
-        let latest = snaps.first();
-        let prev = snaps.get(1);
-
-        let rec = if let Some(rd) = run_date {
-            sqlx::query(
-                r#"SELECT tier, total_score, scores_json, core_keyword_json, long_tail_json,
-                          reasons_json, risks_json, precedents_json, est_json, purchase_ceiling_cny,
-                          resurfaced_reason, feedback_adjustments_json, tags_json, warn_tags_json
-                   FROM recommendations WHERE product_key = ? AND run_date = ?"#,
-            )
-            .bind(product_key)
-            .bind(rd)
-            .fetch_optional(self.db.pool())
-            .await?
-        } else {
-            None
-        };
-
-        let rec = match rec {
-            Some(r) => Some(r),
-            None => {
-                sqlx::query(
-                    r#"SELECT tier, total_score, scores_json, core_keyword_json, long_tail_json,
-                              reasons_json, risks_json, precedents_json, est_json, purchase_ceiling_cny,
-                              resurfaced_reason, feedback_adjustments_json, tags_json, warn_tags_json
-                       FROM recommendations WHERE product_key = ? ORDER BY run_date DESC LIMIT 1"#,
-                )
-                .bind(product_key)
-                .fetch_optional(self.db.pool())
-                .await?
-            }
-        };
-
-        let latest_dec = sqlx::query(
-            r#"SELECT action, reason_code FROM decisions
-               WHERE product_key = ? AND undone = 0
-               ORDER BY decided_at DESC LIMIT 1"#,
-        )
-        .bind(product_key)
-        .fetch_optional(self.db.pool())
-        .await?;
-        let current_decision = latest_dec.as_ref().map(|r| r.get::<String, _>("action"));
-        let current_decision_reason = latest_dec
-            .as_ref()
-            .and_then(|r| r.get::<Option<String>, _>("reason_code"))
-            .map(|c| pass_reason_label(Some(&c)));
-
-        let latest_rep = sqlx::query(
-            r#"SELECT verdict, verdict_label FROM research_reports
-               WHERE product_key = ? AND is_orphan_draft = 0
-               ORDER BY version DESC LIMIT 1"#,
-        )
-        .bind(product_key)
-        .fetch_optional(self.db.pool())
-        .await?;
-        let has_research_report = latest_rep.is_some();
-        let latest_verdict = latest_rep.as_ref().map(|r| r.get::<String, _>("verdict"));
-        let latest_verdict_label = latest_rep
-            .as_ref()
-            .map(|r| r.get::<String, _>("verdict_label"));
-
-        let price_rub = latest.and_then(|s| s.get::<Option<f64>, _>("price_rub"));
-        let price_cny = price_rub.map(|p| (p / fx_rub_per_cny).round());
-        let sales_30d = latest.and_then(|s| s.get::<Option<i64>, _>("sales_30d"));
-        let rating = latest.and_then(|s| s.get::<Option<f64>, _>("rating"));
-        let sellers = latest.and_then(|s| s.get::<Option<i64>, _>("sellers"));
-
-        let delta_sales_pct = match (
-            sales_30d,
-            prev.and_then(|s| s.get::<Option<i64>, _>("sales_30d")),
-        ) {
-            (Some(a), Some(b)) if b > 0 => Some((((a - b) as f64 / b as f64) * 1000.0).round() / 10.0),
-            _ => None,
-        };
-        let delta_price_rub = match (
-            price_rub,
-            prev.and_then(|s| s.get::<Option<f64>, _>("price_rub")),
-        ) {
-            (Some(a), Some(b)) => Some((a - b).round()),
-            _ => None,
-        };
-        let delta_sellers = match (
-            sellers,
-            prev.and_then(|s| s.get::<Option<i64>, _>("sellers")),
-        ) {
-            (Some(a), Some(b)) => Some(a - b),
-            _ => None,
-        };
-        let delta_rating = match (
-            rating,
-            prev.and_then(|s| s.get::<Option<f64>, _>("rating")),
-        ) {
-            (Some(a), Some(b)) => Some(((a - b) * 100.0).round() / 100.0),
-            _ => None,
-        };
-
-        let watch_days = watch_added_at.and_then(|dt| {
-            let today = Utc::now().date_naive();
-            NaiveDate::parse_from_str(&dt[..10.min(dt.len())], "%Y-%m-%d")
-                .ok()
-                .map(|d| (today - d).num_days().max(0))
-        });
-
-        let image_urls: Vec<String> =
-            serde_json::from_str(&prod.get::<String, _>("image_urls")).unwrap_or_default();
-        let cached_images: Vec<String> =
-            serde_json::from_str(&prod.get::<String, _>("cached_images")).unwrap_or_default();
-        let title_zh: Option<String> = prod.get("title_zh");
-
-        let data_incomplete =
-            price_rub.is_none() || sales_30d.is_none() || (image_urls.is_empty() && cached_images.is_empty());
-
-        Ok(Some(ExploreCardItem {
-            product_key: product_key.to_string(),
-            sku: prod.get("sku"),
-            ozon_url: prod.get("ozon_url"),
-            title_ru: prod.get("title_ru"),
-            title_zh,
-            category: prod.get("category"),
-            image_urls,
-            cached_images,
-            is_watchlisted,
-            watch_days,
-            watch_overdue: watch_days.map(|d| d >= watch_remind_days).unwrap_or(false),
-            delta_sales_pct,
-            delta_price_rub,
-            delta_sellers,
-            delta_rating,
-            price_rub,
-            price_cny,
-            sales_30d,
-            sales_growth_pct: latest.and_then(|s| s.get("sales_growth_pct")),
-            revenue_30d_rub: latest.and_then(|s| s.get("revenue_30d_rub")),
-            rating,
-            reviews: latest.and_then(|s| s.get("reviews")),
-            launch_date: prod.get("launch_date"),
-            weight_g: prod.get("weight_g"),
-            seller_type: prod.get("seller_type"),
-            fulfillment: prod.get("fulfillment"),
-            gross_margin_pct: latest.and_then(|s| s.get("gross_margin_pct")),
-            purchase_ceiling_cny: rec.as_ref().and_then(|r| r.get("purchase_ceiling_cny")),
-            tier: rec
-                .as_ref()
-                .map(|r| r.get::<String, _>("tier"))
-                .unwrap_or_else(|| "watch".to_string()),
-            total_score: rec
-                .as_ref()
-                .map(|r| r.get::<f64, _>("total_score"))
-                .unwrap_or(0.0),
-            scores: rec
-                .as_ref()
-                .and_then(|r| serde_json::from_str(&r.get::<String, _>("scores_json")).ok()),
-            core_keyword: rec.as_ref().and_then(|r| {
-                r.get::<Option<String>, _>("core_keyword_json")
-                    .and_then(|s| serde_json::from_str(&s).ok())
-            }),
-            long_tail: rec
-                .as_ref()
-                .and_then(|r| serde_json::from_str(&r.get::<String, _>("long_tail_json")).ok())
-                .unwrap_or_default(),
-            reasons: rec
-                .as_ref()
-                .and_then(|r| serde_json::from_str(&r.get::<String, _>("reasons_json")).ok())
-                .unwrap_or_default(),
-            risks: rec
-                .as_ref()
-                .and_then(|r| serde_json::from_str(&r.get::<String, _>("risks_json")).ok())
-                .unwrap_or_default(),
-            precedents: rec
-                .as_ref()
-                .and_then(|r| serde_json::from_str(&r.get::<String, _>("precedents_json")).ok())
-                .unwrap_or_default(),
-            est: rec.as_ref().and_then(|r| {
-                r.get::<Option<String>, _>("est_json")
-                    .and_then(|s| serde_json::from_str(&s).ok())
-            }),
-            resurfaced_reason: rec.as_ref().and_then(|r| r.get("resurfaced_reason")),
-            feedback_adjustments: rec
-                .as_ref()
-                .and_then(|r| {
-                    serde_json::from_str(&r.get::<String, _>("feedback_adjustments_json")).ok()
-                })
-                .unwrap_or_default(),
-            tags: rec
-                .as_ref()
-                .and_then(|r| serde_json::from_str(&r.get::<String, _>("tags_json")).ok())
-                .unwrap_or_default(),
-            warn_tags: rec
-                .as_ref()
-                .and_then(|r| serde_json::from_str(&r.get::<String, _>("warn_tags_json")).ok())
-                .unwrap_or_default(),
-            current_decision,
-            current_decision_reason,
-            has_research_report,
-            latest_verdict,
-            latest_verdict_label,
-            data_incomplete,
-        }))
-    }
 }
 
 fn extract_search_tokens(queries: &[Option<&str>]) -> Vec<String> {
@@ -3867,6 +3532,7 @@ type _DbMarker = Sqlite;
 mod tests {
     use super::*;
     use crate::credentials::MemorySecretStore;
+    mod selection_pool;
 
     async fn setup_service() -> AppService {
         let db = Database::open_in_memory().await.unwrap();

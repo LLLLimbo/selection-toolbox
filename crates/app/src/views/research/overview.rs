@@ -75,7 +75,7 @@ pub fn render_research_overview(
                 .gap_2p5()
                 .child(Icon::new(IconName::Microscope).size(px(30.)).text_color(pal.text_muted))
                 .child(div().text_size(px(13.5)).text_color(pal.text_secondary).child(
-                    "尚无已完成的深度调研报告，请从「今日选品」挑选意向商品发起深度调研。",
+                    "尚无已完成的深度调研报告，请从「选品候选池」挑选意向商品发起深度调研。",
                 ))
                 .into_any_element()
         } else {

@@ -83,7 +83,7 @@ impl AppShell {
     fn exit_tutorial(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(tour) = self.tutorial.take() {
             let store = self.store.read(cx);
-            if store.active_tab == NavTab::Explore && !store.all_today_products().is_empty() {
+            if store.active_tab == NavTab::Explore && store.has_selection_products() {
                 let focus = self.explore_view.read(cx).focus_handle.clone();
                 window.focus(&focus, cx);
             } else {
@@ -150,9 +150,7 @@ impl AppShell {
                     cx.notify();
                 });
                 self.explore_view.update(cx, |view, cx| {
-                    view.funnel_open = target == Target::Funnel;
-                    window.focus(&view.focus_handle, cx);
-                    cx.notify();
+                    view.open_from_tutorial(target == Target::Funnel, window, cx);
                 });
             }
             Target::Report => {

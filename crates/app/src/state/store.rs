@@ -10,7 +10,7 @@ use crate::state::navigation::{NavTab, SettingsSection};
 use gpui_kit::*;
 use ozon_sel_core::integrations::Assistant;
 use ozon_sel_core::models::*;
-use ozon_sel_core::service::AppEvent;
+use ozon_sel_core::service::{AppEvent, SelectionArchive};
 use std::sync::Arc;
 
 #[derive(Clone, Debug)]
@@ -34,7 +34,8 @@ pub struct AppStore {
     refresh_generation: u64,
 
     pub settings: AppSettings,
-    pub queue: Option<TodayQueueResponse>,
+    pub queue: Option<Arc<TodayQueueResponse>>,
+    pub archive: Arc<SelectionArchive>,
     pub tasks: Vec<ResearchTaskView>,
     pub latest_reports: Vec<ResearchReportView>,
     pub runs: Vec<RecRunSummary>,
@@ -56,7 +57,7 @@ pub struct GlobalAppStore(pub Entity<AppStore>);
 impl Global for GlobalAppStore {}
 
 struct LoadedSnapshot {
-    queue: Option<TodayQueueResponse>,
+    selection: Option<(TodayQueueResponse, SelectionArchive)>,
     tasks: Vec<ResearchTaskView>,
     latest_reports: Vec<ResearchReportView>,
     runs: Vec<RecRunSummary>,
@@ -78,7 +79,11 @@ impl AppStore {
 
     pub fn has_batch(&self) -> bool {
         self.queue.as_ref().is_some_and(|q| q.run_date.is_some())
-            || !self.all_today_products().is_empty()
+            || self.has_selection_products()
+    }
+
+    pub fn has_selection_products(&self) -> bool {
+        !self.archive.cards.is_empty() || !self.all_today_products().is_empty()
     }
 
     pub fn writable(&self) -> bool {
@@ -192,7 +197,7 @@ impl AppStore {
 async fn load_all_from_runtime(rt: Arc<AppRuntime>) -> LoadedSnapshot {
     let svc = &rt.service;
     let (
-        queue,
+        selection,
         tasks,
         latest_reports,
         runs,
@@ -206,7 +211,7 @@ async fn load_all_from_runtime(rt: Arc<AppRuntime>) -> LoadedSnapshot {
         credentials,
         health,
     ) = tokio::join!(
-        svc.get_today_queue(),
+        svc.selection_snapshot(),
         svc.list_research_tasks(),
         svc.list_latest_research_reports(),
         svc.list_rec_runs(60),
@@ -222,7 +227,7 @@ async fn load_all_from_runtime(rt: Arc<AppRuntime>) -> LoadedSnapshot {
     );
 
     LoadedSnapshot {
-        queue: queue.ok(),
+        selection: selection.ok(),
         tasks: tasks.unwrap_or_default(),
         latest_reports: latest_reports.unwrap_or_default(),
         runs: runs.unwrap_or_default(),
@@ -261,10 +266,14 @@ pub fn refresh_store(store: Entity<AppStore>, cx: &mut App) {
             s.loading = false;
             let Ok(loaded) = result else {
                 s.queue = None;
+                s.archive = Arc::default();
                 cx.notify();
                 return;
             };
-            s.queue = loaded.queue;
+            (s.queue, s.archive) = match loaded.selection {
+                Some((queue, archive)) => (Some(Arc::new(queue)), Arc::new(archive)),
+                None => (None, Arc::default()),
+            };
             s.tasks = loaded.tasks;
             s.latest_reports = loaded.latest_reports;
             s.runs = loaded.runs;

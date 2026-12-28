@@ -182,6 +182,13 @@ pub struct AssistantPreferences {
 }
 
 impl AssistantPreferences {
+    pub fn selection_timezone<'a>(&'a self, fallback: &'a str) -> &'a str {
+        self.schedules
+            .get(&self.active)
+            .map(|s| s.timezone.as_str())
+            .unwrap_or(fallback)
+    }
+
     pub fn schedule_for(&self, assistant: Assistant) -> AutomationScheduleConfig {
         let mut schedule = self.schedules.get(&assistant).cloned().unwrap_or_default();
         if assistant.is_workbuddy() {

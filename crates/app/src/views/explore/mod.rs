@@ -1,38 +1,38 @@
 pub mod actions;
+mod calendar;
 pub mod card_mode;
 pub mod completed_summary;
+mod filter;
 pub mod funnel_modal;
-pub mod list_mode;
+mod list_controls;
+mod list_mode;
 pub mod pass_modal;
+mod share;
+mod toolbar;
 
-use crate::components::product_drawer::{decision_label, render_product_drawer, tier_label, DrawerCallbacks};
+use crate::components::product_drawer::{render_product_drawer, DrawerCallbacks};
 use crate::components::product_image::GlobalImageRegistry;
-use crate::components::run_outcome::run_outcome;
-use crate::runtime::background::GlobalRuntime;
-use crate::runtime::platform::open_local_path;
-use crate::runtime::tokio_bridge::TokioBridge;
 use crate::state::navigation::NavTab;
 use crate::state::store::{dispatch_decision, dispatch_undo, AppStore};
-use crate::state::theme::{format_cny, Palette};
+use crate::state::theme::Palette;
 pub use crate::views::explore::actions::bind_explore_keys;
 use crate::views::explore::actions::*;
 use crate::views::explore::card_mode::render_card_mode;
 use crate::views::explore::funnel_modal::render_funnel_modal;
-use crate::views::explore::list_mode::render_list_mode;
 use crate::views::explore::pass_modal::PASS_PRESETS;
-use gpui_kit::assets::IconName;
+use chrono::NaiveDate;
+use filter::{selection_today, DateFilter, Selection};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::theme::ActiveTheme as _;
-use gpui_kit::component::{h_flex, v_flex, Icon, StyledExt as _};
-use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::component::v_flex;
 use gpui_kit::*;
 use ozon_sel_core::models::{DecisionInput, ExploreCardItem};
 use std::rc::Rc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum ViewMode {
-    #[default]
     Card,
+    #[default]
     List,
 }
 
@@ -51,6 +51,11 @@ pub struct ExploreQueueView {
     pub focus_handle: FocusHandle,
     tutorial_entry: FocusHandle,
     pub view_mode: ViewMode,
+    date_filter: DateFilter,
+    displayed_today: NaiveDate,
+    calendar_month: Option<NaiveDate>,
+    list_page: usize,
+    list_options: bool,
     pub show_all_in_card_mode: bool,
     pub card_idx: usize,
     pub img_idx: usize,
@@ -84,11 +89,18 @@ impl ExploreQueueView {
             }
         }));
 
+        let state = store.read(cx);
+        let displayed_today = selection_today(&state.archive, &state.settings.timezone);
         let mut view = Self {
             store,
             focus_handle,
             tutorial_entry: cx.focus_handle(),
-            view_mode: ViewMode::Card,
+            view_mode: ViewMode::default(),
+            date_filter: DateFilter::All,
+            displayed_today,
+            calendar_month: None,
+            list_page: 0,
+            list_options: false,
             show_all_in_card_mode: false,
             card_idx: 0,
             img_idx: 0,
@@ -106,18 +118,50 @@ impl ExploreQueueView {
         view
     }
 
+    fn select_date(&mut self, filter: DateFilter, window: &mut Window, cx: &mut Context<Self>) {
+        self.date_filter = filter;
+        self.reset_position();
+        window.focus(&self.focus_handle, cx);
+        cx.notify();
+    }
+
+    fn reset_position(&mut self) {
+        self.calendar_month = None;
+        self.card_idx = 0;
+        self.img_idx = 0;
+        self.list_page = 0;
+        self.drawer_item = None;
+        self.funnel_open = false;
+        self.pass_open = false;
+        self.show_other_input = false;
+    }
+
+    pub(crate) fn open_from_tutorial(&mut self, funnel: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.select_date(DateFilter::All, window, cx);
+        self.funnel_open = funnel;
+        if !funnel {
+            self.view_mode = ViewMode::Card;
+            self.show_all_in_card_mode = self.selection(cx).pending.is_empty();
+        }
+    }
+
     fn sync_focus_product(&mut self, cx: &mut Context<Self>) {
+        if self.store.read(cx).active_tab != NavTab::Explore {
+            self.calendar_month = None;
+        }
         let Some(pk) = self.store.read(cx).focus_explore_key.clone() else {
             return;
         };
-        let (undecided, all) = self.decks(cx);
-        if let Some(idx) = undecided.iter().position(|x| x.product_key == pk) {
-            self.show_all_in_card_mode = false;
-            self.view_mode = ViewMode::Card;
-            self.card_idx = idx;
-            self.img_idx = 0;
-        } else if let Some(idx) = all.iter().position(|x| x.product_key == pk) {
-            self.show_all_in_card_mode = true;
+        if self.date_filter != DateFilter::All && !self.selection(cx).all.iter().any(|c| c.product_key == pk)
+        {
+            self.date_filter = DateFilter::All;
+        }
+        self.reset_position();
+        let selection = self.selection(cx);
+        let pending = selection.pending.iter().position(|x| x.product_key == pk);
+        let found = pending.or_else(|| selection.all.iter().position(|x| x.product_key == pk));
+        if let Some(idx) = found {
+            self.show_all_in_card_mode = pending.is_none();
             self.view_mode = ViewMode::Card;
             self.card_idx = idx;
             self.img_idx = 0;
@@ -125,25 +169,33 @@ impl ExploreQueueView {
         self.store.update(cx, |s, _| s.focus_explore_key = None);
     }
 
-    fn decks(&self, cx: &App) -> (Vec<ExploreCardItem>, Vec<ExploreCardItem>) {
+    fn selection<'a>(&self, cx: &'a App) -> Selection<'a> {
         let state = self.store.read(cx);
-        let undecided = state.queue.as_ref().map(|q| q.items.clone()).unwrap_or_default();
-        let all = state.all_today_products().to_vec();
-        (undecided, all)
+        // A shortcut spanning midnight must operate on the card still on screen.
+        Selection::new(
+            state.queue.as_deref(),
+            &state.archive,
+            self.date_filter,
+            self.displayed_today,
+        )
     }
 
-    fn active_deck(&self, cx: &App) -> Vec<ExploreCardItem> {
-        let (undecided, all) = self.decks(cx);
-        if self.show_all_in_card_mode && !all.is_empty() { all } else { undecided }
+    fn can_triage(&self) -> bool {
+        self.view_mode == ViewMode::Card
+            && self.calendar_month.is_none()
+            && !self.funnel_open
+            && self.drawer_item.is_none()
     }
 
     fn current_item(&self, cx: &App) -> Option<ExploreCardItem> {
-        let deck = self.active_deck(cx);
-        deck.get(self.card_idx.min(deck.len().saturating_sub(1))).cloned()
+        let selection = self.selection(cx);
+        let deck = selection.deck(self.show_all_in_card_mode);
+        deck.get(self.card_idx.min(deck.len().saturating_sub(1)))
+            .map(|item| (*item).clone())
     }
 
     pub fn prev_card(&mut self, cx: &mut Context<Self>) {
-        if self.card_idx > 0 {
+        if self.can_triage() && self.card_idx > 0 {
             self.card_idx -= 1;
             self.img_idx = 0;
             self.close_pass_popover(cx);
@@ -151,7 +203,8 @@ impl ExploreQueueView {
     }
 
     pub fn next_card(&mut self, cx: &mut Context<Self>) {
-        if self.card_idx + 1 < self.active_deck(cx).len() {
+        if self.can_triage() && self.card_idx + 1 < self.selection(cx).deck(self.show_all_in_card_mode).len()
+        {
             self.card_idx += 1;
             self.img_idx = 0;
             self.close_pass_popover(cx);
@@ -159,6 +212,9 @@ impl ExploreQueueView {
     }
 
     pub fn toggle_pass_popover(&mut self, cx: &mut Context<Self>) {
+        if !self.can_triage() || self.current_item(cx).is_none() {
+            return;
+        }
         self.pass_open = !self.pass_open;
         if !self.pass_open {
             self.show_other_input = false;
@@ -173,6 +229,10 @@ impl ExploreQueueView {
     }
 
     pub fn open_other_reason_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.show_other_input {
+            self.other_input
+                .update(cx, |input, cx| input.set_value("", window, cx));
+        }
         self.show_other_input = true;
         let fh = self.other_input.read(cx).focus_handle(cx);
         window.focus(&fh, cx);
@@ -187,6 +247,9 @@ impl ExploreQueueView {
         toast_prefix: &str,
         cx: &mut Context<Self>,
     ) {
+        if !self.can_triage() {
+            return;
+        }
         let Some(item) = self.current_item(cx) else {
             return;
         };
@@ -234,7 +297,13 @@ impl ExploreQueueView {
     }
 
     pub fn submit_pass_preset(&mut self, code: &str, label: &str, cx: &mut Context<Self>) {
-        self.decide_current("pass", Some(code.to_string()), None, &format!("已淘汰（{label}）"), cx);
+        self.decide_current(
+            "pass",
+            Some(code.to_string()),
+            None,
+            &format!("已淘汰（{label}）"),
+            cx,
+        );
     }
 
     pub fn submit_pass_other(&mut self, cx: &mut Context<Self>) {
@@ -243,41 +312,17 @@ impl ExploreQueueView {
             return;
         }
         let short: String = note.chars().take(8).collect();
-        self.decide_current("pass", Some("other".to_string()), Some(note), &format!("已标记不感兴趣（{short}）"), cx);
-    }
-
-    pub fn copy_candidate_list(&mut self, cx: &mut Context<Self>) {
-        let (_, all) = self.decks(cx);
-        let run_date = self.store.read(cx).queue.as_ref().and_then(|q| q.run_date.clone()).unwrap_or_else(|| "最新".into());
-        let lines: Vec<String> = all
-            .iter()
-            .filter(|x| matches!(x.current_decision.as_deref(), Some("candidate" | "research" | "watch")))
-            .map(|p| {
-                let tag = p.current_decision.as_deref().map(decision_label).unwrap_or("关注");
-                let title = p.title_zh.as_deref().filter(|s| !s.is_empty()).unwrap_or(&p.title_ru);
-                let price = p.price_rub.map(|r| format!("{}₽", r.round() as i64)).unwrap_or_else(|| "—".into());
-                let sales = p.sales_30d.map(|s| s.to_string()).unwrap_or_else(|| "—".into());
-                format!(
-                    "[{tag}] {title}｜{} {:.1}分｜售价 {price}｜30天月销 {sales}｜采购上限 {}｜{}",
-                    tier_label(&p.tier), p.total_score, format_cny(p.purchase_ceiling_cny), p.ozon_url.as_deref().unwrap_or("")
-                )
-            })
-            .collect();
-        let text = if lines.is_empty() {
-            "当前尚未勾选候选或观察商品。".to_string()
-        } else {
-            format!("Ozon 选品清单（{run_date}）：\n{}", lines.join("\n"))
-        };
-        cx.write_to_clipboard(ClipboardItem::new_string(text));
-        let count = lines.len();
-        self.store.update(cx, |s, cx| {
-            s.show_toast(format!("已复制 {count} 个商品清单，可直接粘贴到微信/飞书发给采购"), false, false);
-            cx.notify();
-        });
+        self.decide_current(
+            "pass",
+            Some("other".to_string()),
+            Some(note),
+            &format!("已标记不感兴趣（{short}）"),
+            cx,
+        );
     }
 
     fn handle_digit_shortcut(&mut self, num: usize, cx: &mut Context<Self>) {
-        if self.view_mode != ViewMode::Card {
+        if !self.can_triage() {
             return;
         }
         if self.pass_open && !self.show_other_input {
@@ -294,64 +339,38 @@ impl ExploreQueueView {
             _ => {}
         }
     }
-
-    pub fn export_today_html(&mut self, run_date: String, cx: &mut Context<Self>) {
-        if self.exporting {
-            return;
-        }
-        self.exporting = true;
-        cx.notify();
-        let Some(rt) = GlobalRuntime::active(cx) else { return; };
-        let tokio = cx.global::<TokioBridge>().clone();
-        let store = self.store.clone();
-        let rx = tokio.spawn_for_ui(async move {
-            let output_dir = rt.data_dir.join("exports");
-            rt.service.export_run_html_report(&run_date, &output_dir).await
-        });
-
-        cx.spawn(async move |this, cx| {
-            if let Ok(res) = rx.await {
-                let _ = this.update(cx, |v, cx| {
-                    v.exporting = false;
-                    match res {
-                        Ok(r) => {
-                            let _ = open_local_path(&r.file_path);
-                            store.update(cx, |s, cx| {
-                                s.show_toast(format!("已将「{}」导出到当前工作区", r.file_name), false, false);
-                                cx.notify();
-                            });
-                        }
-                        Err(e) => store.update(cx, |s, cx| {
-                            s.show_toast(format!("导出失败：{e}"), true, false);
-                            cx.notify();
-                        }),
-                    }
-                    cx.notify();
-                });
-            }
-        })
-        .detach();
-    }
 }
 
 impl Render for ExploreQueueView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let pal = Palette::for_mode(cx.theme().is_dark());
-        let queue_opt = self.store.read(cx).queue.clone();
-        let (undecided, all_items) = self.decks(cx);
-        let deck = if self.show_all_in_card_mode && !all_items.is_empty() { &all_items } else { &undecided };
-        let safe_idx = if deck.is_empty() { 0 } else { self.card_idx.min(deck.len() - 1) };
-        let run_date = queue_opt.as_ref().and_then(|q| q.run_date.clone());
-        let outcome = run_date.as_ref().and_then(|date| {
-            let run = self.store.read(cx).runs.iter().find(|r| &r.run_date == date)?;
-            run_outcome(run, &pal)
-        });
-        let has_insight = queue_opt.as_ref().and_then(|q| q.insight.as_ref()).is_some();
-        let has_funnel = queue_opt.as_ref().and_then(|q| q.funnel.as_ref()).is_some();
-
-        let decided_count = all_items.iter().filter(|x| x.current_decision.is_some()).count();
-        let prog_pct = if all_items.is_empty() { 0.0_f32 } else { decided_count as f32 / all_items.len() as f32 };
-
+        let state = self.store.read(cx);
+        let queue = state.queue.clone();
+        let archive = state.archive.clone();
+        let today = selection_today(&archive, &state.settings.timezone);
+        if self.displayed_today != today {
+            self.displayed_today = today;
+            if matches!(
+                self.date_filter,
+                DateFilter::Today | DateFilter::Yesterday | DateFilter::Week
+            ) {
+                self.reset_position();
+            }
+        }
+        let selection = Selection::new(queue.as_deref(), &archive, self.date_filter, today);
+        let deck = selection.deck(self.show_all_in_card_mode);
+        self.card_idx = self.card_idx.min(deck.len().saturating_sub(1));
+        let single_day = selection
+            .batch
+            .as_ref()
+            .filter(|b| {
+                selection
+                    .all
+                    .iter()
+                    .all(|p| p.run_date.is_none_or(|date| date == b.day))
+            })
+            .map(|b| b.day.to_string());
+        let has_insight = queue.as_ref().is_some_and(|q| q.insight.is_some());
         let drawer_el = self.drawer_item.clone().map(|item| {
             let v_entity = cx.entity().clone();
             let v_close = v_entity.clone();
@@ -361,10 +380,17 @@ impl Render for ExploreQueueView {
                 &pal,
                 DrawerCallbacks {
                     on_close: Rc::new(move |_, cx| {
-                        v_close.update(cx, |this, cx| { this.drawer_item = None; cx.notify(); });
+                        v_close.update(cx, |this, cx| {
+                            this.drawer_item = None;
+                            cx.notify();
+                        });
                     }),
                     on_quick_action: Some(Rc::new(move |pk, act, _, cx| {
-                        let lbl = match act { "research" => "已加入深度调研队列", "candidate" => "已加入候选池", _ => "已加入观察池" };
+                        let lbl = match act {
+                            "research" => "已加入深度调研队列",
+                            "candidate" => "已加入候选池",
+                            _ => "已加入观察池",
+                        };
                         v_entity.update(cx, |this, cx| {
                             this.decide_for_key(pk, act, None, None, lbl, cx);
                             this.drawer_item = None;
@@ -372,7 +398,10 @@ impl Render for ExploreQueueView {
                         });
                     })),
                     on_jump_report: Some(Rc::new(move |pk, _, cx| {
-                        store_jump.update(cx, |s, cx| { s.jump_to_research(Some(pk)); cx.notify(); });
+                        store_jump.update(cx, |s, cx| {
+                            s.jump_to_research(Some(pk));
+                            cx.notify();
+                        });
                     })),
                 },
                 cx,
@@ -380,7 +409,10 @@ impl Render for ExploreQueueView {
         });
 
         let funnel_el = if self.funnel_open {
-            queue_opt.as_ref().map(|q| render_funnel_modal(q, &pal, cx))
+            selection
+                .batch
+                .as_ref()
+                .map(|batch| render_funnel_modal(batch, &pal, cx))
         } else {
             None
         };
@@ -396,11 +428,24 @@ impl Render for ExploreQueueView {
             .key_context("ExploreTriage")
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(|this, _: &TogglePass, _, cx| this.toggle_pass_popover(cx)))
-            .on_action(cx.listener(|this, _: &ActionWatch, _, cx| this.decide_current("watch", None, None, "已加入观察池", cx)))
-            .on_action(cx.listener(|this, _: &ActionResearch, _, cx| this.decide_current("research", None, None, "已加入深度调研队列", cx)))
-            .on_action(cx.listener(|this, _: &ActionCandidate, _, cx| this.decide_current("candidate", None, None, "已加入候选池", cx)))
+            .on_action(cx.listener(|this, _: &ActionWatch, _, cx| {
+                this.decide_current("watch", None, None, "已加入观察池", cx)
+            }))
+            .on_action(cx.listener(|this, _: &ActionResearch, _, cx| {
+                this.decide_current("research", None, None, "已加入深度调研队列", cx)
+            }))
+            .on_action(cx.listener(|this, _: &ActionCandidate, _, cx| {
+                this.decide_current("candidate", None, None, "已加入候选池", cx)
+            }))
             .on_action(cx.listener(|this, _: &ToggleDetailDrawer, _, cx| {
-                this.drawer_item = if this.drawer_item.is_some() { None } else { this.current_item(cx) };
+                if this.view_mode != ViewMode::Card || this.calendar_month.is_some() || this.funnel_open {
+                    return;
+                }
+                this.drawer_item = if this.drawer_item.is_some() {
+                    None
+                } else {
+                    this.current_item(cx)
+                };
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &PrevCard, _, cx| this.prev_card(cx)))
@@ -409,6 +454,7 @@ impl Render for ExploreQueueView {
             .on_action(cx.listener(|this, _: &DismissOverlays, _, cx| {
                 this.drawer_item = None;
                 this.funnel_open = false;
+                this.calendar_month = None;
                 this.close_pass_popover(cx);
             }))
             .on_action(cx.listener(|this, _: &PickPass1, _, cx| this.handle_digit_shortcut(1, cx)))
@@ -418,144 +464,31 @@ impl Render for ExploreQueueView {
             .on_action(cx.listener(|this, _: &PickPass5, _, cx| this.handle_digit_shortcut(5, cx)))
             .on_action(cx.listener(|this, _: &PickPass6, _, cx| this.handle_digit_shortcut(6, cx)))
             .on_action(cx.listener(|this, _: &PickPass7, _, cx| this.handle_digit_shortcut(7, cx)))
-            // Exact Original Top Bar
+            .child(self.toolbar(&selection, deck.len(), has_insight, &pal, cx))
+            .child(self.date_bar(today, selection.pending.len(), &pal, cx))
             .child(
-                h_flex()
-                    .justify_between()
-                    .items_center()
-                    .gap_3()
-                    .mb_3()
-                    .flex_shrink_0()
-                    .flex_wrap()
-                    .child(
-                        h_flex()
-                            .gap_3()
-                            .items_center()
-                            .flex_wrap()
-                            .child(
-                                h_flex()
-                                    .p_0p5().rounded(px(10.)).bg(pal.pill_bg).gap_0p5()
-                                    .child(
-                                        h_flex().id("mode-card").gap_1p5().items_center().px_3().py_1p5().rounded(px(8.)).text_xs().font_medium().cursor_pointer()
-                                            .bg(if self.view_mode == ViewMode::Card { pal.pill_active } else { gpui_kit::transparent_black() })
-                                            .text_color(if self.view_mode == ViewMode::Card { pal.text_primary } else { pal.text_secondary })
-                                            .when(self.view_mode == ViewMode::Card, |el| el.shadow(pal.pill_shadow()))
-                                            .on_click(cx.listener(|this, _, _, cx| { this.view_mode = ViewMode::Card; cx.notify(); }))
-                                            .child(Icon::new(IconName::LayoutGrid).size(px(13.)))
-                                            .child("极速筛卡"),
-                                    )
-                                    .child(
-                                        h_flex().id("mode-list").gap_1p5().items_center().px_3().py_1p5().rounded(px(8.)).text_xs().font_medium().cursor_pointer()
-                                            .bg(if self.view_mode == ViewMode::List { pal.pill_active } else { gpui_kit::transparent_black() })
-                                            .text_color(if self.view_mode == ViewMode::List { pal.text_primary } else { pal.text_secondary })
-                                            .when(self.view_mode == ViewMode::List, |el| el.shadow(pal.pill_shadow()))
-                                            .on_click(cx.listener(|this, _, _, cx| { this.view_mode = ViewMode::List; cx.notify(); }))
-                                            .child(Icon::new(IconName::List).size(px(13.)))
-                                            .child(format!("全览清单 ({})", all_items.len())),
-                                    ),
-                            )
-                            .children(outcome)
-                            .when(self.view_mode == ViewMode::Card && !all_items.is_empty(), |el| {
-                                el.child(
-                                    h_flex()
-                                        .gap_2()
-                                        .items_center()
-                                        .child(div().text_xs().font_medium().text_color(pal.text_secondary).child(
-                                            if !deck.is_empty() {
-                                                format!("第 {} / {} 张", safe_idx + 1, deck.len())
-                                            } else {
-                                                format!("已处理 {decided_count} / {}", all_items.len())
-                                            },
-                                        ))
-                                        .child(
-                                            div().w(px(96.)).h(px(6.)).rounded_full().bg(pal.bar_track).overflow_hidden().child(
-                                                div().h_full().rounded_full().bg(pal.accent_blue).with_spring(
-                                                    "explore-prog-spring",
-                                                    SpringAnimation::new(SpringConfig::new(280.0, 32.0, 1.0)).to(prog_pct),
-                                                    |el, p| el.w(relative(p.clamp(0.0, 1.0))),
-                                                ),
-                                            ),
-                                        )
-                                        .child(
-                                            div().id("toggle-show-all-cards").px_2p5().py_1().rounded_full().bg(pal.pill_bg)
-                                                .text_size(px(11.5)).text_color(pal.text_secondary).cursor_pointer()
-                                                .hover({ let h = pal.pill_hover; move |s| s.bg(h) })
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                                    this.show_all_in_card_mode = !this.show_all_in_card_mode;
-                                                    this.card_idx = 0;
-                                                    this.img_idx = 0;
-                                                    cx.notify();
-                                                }))
-                                                .child(if self.show_all_in_card_mode {
-                                                    format!("全部 {} 品", all_items.len())
-                                                } else {
-                                                    format!("仅未处理 ({})", undecided.len())
-                                                }),
-                                        ),
-                                )
-                            }),
-                    )
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .items_center()
-                            .when(has_insight, |el| {
-                                el.child(
-                                    h_flex().id("explore-go-market").gap_1p5().items_center().px_3().py_1p5().rounded_full()
-                                        .bg(pal.soft_tint(pal.accent_blue, 0.12)).border_1().border_color(pal.soft_tint(pal.accent_blue, 0.25))
-                                        .text_xs().text_color(pal.accent_blue).cursor_pointer()
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.store.update(cx, |s, cx| { s.set_tab(NavTab::Market); cx.notify(); });
-                                        }))
-                                        .child(Icon::new(IconName::TrendingUp).size(px(13.)))
-                                        .child("市场大盘"),
-                                )
-                            })
-                            .when(has_funnel, |el| {
-                                el.child(
-                                    h_flex().id("explore-open-funnel").gap_1p5().items_center().px_3().py_1p5().rounded_full()
-                                        .bg(pal.pill_bg).border_1().border_color(pal.border_subtle)
-                                        .text_xs().text_color(pal.text_secondary).cursor_pointer()
-                                        .hover({ let h = pal.pill_hover; move |s| s.bg(h) })
-                                        .on_click(cx.listener(|this, _, _, cx| { this.funnel_open = true; cx.notify(); }))
-                                        .child(Icon::new(IconName::Funnel).size(px(13.)))
-                                        .child("筛选过程"),
-                                )
-                            })
-                            .when_some(run_date.clone(), |el, d| {
-                                let exporting = self.exporting;
-                                el.child(
-                                    h_flex().id("explore-export-html").gap_1p5().items_center().px_3().py_1p5().rounded_full()
-                                        .bg(pal.pill_bg).border_1().border_color(pal.border_subtle)
-                                        .text_xs().text_color(pal.text_secondary).cursor_pointer()
-                                        .hover({ let h = pal.pill_hover; move |s| s.bg(h) })
-                                        .on_click(cx.listener(move |this, _, _, cx| this.export_today_html(d.clone(), cx)))
-                                        .child(Icon::new(IconName::Download).size(px(13.)))
-                                        .child(if exporting { "导出中..." } else { "导出网页版" }),
-                                )
-                            }),
-                    ),
+                if selection.all.is_empty() && self.date_filter != DateFilter::All {
+                    self.empty_date(today, &pal, cx)
+                } else if selection.all.is_empty() && (self.view_mode == ViewMode::List || deck.is_empty()) {
+                    crate::onboarding::empty(&self.store, &self.tutorial_entry, &pal, cx)
+                } else {
+                    match self.view_mode {
+                        ViewMode::Card => render_card_mode(
+                            deck,
+                            &selection.all,
+                            single_day.as_deref(),
+                            self.card_idx,
+                            self.img_idx,
+                            self.pass_open,
+                            self.show_other_input,
+                            &self.other_input,
+                            &pal,
+                            cx,
+                        ),
+                        ViewMode::List => self.render_list_mode(&selection.all, window, &pal, cx),
+                    }
+                },
             )
-            // Main Workspace
-            .child(if all_items.is_empty() && (self.view_mode == ViewMode::List || deck.is_empty()) {
-                crate::onboarding::empty(&self.store, &self.tutorial_entry, &pal, cx)
-            } else {
-                match self.view_mode {
-                    ViewMode::Card => render_card_mode(
-                        deck,
-                        &all_items,
-                        run_date.as_deref(),
-                        safe_idx,
-                        self.img_idx,
-                        self.pass_open,
-                        self.show_other_input,
-                        &self.other_input,
-                        &pal,
-                        cx,
-                    ),
-                    ViewMode::List => render_list_mode(&all_items, &self.tier_filter, self.list_sort, &pal, cx),
-                }
-            })
             .children(funnel_el)
             .children(drawer_el)
     }

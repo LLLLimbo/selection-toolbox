@@ -550,6 +550,9 @@ pub struct ProductReportHistoryEntry {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExploreCardItem {
+    /// The recommendation's selection day, independent of any later user decision.
+    #[serde(default)]
+    pub run_date: Option<chrono::NaiveDate>,
     pub product_key: String,
     pub sku: String,
     pub ozon_url: Option<String>,

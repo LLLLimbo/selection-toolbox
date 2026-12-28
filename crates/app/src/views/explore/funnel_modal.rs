@@ -5,14 +5,14 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{h_flex, v_flex, Icon, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use ozon_sel_core::models::TodayQueueResponse;
+use super::filter::Batch;
 
-pub fn render_funnel_modal(
-    queue: &TodayQueueResponse,
+pub(super) fn render_funnel_modal(
+    batch: &Batch<'_>,
     pal: &Palette,
     cx: &mut Context<ExploreQueueView>,
 ) -> AnyElement {
-    let Some(funnel) = queue.funnel.as_ref() else {
+    let Some(funnel) = batch.funnel else {
         return div().into_any_element();
     };
     let stats = [
@@ -36,7 +36,7 @@ pub fn render_funnel_modal(
             h_flex()
                 .justify_between()
                 .items_center()
-                .child(div().text_size(px(15.5)).font_semibold().child("本轮筛选漏斗、时间判断与已否决热门品"))
+                .child(div().text_size(px(15.5)).font_semibold().child(format!("{} 筛选过程", batch.day)))
                 .child(
                     div()
                         .id("funnel-close")
@@ -74,22 +74,22 @@ pub fn render_funnel_modal(
                                     ))
                             })),
                         )
-                        .when(!queue.notes.is_empty(), |el| {
+                        .when(!batch.notes.is_empty(), |el| {
                             el.child(
                                 v_flex()
                                     .gap_1p5()
                                     .child(div().text_xs().font_semibold().text_color(pal.text_muted).child("本轮筛选备注与时间窗口判断"))
                                     .child(v_flex().rounded_xl().p_3().bg(pal.pill_bg).gap_1p5().text_xs().children(
-                                        queue.notes.iter().map(|n| div().child(format!("• {n}"))),
+                                        batch.notes.iter().map(|n| div().child(format!("• {n}"))),
                                     )),
                             )
                         })
-                        .when(!queue.rejected_hot.is_empty(), |el| {
+                        .when(!batch.rejected.is_empty(), |el| {
                             el.child(
                                 v_flex()
                                     .gap_2()
                                     .child(div().text_xs().font_semibold().text_color(pal.text_muted).child("已否决的高风险热门品（为什么没推）"))
-                                    .children(queue.rejected_hot.iter().map(|r| {
+                                    .children(batch.rejected.iter().map(|r| {
                                         v_flex()
                                             .rounded_xl()
                                             .p_3()

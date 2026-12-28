@@ -17,7 +17,7 @@ impl Target {
     pub fn label(self) -> &'static str {
         match self {
             Self::Import => "查看旧版数据选项",
-            Self::Today => "查看今日选品",
+            Self::Today => "查看选品候选池",
             Self::Funnel => "查看筛选过程",
             Self::Report => "查看历史报告",
             Self::RetryQueue | Self::RetryAssistant => "重新检测",
@@ -47,7 +47,7 @@ pub fn guidance(store: &AppStore) -> Guidance {
     use Target::*;
     if !store.writable() {
         return tip(
-            "等待今日选品推荐",
+            "等待选品推荐",
             "请先查看顶部的云盘提示。你可以随时查看新手教程。",
             None,
         );
@@ -59,10 +59,10 @@ pub fn guidance(store: &AppStore) -> Guidance {
             Some(Import),
         );
     }
-    if !store.all_today_products().is_empty() {
+    if store.has_selection_products() {
         return tip(
-            "今日选品",
-            "今日推荐已到，可以查看自己的商品了。",
+            "选品候选池",
+            "已有推荐商品，可以开始筛选。",
             Some(Today),
         );
     }
@@ -76,14 +76,14 @@ pub fn guidance(store: &AppStore) -> Guidance {
             );
         }
     }
-    let checking = || tip("正在检查…", "正在读取今日推荐和自动选品任务状态。", None);
+    let checking = || tip("正在检查…", "正在读取候选品和自动选品任务状态。", None);
     if store.loading {
         return checking();
     }
     if store.queue.is_none() {
         return tip(
-            "暂时无法读取今日选品",
-            "未能读取今日选品，请重新检测。",
+            "暂时无法读取选品候选池",
+            "未能读取候选品，请重新检测。",
             Some(RetryQueue),
         );
     }
@@ -165,7 +165,7 @@ pub fn guidance(store: &AppStore) -> Guidance {
         if status.is_some() {
             "请检查自动选品任务"
         } else {
-            "等待今日选品推荐"
+            "等待选品推荐"
         },
         message,
         Some(Status),

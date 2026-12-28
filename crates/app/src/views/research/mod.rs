@@ -246,7 +246,7 @@ impl Render for DeepResearchView {
                                 vec![div()
                                     .rounded_xl().p_4().mt_2().bg(pal.pill_bg)
                                     .text_size(px(12.5)).text_color(pal.text_muted)
-                                    .child("暂无调研任务。在「今日选品」按 3 可加入深度调研。")
+                                    .child("暂无调研任务。在「选品候选池」点「深调」，或在极速筛卡时按 3。")
                                     .into_any_element()]
                             } else {
                                 tasks.iter().enumerate().map(|(i, t)| {

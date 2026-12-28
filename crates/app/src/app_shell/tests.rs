@@ -9,12 +9,19 @@ use gpui_kit::{px, size, AnyWindowHandle, App, AppContext, Entity, TestAppContex
 use ozon_sel_core::models::TodayQueueResponse;
 use serde_json::json;
 
+mod candidate_pool;
 mod guidance;
 mod selection;
 
+impl AppStore {
+    fn queue_mut(&mut self) -> &mut TodayQueueResponse {
+        std::sync::Arc::make_mut(self.queue.as_mut().unwrap())
+    }
+}
+
 fn sample() -> AppStore {
     let mut store = AppStore::for_workspace(true, false);
-    store.queue = Some(TodayQueueResponse {
+    store.queue = Some(std::sync::Arc::new(TodayQueueResponse {
         run_date: None,
         requested: 0,
         total_in_queue: 0,
@@ -26,7 +33,7 @@ fn sample() -> AppStore {
         rejected_hot: vec![],
         notes: vec![],
         insight: None,
-    });
+    }));
     store.credentials.push(serde_json::from_value(json!({
         "system": "seerfar", "configured": false, "password_rotation_due": false, "token_expiring_soon": false
     })).unwrap());
@@ -202,7 +209,7 @@ fn replay_preserves_drafts_and_real_updates_change_only_the_next_destination(
     app.click(cx, "tour-back");
     app.click(cx, "tour-candidate");
     app.store.update(cx, |s, cx| {
-        let queue = s.queue.as_mut().unwrap();
+        let queue = s.queue_mut();
         queue.all_items.push(guidance::product());
         queue.decided_today = 1;
         cx.notify();
@@ -210,7 +217,7 @@ fn replay_preserves_drafts_and_real_updates_change_only_the_next_destination(
     assert_eq!(app.step(cx), Some(Step::Find(Choice::Candidate)));
     app.click(cx, "tour-destination");
     app.window(cx, |w, _| {
-        assert_eq!(w.find("tour-next").label(), Some("查看今日选品"))
+        assert_eq!(w.find("tour-next").label(), Some("查看选品候选池"))
     });
     app.click(cx, "tour-next");
     assert_eq!(app.step(cx), None);
@@ -330,7 +337,7 @@ fn disabled_choices_do_not_advance_and_tab_can_exit(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn empty_batches_route_to_their_funnel_or_daily_report(cx: &mut TestAppContext) {
     let mut state = sample();
-    let queue = state.queue.as_mut().unwrap();
+    let queue = state.queue_mut();
     queue.run_date = Some("2026-12-19".into());
     queue.funnel = Some(serde_json::from_value(json!({"reviewed":20, "selected":0})).unwrap());
     let app = Fixture::mount(cx, state);
@@ -339,7 +346,7 @@ fn empty_batches_route_to_their_funnel_or_daily_report(cx: &mut TestAppContext) 
     app.press(cx, "escape");
     cx.update(|cx| assert!(!app.shell.read(cx).explore_view.read(cx).funnel_open));
     app.store.update(cx, |s, cx| {
-        s.queue.as_mut().unwrap().funnel = None;
+        s.queue_mut().funnel = None;
         cx.notify();
     });
     app.click(cx, "tutorial-next");

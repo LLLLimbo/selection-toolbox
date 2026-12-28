@@ -97,7 +97,7 @@ pub(super) fn heartbeat_key(assistant: Assistant, job: &str) -> String {
 }
 
 /// A 07:30 run in Shanghai belongs to the next calendar day relative to UTC.
-pub(super) fn selection_date(now: DateTime<Utc>, timezone: &str) -> CoreResult<NaiveDate> {
+pub fn selection_date(now: DateTime<Utc>, timezone: &str) -> CoreResult<NaiveDate> {
     let local = jiff::Timestamp::from_second(now.timestamp())
         .and_then(|ts| ts.in_tz(timezone))
         .map_err(|_| CoreError::Validation(format!("无效的选品时区 {timezone}")))?;

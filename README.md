@@ -27,9 +27,15 @@ Starting with **0.3.2**, signing in automatically opens that account’s local w
 
 See [Logto Single Sign-On](LOGTO_SSO.md) and [workspace storage and migration](MULTI_ACCOUNT_WORKSPACES.md). Workspace isolation applies within the app and its interfaces. Local databases and compressed snapshots have no additional application-level encryption. Use separate OS accounts when sharing a computer with people who must not have file access. External browser sessions, exported files and information already delivered to assistants remain outside the sign-in controls.
 
+## Selection candidates
+
+**选品候选池** opens in list view with **全部** selected. Filter by the recommendation date using **今天**, **昨天**, **近 7 天** or **选择日期**. The scheduled selection time zone determines today's date. Dots in the calendar indicate days with recommendations. Switching between list and card views keeps the date filter.
+
+Each product appears once per filter, using its newest recommendation in that range. Select an earlier day to see that day's metrics and score. Decisions apply to the product across all dates. The sidebar counts pending products across all dates, while the page counts pending products in the selected range.
+
 ## New user tutorial
 
-In 0.3.4, a new, empty workspace offers a [three-step tutorial](ONBOARDING_TOUR.md) in **Today’s Selection**. Use an offline sample product to read the suggested purchase ceiling, make a decision and find the result in the corresponding pool or research queue. The tutorial saves no decisions and creates no research tasks. Opening it preserves eligibility for a deferred legacy import.
+A new, empty workspace offers a [three-step tutorial](ONBOARDING_TOUR.md) in **选品候选池**. Use an offline sample product to read the suggested purchase ceiling, make a decision and find the result in the corresponding pool or research queue. The tutorial saves no decisions and creates no research tasks. Opening it preserves eligibility for a deferred legacy import.
 
 Skip the invitation or replay the tutorial from **Settings → General & Recommendations → New user tutorial**. The final screen and the empty queue show the next available action for the current workspace. Connecting Seerfar, configuring the assistant and importing data each require a separate user action.
 
@@ -48,7 +54,7 @@ Skip the invitation or replay the tutorial from **Settings → General & Recomme
 - `crates/app` (`ozon-selection-app`):
   - Native 120 FPS cross-platform desktop client built on **GPUI + `gpui-kit`** (Windows DirectX 11 + DirectWrite + Win11 Mica / macOS Metal + Vibrancy)
   - Persistent system tray (`tray-icon` + `muda`): closing the main window releases the GPU surface while keeping background services running during a valid session
-  - 6 core business views: Market Dashboard, Today's Selection (card review + list mode + full keyboard shortcuts + detail drawer), Deep Research (native GPU 24-month trend chart + Core-connected profit calculator + native Markdown renderer), History Reports, Selection Pool, and Settings (including automated selection tasks and category target quotas)
+  - 6 core business views: Market Dashboard, Selection Candidates (date filters, card review, list mode, keyboard shortcuts and detail drawer), Deep Research (native GPU 24-month trend chart + Core-connected profit calculator + native Markdown renderer), History Reports, Selection Pool, and Settings (including automated selection tasks and category target quotas)
 - `xtask` (`cargo xtask`):
   - Pure-Rust engineering toolchain: contract & guardrail checks, deterministic `.skill` packaging, synchronized SemVer bumping, local/CI verification harness, single-file Windows NSIS installer packaging, and macOS `.app` assembly
 

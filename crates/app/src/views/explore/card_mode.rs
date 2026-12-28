@@ -1,4 +1,4 @@
-use crate::components::product_drawer::tier_label;
+use crate::components::product_drawer::{decision_label, tier_label};
 use crate::components::product_image::{render_product_thumb, resolve_product_image};
 use crate::runtime::platform::open_external_url;
 use crate::state::theme::{animate_card_in, animate_modal_in, format_cny, format_int, format_pct, format_rub, Palette};
@@ -6,6 +6,7 @@ use crate::views::explore::completed_summary::render_completed_summary;
 use crate::views::explore::pass_modal::render_pass_reason_popover;
 use crate::views::explore::ExploreQueueView;
 use gpui_kit::assets::IconName;
+use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{h_flex, v_flex, Icon, StyledExt as _};
@@ -15,8 +16,8 @@ use ozon_sel_core::models::ExploreCardItem;
 
 #[allow(clippy::too_many_arguments)]
 pub fn render_card_mode(
-    deck: &[ExploreCardItem],
-    all_items: &[ExploreCardItem],
+    deck: &[&ExploreCardItem],
+    all_items: &[&ExploreCardItem],
     run_date: Option<&str>,
     safe_idx: usize,
     img_idx: usize,
@@ -34,7 +35,7 @@ pub fn render_card_mode(
         );
     }
 
-    let Some(item) = deck.get(safe_idx) else {
+    let Some(&item) = deck.get(safe_idx) else {
         return render_completed_summary(all_items, run_date, pal, cx);
     };
 
@@ -70,7 +71,7 @@ pub fn render_card_mode(
         .flex_1()
         .w_full()
         .max_w(px(1060.))
-        .min_h(px(380.))
+        .min_h(px(280.))
         .max_h(px(540.))
         .overflow_hidden()
         .child(
@@ -255,6 +256,15 @@ pub fn render_card_mode(
                                                                 .child(Icon::new(IconName::ExternalLink).size(px(11.))),
                                                         ),
                                                 )
+                                                .child(h_flex().gap_2().items_center().text_xs().text_color(pal.text_muted)
+                                                    .when_some(item.run_date, |el, date| {
+                                                        let label = format!("选品日期 {date}");
+                                                        el.child(h_flex().id("card-date").test_support().aria_label(label.clone())
+                                                            .gap_1().items_center().flex_shrink_0()
+                                                            .child(Icon::new(IconName::Calendar).size(px(13.))).child(label))
+                                                    })
+                                                    .child(div().flex_shrink_0().text_color(pal.text_secondary)
+                                                        .child(item.current_decision.as_deref().map(decision_label).unwrap_or("未处理").to_string())))
                                                 .child(div().text_xs().text_color(pal.text_muted).truncate().child(item.title_ru.clone())),
                                         )
                                         // Selling & Warning Tag Pills
@@ -278,7 +288,7 @@ pub fn render_card_mode(
                                             h_flex()
                                                 .gap_2p5()
                                                 .child(kpi_box(
-                                                    "当前售价",
+                                                    "售价",
                                                     format_rub(item.price_rub),
                                                     item.price_cny.map(|c| format!("约 ¥{c:.0}")).unwrap_or_else(|| "—".into()),
                                                     pal.text_primary,
@@ -488,7 +498,7 @@ pub fn render_card_mode(
                             h_flex()
                                 .gap_2()
                                 .pb_1p5()
-                                .children(deck.iter().enumerate().map(|(i, it)| {
+                                .children(deck.iter().enumerate().skip(safe_idx.saturating_sub(2)).take(12).map(|(i, it)| {
                             let active = i == safe_idx;
                             let thumb = resolve_product_image(
                                 it.cached_images.first().map(String::as_str),

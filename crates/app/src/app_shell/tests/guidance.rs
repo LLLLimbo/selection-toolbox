@@ -83,14 +83,14 @@ fn invitations_depend_on_creation_and_the_first_valid_empty_queue() {
 #[test]
 fn arrival_of_a_run_beats_setup_including_zero_results_and_processed_cards() {
     let mut s = sample();
-    s.queue.as_mut().unwrap().run_date = Some("2026-12-20".into());
+    s.queue_mut().run_date = Some("2026-12-20".into());
     assert!(!s.show_invitation());
     assert_eq!(guidance(&s).target, Some(Target::Report));
-    s.queue.as_mut().unwrap().funnel = Some(serde_json::from_value(json!({"selected":0})).unwrap());
+    s.queue_mut().funnel = Some(serde_json::from_value(json!({"selected":0})).unwrap());
     assert_eq!(guidance(&s).target, Some(Target::Funnel));
-    s.queue.as_mut().unwrap().all_items.push(product());
+    s.queue_mut().all_items.push(product());
     assert_eq!(guidance(&s).target, Some(Target::Today));
-    let q = s.queue.as_mut().unwrap();
+    let q = s.queue_mut();
     q.items = std::mem::take(&mut q.all_items);
     q.run_date = None;
     assert!(!s.show_invitation());

@@ -1,6 +1,5 @@
 use super::{guidance, sample, Fixture, NavTab};
 use crate::state::selection::scope_label;
-use crate::views::explore::ViewMode;
 use gpui_kit::{px, test::TestWindowExt, TestAppContext};
 use ozon_sel_core::models::RecRunSummary;
 
@@ -57,7 +56,7 @@ fn picking_categories_and_toggling_a_saved_list_on_a_narrow_panel(cx: &mut TestA
 #[gpui_kit::test]
 fn a_zero_result_batch_keeps_watch_cards_out_of_the_recommendation_list(cx: &mut TestAppContext) {
     let mut state = sample();
-    let queue = state.queue.as_mut().unwrap();
+    let queue = state.queue_mut();
     queue.run_date = Some("2026-12-23".into());
     queue.requested = 10;
     let mut watched = guidance::product();
@@ -65,14 +64,11 @@ fn a_zero_result_batch_keeps_watch_cards_out_of_the_recommendation_list(cx: &mut
     queue.items.push(watched);
     assert!(state.all_today_products().is_empty());
     let app = Fixture::mount(cx, state);
-    let explore = cx.update(|cx| app.shell.read(cx).explore_view.clone());
+    app.click(cx, "mode-card");
     app.window(cx, |window, _| {
         assert!(window.try_find("tutorial-next").is_none())
     });
-    explore.update(cx, |view, cx| {
-        view.view_mode = ViewMode::List;
-        cx.notify();
-    });
+    app.click(cx, "mode-list");
     app.window(cx, |window, _| {
         assert_eq!(window.find("tutorial-next").label(), Some("查看历史报告"));
     });
@@ -84,7 +80,7 @@ fn today_and_history_show_the_recorded_outcome_even_after_preferences_change(
 ) {
     let mut state = sample();
     state.settings.rec_count = 10;
-    let queue = state.queue.as_mut().unwrap();
+    let queue = state.queue_mut();
     let date = "2026-12-23".to_string();
     queue.run_date = Some(date.clone());
     queue.requested = 30;

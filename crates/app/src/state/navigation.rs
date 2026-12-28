@@ -15,7 +15,7 @@ impl NavTab {
     pub fn label(self) -> &'static str {
         match self {
             Self::Market => "市场大盘",
-            Self::Explore => "今日选品",
+            Self::Explore => "选品候选池",
             Self::Research => "深度调研",
             Self::History => "历史报告",
             Self::Pools => "选品池",

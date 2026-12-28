@@ -199,7 +199,7 @@ button{font:inherit;cursor:pointer}
   <div class="wrap" style="padding-top:0">
     <nav class="tabs">
       <button class="tab" id="t-insight" data-tab="insight">市场大盘</button>
-      <button class="tab" id="t-queue" data-tab="queue">今日选品</button>
+      <button class="tab" id="t-queue" data-tab="queue">选品候选池</button>
       <button class="tab" id="t-table" data-tab="table">全览清单</button>
       <button class="tab" id="t-deep" data-tab="deep">深度调研</button>
     </nav>
@@ -232,7 +232,7 @@ const $ = id => document.getElementById(id);
 
 const outcome = D.status === 'partial' ? '部分完成 · ' : D.status === 'failed' ? '选品失败 · ' : '';
 $('subhead').textContent = `选品日期 ${D.run_date} · ${outcome}推荐 ${D.actual_count} 款 · 目标 ${D.requested} 款 · ${REPORTS.length} 份深度调研报告`;
-$('t-queue').textContent = `今日选品（${ITEMS.length}）`;
+$('t-queue').textContent = `选品候选池（${ITEMS.length}）`;
 $('t-table').textContent = `全览清单（${ITEMS.length}）`;
 $('t-deep').textContent = `深度调研（${REPORTS.length}）`;
 if(!INSIGHT) $('t-insight').classList.add('hide');
@@ -289,7 +289,7 @@ function renderInsight(){
     <div class="sec"><h3>本轮重点选品方向</h3><div class="dirs">${dirHtml}</div></div>
     <div class="sec two">
       <div class="box"><h3>观察清单（出现以下信号立即调整）</h3><ul style="margin:0;padding-left:18px">${watchHtml}</ul></div>
-      ${bgHtml || `<div class="box"><h3>快速开始</h3><p class="lead">看完大盘方向后，点击下方按钮进入今日 ${ITEMS.length} 个标杆商品逐张筛选或直接查看 ${REPORTS.length} 份深度调研。</p><button class="btn next" style="margin:0" data-tab="queue">进入今日选品 →</button></div>`}
+      ${bgHtml || `<div class="box"><h3>快速开始</h3><p class="lead">看完大盘方向后，点击下方按钮进入本期 ${ITEMS.length} 个标杆商品逐张筛选或直接查看 ${REPORTS.length} 份深度调研。</p><button class="btn next" style="margin:0" data-tab="queue">进入选品候选池 →</button></div>`}
     </div>`;
 }
 
@@ -598,6 +598,7 @@ mod tests {
             skill_version: "2.1".to_string(),
             status: "partial".to_string(),
             items: vec![ExploreCardItem {
+                run_date: None,
                 product_key: "ozon:5834404163".to_string(),
                 sku: "5834404163".to_string(),
                 ozon_url: Some("https://www.ozon.ru/product/5834404163/".to_string()),
