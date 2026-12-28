@@ -100,78 +100,40 @@ pub fn render_market_insight_panel(
                 .p_6()
                 .gap_5()
                 .child(
-                    h_flex()
+                    v_flex()
                         .w_full()
-                        .justify_between()
-                        .items_start()
-                        .gap_4()
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .gap_2()
-                                .when_some(run_date, |el, d| {
-                                    el.child(
-                                        h_flex()
-                                            .self_start()
-                                            .gap_1p5()
-                                            .items_center()
-                                            .px_2p5()
-                                            .py_0p5()
-                                            .rounded_full()
-                                            .bg(pal.soft_tint(pal.accent_blue, 0.12))
-                                            .text_color(pal.accent_blue)
-                                            .text_size(px(11.5))
-                                            .font_medium()
-                                            .child(Icon::new(IconName::TrendingUp).size(px(12.)))
-                                            .child(format!("市场大盘 · {d}")),
-                                    )
-                                })
-                                .child(
-                                    div()
-                                        .w_full()
-                                        .text_size(px(21.))
-                                        .font_bold()
-                                        .child(headline.to_string()),
-                                )
-                                .when(!subline.is_empty(), |el| {
-                                    el.child(
-                                        div()
-                                            .w_full()
-                                            .text_size(px(13.5))
-                                            .text_color(pal.text_secondary)
-                                            .child(subline.to_string()),
-                                    )
-                                }),
-                        )
-                        .when_some(store_for_jump.clone(), |el, st| {
+                        .gap_2()
+                        .when_some(run_date, |el, d| {
                             el.child(
                                 h_flex()
-                                    .id("market-start-explore")
-                                    .flex_shrink_0()
+                                    .self_start()
                                     .gap_1p5()
                                     .items_center()
-                                    .px_4()
-                                    .py_2()
-                                    .rounded_xl()
-                                    .bg(pal.accent_blue)
-                                    .text_color(rgb(0xffffff))
-                                    .text_size(px(13.))
-                                    .font_semibold()
-                                    .cursor_pointer()
-                                    .shadow_sm()
-                                    .hover({
-                                        let c = pal.soft_tint(pal.accent_blue, 0.88);
-                                        move |s| s.bg(c)
-                                    })
-                                    .on_click(move |_, _, cx| {
-                                        st.update(cx, |s, cx| {
-                                            s.set_tab(crate::state::navigation::NavTab::Explore);
-                                            cx.notify();
-                                        });
-                                    })
-                                    .child("开始今日选品")
-                                    .child(Icon::new(IconName::ArrowRight).size(px(14.))),
+                                    .px_2p5()
+                                    .py_0p5()
+                                    .rounded_full()
+                                    .bg(pal.soft_tint(pal.accent_blue, 0.12))
+                                    .text_color(pal.accent_blue)
+                                    .text_size(px(11.5))
+                                    .font_medium()
+                                    .child(Icon::new(IconName::TrendingUp).size(px(12.)))
+                                    .child(format!("市场大盘 · {d}")),
+                            )
+                        })
+                        .child(
+                            div()
+                                .w_full()
+                                .text_size(px(21.))
+                                .font_bold()
+                                .child(headline.to_string()),
+                        )
+                        .when(!subline.is_empty(), |el| {
+                            el.child(
+                                div()
+                                    .w_full()
+                                    .text_size(px(13.5))
+                                    .text_color(pal.text_secondary)
+                                    .child(subline.to_string()),
                             )
                         }),
                 )
