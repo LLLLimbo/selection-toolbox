@@ -30,6 +30,8 @@ pub struct HistoryReportsView {
     search_input: Entity<InputState>,
     only_insight: bool,
     selected_date: Option<String>,
+    revision: u64,
+    detail_request: u64,
     tier_filter: String,
     detail_tab: DetailTab,
     detail: Option<RecRunDetailResponse>,
@@ -46,9 +48,12 @@ impl HistoryReportsView {
         let img_reg = cx.global::<GlobalImageRegistry>().0.clone();
         let mut subs = Vec::new();
         subs.push(cx.observe(&store, |this, _, cx| {
-            if this.selected_date.is_none() {
-                if let Some(first) = this.store.read(cx).runs.first().map(|r| r.run_date.clone()) {
-                    this.load_run(first, cx);
+            let revision = this.store.read(cx).snapshot_revision;
+            if revision != this.revision || this.selected_date.is_none() {
+                this.revision = revision;
+                let date = this.selected_date.clone().or_else(|| this.store.read(cx).runs.first().map(|r| r.run_date.clone()));
+                if let Some(day) = date {
+                    this.load_run(day, cx);
                 }
             }
             cx.notify();
@@ -65,6 +70,8 @@ impl HistoryReportsView {
             search_input,
             only_insight: false,
             selected_date: None,
+            revision: 0,
+            detail_request: 0,
             tier_filter: "all".to_string(),
             detail_tab: DetailTab::Items,
             detail: None,
@@ -97,15 +104,23 @@ impl HistoryReportsView {
 
         let Some(rt) = GlobalRuntime::active(cx) else { return; };
         let tokio = cx.global::<TokioBridge>().clone();
+        self.detail_request = self.detail_request.wrapping_add(1);
+        let request = self.detail_request;
+        let session = rt.service.session().clone();
         let requested = run_date.clone();
         let rx = tokio.spawn_for_ui(async move { rt.service.get_rec_run_detail(&run_date).await });
 
         cx.spawn(async move |this, cx| {
             if let Ok(res) = rx.await {
                 let _ = this.update(cx, |v, cx| {
-                    if v.selected_date.as_ref() != Some(&requested) { return; }
+                    if !session.active() || v.detail_request != request || v.selected_date.as_ref() != Some(&requested) {
+                        return;
+                    }
                     v.loading = false;
                     v.detail = res.ok();
+                    if let Some(item) = v.drawer_item.as_ref() {
+                        v.drawer_item = v.detail.as_ref().and_then(|d| d.items.iter().find(|p| p.product_key == item.product_key)).cloned();
+                    }
                     cx.notify();
                 });
             }
@@ -313,6 +328,8 @@ impl Render for HistoryReportsView {
                                 .child(
                                     v_flex().gap_2()
                                         .child(div().text_size(px(17.)).font_bold().child(format!("{} 选品日报（共 {} 品）", det.run_date, det.items.len())))
+                                    .when_some(det.outcome.as_ref(), |el, outcome| el.child(div().text_xs().text_color(pal.text_secondary)
+                                        .child(outcome.summary(det.actual_count, det.requested))))
                                         .child(h_flex().gap_1p5().children(tabs.into_iter().map(|(tab, lbl)| {
                                             let active = self.detail_tab == tab;
                                             div()
@@ -428,7 +445,7 @@ impl Render for HistoryReportsView {
                                                                 .on_click(cx.listener(move |this, _, _, cx| { this.drawer_item = Some(it_draw.clone()); cx.notify(); }))
                                                                 .child(h_flex().flex_1().min_w_0().gap_2p5().pr_3().items_center()
                                                                     .child(render_product_thumb(thumb, px(40.), px(40.), ObjectFit::Cover, &pal))
-                                                                    .child(v_flex().flex_1().min_w_0().child(div().font_medium().truncate().child(title)).child(div().text_size(px(11.)).text_color(pal.text_muted).truncate().child(sub))))
+                                                                    .child(v_flex().flex_1().min_w_0().child(div().font_medium().truncate().child(title)).children(crate::components::run_outcome::reentry(&it, &pal)).child(div().text_size(px(11.)).text_color(pal.text_muted).truncate().child(sub))))
                                                                 .child(h_flex().w(px(108.)).flex_shrink_0().items_center().pr_2().child(div().px_2().py_0p5().rounded_full().bg(t_bg).text_color(t_fg).text_size(px(11.)).font_semibold().child(format!("{} · {:.1}", tier_label(&it.tier), it.total_score))))
                                                                 .child(h_flex().w(px(74.)).flex_shrink_0().justify_end().pr_3().child(format_rub(it.price_rub)))
                                                                 .child(h_flex().w(px(74.)).flex_shrink_0().justify_end().pr_3().font_medium().child(format_int(it.sales_30d)))
@@ -447,8 +464,8 @@ impl Render for HistoryReportsView {
                                                                             .child(it.latest_verdict_label.clone().unwrap_or_else(|| "看报告".into())))
                                                                     }))
                                                                 .child(h_flex().w(px(94.)).flex_shrink_0().gap_1().items_center().justify_end().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                                                                    .child(icon_op(format!("hr-{i}"), IconName::Microscope, pal.accent_blue, &pal, cx.listener(move |this, _, _, cx| this.quick_action(pk_r.clone(), "research", cx))))
-                                                                    .child(icon_op(format!("hc-{i}"), IconName::Sparkles, pal.accent_emerald, &pal, cx.listener(move |this, _, _, cx| this.quick_action(pk_c.clone(), "candidate", cx))))
+                                                                    .when(it.current_decision.as_deref() != Some("pass"), |el| el.child(icon_op(format!("hr-{i}"), IconName::Microscope, pal.accent_blue, &pal, cx.listener(move |this, _, _, cx| this.quick_action(pk_r.clone(), "research", cx))))
+                                                                    .child(icon_op(format!("hc-{i}"), IconName::Sparkles, pal.accent_emerald, &pal, cx.listener(move |this, _, _, cx| this.quick_action(pk_c.clone(), "candidate", cx)))))
                                                                     .child(icon_op(format!("ho-{i}"), IconName::ExternalLink, pal.text_secondary, &pal, move |_, _, _| { let _ = open_external_url(&url); })))
                                                         })),
                                                 ),

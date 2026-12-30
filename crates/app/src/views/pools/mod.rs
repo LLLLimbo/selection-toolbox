@@ -1,4 +1,5 @@
 pub mod inspector;
+mod passed;
 
 use crate::runtime::background::GlobalRuntime;
 use crate::runtime::tokio_bridge::TokioBridge;
@@ -32,6 +33,7 @@ pub struct SelectionPoolsView {
     pub store: Entity<AppStore>,
     pub pool_tab: PoolTab,
     tab_initialized: bool,
+    passed: passed::PassedBrowser,
     pub feedback_open: bool,
     pub inspector: Option<PoolInspector>,
     dxm_sku_input: Entity<InputState>,
@@ -45,12 +47,14 @@ impl SelectionPoolsView {
         let ozon_id_input = cx.new(|cx| InputState::new(window, cx).placeholder("例如：1782345678"));
         let sub = cx.observe(&store, |this, _, cx| {
             this.init_default_tab(cx);
+            this.sync_passed(cx);
             cx.notify();
         });
         let mut view = Self {
             store,
             pool_tab: PoolTab::Candidate,
             tab_initialized: false,
+            passed: passed::PassedBrowser::new(window, cx),
             feedback_open: false,
             inspector: None,
             dxm_sku_input,
@@ -134,9 +138,11 @@ impl SelectionPoolsView {
         let Some(rt) = GlobalRuntime::active(cx) else { return; };
         let tokio = cx.global::<TokioBridge>().clone();
         let store = self.store.clone();
+        let session = rt.service.session().clone();
         let rx = tokio.spawn_for_ui(async move { rt.service.restore_passed_item(&pk).await });
         cx.spawn(async move |_, cx| {
             if let Ok(res) = rx.await {
+                if !session.active() { return; }
                 cx.update(|cx| match res {
                     Ok(()) => {
                         store.update(cx, |s, cx| { s.show_toast("已恢复选品", false, false); cx.notify(); });
@@ -160,7 +166,7 @@ impl Render for SelectionPoolsView {
             (PoolTab::Candidate, "候选池", state.candidate_pool.len()),
             (PoolTab::Watch, "观察池", state.watch_pool.len()),
             (PoolTab::Developed, "已开发", dev_items.len()),
-            (PoolTab::Passed, "已淘汰", state.passed_pool.len()),
+            (PoolTab::Passed, "已淘汰", state.passed_total as usize),
         ];
 
         let insp_el = self.inspector.as_ref().map(|i| render_pool_inspector(i, &self.dxm_sku_input, &self.ozon_id_input, &pal, cx));
@@ -226,6 +232,7 @@ impl Render for SelectionPoolsView {
                         .child(dev_kpi("待配对店小秘 SKU", format!("{unpaired} 个"), if unpaired > 0 { pal.accent_amber } else { pal.text_primary }, &pal)),
                 )
             })
+            .when(self.pool_tab == PoolTab::Passed, |el| el.child(self.passed_toolbar(&state, &pal, cx)))
             // 4-Column, 64px-Row, Zero-Vertical-Gridline Glass Table
             .child(
                 pal.card()
@@ -236,7 +243,7 @@ impl Render for SelectionPoolsView {
                     .py_1p5()
                     .child(
                         div()
-                            .id("pools-scroll")
+                            .id(SharedString::from(format!("pools-scroll-{:?}-{}", self.pool_tab, self.passed.page)))
                             .flex_1()
                             .min_h_0()
                             .overflow_y_scrollbar()
@@ -340,41 +347,7 @@ impl Render for SelectionPoolsView {
                                                 .into_any_element()
                                         }).collect()
                                     }),
-                                PoolTab::Passed => v_flex()
-                                    .child(table_hdr(["已淘汰商品", "淘汰理由", "决策日期", "反悔恢复"], [180., 110., 110.], &pal))
-                                    .children(if state.passed_pool.is_empty() {
-                                        vec![empty_row("暂无淘汰商品记录。在「选品候选池」点「不感兴趣」的商品会归档在此，随时可反悔恢复。", &pal)]
-                                    } else {
-                                        state.passed_pool.iter().enumerate().map(|(i, p)| {
-                                            let title = p.title_zh.as_deref().filter(|s| !s.is_empty()).unwrap_or(&p.title_ru).to_string();
-                                            let pk = p.product_key.clone();
-                                            h_flex()
-                                                .id(SharedString::from(format!("ppass-{i}")))
-                                                .min_h(px(64.)).py_2().px_3().rounded(px(10.)).items_center().border_b_1().border_color(pal.border_subtle)
-                                                .child(v_flex().flex_1().min_w_0().pr_3()
-                                                    .child(div().text_size(px(13.5)).font_medium().truncate().child(title))
-                                                    .child(div().text_size(px(11.5)).text_color(pal.text_muted).child(format!(
-                                                        "Ozon SKU {}{}{}",
-                                                        p.sku,
-                                                        p.price_rub.map(|r| format!(" · {} ₽", r.round() as i64)).unwrap_or_default(),
-                                                        p.sales_30d.map(|s| format!(" · 月销 {s}")).unwrap_or_default(),
-                                                    ))))
-                                                .child(v_flex().w(px(180.)).flex_shrink_0().pr_2()
-                                                    .child(div().self_start().px_2p5().py_0p5().rounded_full().bg(pal.pill_bg).text_color(pal.text_secondary).text_size(px(11.5)).font_medium().child(p.reason_label.clone()))
-                                                    .when_some(p.reason_note.clone(), |el, note| el.child(div().text_size(px(11.)).text_color(pal.text_muted).mt_0p5().truncate().child(note))))
-                                                .child(div().w(px(110.)).flex_shrink_0().text_xs().text_color(pal.text_muted).child(p.decided_at.chars().take(10).collect::<String>()))
-                                                .child(
-                                                    h_flex().w(px(110.)).flex_shrink_0().justify_end().child(
-                                                        h_flex().id(SharedString::from(format!("restore-{i}"))).gap_1().items_center().px_2p5().py_1().rounded_lg()
-                                                            .bg(pal.soft_tint(pal.accent_blue, 0.12)).text_color(pal.accent_blue).text_size(px(11.5)).font_medium().cursor_pointer()
-                                                            .on_click(cx.listener(move |this, _, _, cx| this.restore_passed(pk.clone(), cx)))
-                                                            .child(Icon::new(IconName::RotateCcw).size(px(12.)))
-                                                            .child("恢复选品"),
-                                                    ),
-                                                )
-                                                .into_any_element()
-                                        }).collect()
-                                    }),
+                                PoolTab::Passed => self.passed_rows(&state, &pal, cx),
                             }),
                     ),
             )

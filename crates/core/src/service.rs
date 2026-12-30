@@ -1,5 +1,13 @@
 mod assistants;
+pub mod eligibility;
+pub mod quota;
 mod selection;
+mod selection_context;
+mod decisions;
+pub use decisions::PassedPage;
+mod selection_check;
+mod selection_outcome;
+mod recommendation_write;
 pub use assistants::selection_date;
 pub use selection::{SelectionArchive, SelectionBatch};
 mod drive;
@@ -69,6 +77,7 @@ pub enum AppEvent {
 pub struct AppService {
     session: crate::session::Session,
     desktop_run: String,
+    selection_attempts: selection_check::Attempts,
     db: Database,
     secrets: Arc<dyn SecretStore>,
     images: Option<ImageCache>,
@@ -89,6 +98,7 @@ impl AppService {
         Self {
             session,
             desktop_run: Uuid::new_v4().to_string(),
+            selection_attempts: Default::default(),
             db,
             secrets,
             images,
@@ -164,6 +174,18 @@ impl AppService {
         status: &str,
         message: Option<&str>,
     ) -> CoreResult<()> {
+        let mut conn = self.db.pool().acquire().await?;
+        Self::heartbeat_on(&mut conn,caller,job_type,tool,status,message).await
+    }
+
+    async fn heartbeat_on(
+        conn: &mut sqlx::SqliteConnection,
+        caller: &str,
+        job_type: &str,
+        tool: &str,
+        status: &str,
+        message: Option<&str>,
+    ) -> CoreResult<()> {
         let now = Utc::now().to_rfc3339();
         sqlx::query(
             r#"INSERT INTO cron_heartbeats (job_type, last_seen_at, last_tool, last_status, last_message)
@@ -179,7 +201,7 @@ impl AppService {
         .bind(tool)
         .bind(status)
         .bind(message)
-        .execute(self.db.pool())
+        .execute(conn)
         .await?;
         Ok(())
     }
@@ -248,6 +270,8 @@ impl AppService {
             return Err(CoreError::Validation("七维评分权重合计必须为 100%".into()));
         }
         settings.rec_count = settings.rec_count.clamp(5, 100);
+        settings.recommendation_cooldown_days = settings.recommendation_cooldown_days.clamp(1, 365);
+        settings.recommendation_growth_pct = settings.recommendation_growth_pct.clamp(1, 500);
         settings.pass_cooldown_days = settings.pass_cooldown_days.clamp(1, 365);
         settings.watch_remind_days = settings.watch_remind_days.clamp(1, 90);
         settings.insight_interval_days = settings.insight_interval_days.clamp(1, 90);
@@ -517,211 +541,6 @@ impl AppService {
     }
 
     // ============================================================
-    // MCP Tool 2: get_run_context
-    // ============================================================
-
-    pub async fn get_run_context(&self, purpose: &str, caller: &str) -> CoreResult<RunContextResponse> {
-        self.session.check()?;
-        if purpose != "daily" && purpose != "research" {
-            return Err(CoreError::Validation(
-                "purpose must be 'daily' or 'research'".to_string(),
-            ));
-        }
-
-        let settings = self.get_settings().await?;
-        let prefs = self.assistant_preferences().await?;
-        let timezone = prefs.selection_timezone(&settings.timezone).to_owned();
-        let today = assistants::selection_date(Utc::now(), &timezone)?;
-        let run_date = today.format("%Y-%m-%d").to_string();
-
-        // Build exclude list from latest active decision per product + open research tasks + developed pool
-        let mut exclude = Vec::new();
-        let mut watch_products: Vec<(String, String)> = Vec::new();
-        let latest_decisions = self.fetch_latest_active_decisions().await?;
-
-        for (pkey, action, reason_code, decided_at, sales_at_dec) in &latest_decisions {
-            match action.as_str() {
-                "pass" => {
-                    exclude.push(ExcludeEntry {
-                        product_key: pkey.clone(),
-                        reason: "passed".to_string(),
-                        reason_code: reason_code.clone(),
-                        decided_at: decided_at.clone(),
-                        sales_30d_at_decision: *sales_at_dec,
-                    });
-                }
-                "candidate" => {
-                    exclude.push(ExcludeEntry {
-                        product_key: pkey.clone(),
-                        reason: "candidate".to_string(),
-                        reason_code: None,
-                        decided_at: decided_at.clone(),
-                        sales_30d_at_decision: *sales_at_dec,
-                    });
-                }
-                "watch" => {
-                    watch_products.push((pkey.clone(), decided_at.clone()));
-                }
-                _ => {}
-            }
-        }
-
-        // Also add developed_products & open research_tasks
-        let dev_rows = sqlx::query("SELECT product_key, stage, updated_at FROM developed_products")
-            .fetch_all(self.db.pool())
-            .await?;
-        let existing_keys: HashSet<String> = exclude.iter().map(|e| e.product_key.clone()).collect();
-        for r in dev_rows {
-            let pkey: String = r.get("product_key");
-            if !existing_keys.contains(&pkey) {
-                let stage: String = r.get("stage");
-                let reason = if stage == "developed" || stage == "listed" {
-                    "developed"
-                } else {
-                    "candidate"
-                };
-                exclude.push(ExcludeEntry {
-                    product_key: pkey,
-                    reason: reason.to_string(),
-                    reason_code: None,
-                    decided_at: r.get("updated_at"),
-                    sales_30d_at_decision: None,
-                });
-            }
-        }
-
-        let open_research_rows = sqlx::query(
-            "SELECT product_key, created_at FROM research_tasks WHERE status IN ('queued', 'running')",
-        )
-        .fetch_all(self.db.pool())
-        .await?;
-        for r in open_research_rows {
-            exclude.push(ExcludeEntry {
-                product_key: r.get("product_key"),
-                reason: "in_research".to_string(),
-                reason_code: None,
-                decided_at: r.get("created_at"),
-                sales_30d_at_decision: None,
-            });
-        }
-
-        // Active exclude keywords
-        let kw_rows = sqlx::query(
-            "SELECT keyword_ru, reason, until_date FROM exclude_keywords WHERE until_date >= ?",
-        )
-        .bind(&run_date)
-        .fetch_all(self.db.pool())
-        .await?;
-        let exclude_keywords: Vec<ExcludeKeywordEntry> = kw_rows
-            .into_iter()
-            .map(|r| ExcludeKeywordEntry {
-                ru: r.get("keyword_ru"),
-                reason: r.get("reason"),
-                until: r.get("until_date"),
-            })
-            .collect();
-
-        // Watchlist with latest snapshot
-        let mut watchlist = Vec::new();
-        for (pkey, added_at) in watch_products {
-            if let Some(prod) = sqlx::query("SELECT sku, title_ru FROM products WHERE product_key = ?")
-                .bind(&pkey)
-                .fetch_optional(self.db.pool())
-                .await?
-            {
-                let snap = sqlx::query(
-                    "SELECT snapshot_date, price_rub, sales_30d, rating, reviews, sellers FROM product_snapshots WHERE product_key = ? ORDER BY snapshot_date DESC LIMIT 1",
-                )
-                .bind(&pkey)
-                .fetch_optional(self.db.pool())
-                .await?
-                .map(|s| SnapshotBrief {
-                    date: s.get("snapshot_date"),
-                    price_rub: s.get("price_rub"),
-                    sales_30d: s.get("sales_30d"),
-                    rating: s.get("rating"),
-                    reviews: s.get("reviews"),
-                    sellers: s.get("sellers"),
-                });
-
-                watchlist.push(WatchlistContextItem {
-                    product_key: pkey,
-                    sku: prod.get("sku"),
-                    title_ru: prod.get("title_ru"),
-                    added_at,
-                    last_snapshot: snap,
-                });
-            }
-        }
-
-        // Already selling on Ozon (from Dianxiaomi mirror)
-        let selling_rows = sqlx::query(
-            "SELECT ozon_product_id, sku, name, category FROM dxm_ozon_listings LIMIT 2000",
-        )
-        .fetch_all(self.db.pool())
-        .await?;
-        let already_selling: Vec<AlreadySellingItem> = selling_rows
-            .into_iter()
-            .map(|r| AlreadySellingItem {
-                ozon_product_id: r.get("ozon_product_id"),
-                sku: r.get("sku"),
-                name: r.get::<Option<String>, _>("name").unwrap_or_default(),
-                category: r.get("category"),
-            })
-            .collect();
-
-        let calibration = self.get_calibration().await?;
-        let feedback = self.get_feedback_summary().await?;
-
-        // Configurable market insight cycle: due if no previous insight exists or
-        // elapsed days since last saved insight >= configured insight_interval_days.
-        let insight_interval_days = settings.insight_interval_days.clamp(1, 90);
-        let last_insight_date: (Option<String>,) = sqlx::query_as(
-            "SELECT MAX(run_date) FROM rec_runs WHERE insight_json IS NOT NULL AND run_date <= ?",
-        )
-        .bind(&run_date)
-        .fetch_one(self.db.pool())
-        .await?;
-        let insight_due = match last_insight_date.0.as_deref() {
-            None => true,
-            Some(last_str) => match NaiveDate::parse_from_str(last_str, "%Y-%m-%d") {
-                Ok(last_date) => (today - last_date).num_days() >= insight_interval_days,
-                Err(_) => true,
-            },
-        };
-
-        let _ = self
-            .log_audit(caller, "get_run_context", Some(purpose), "ok", None)
-            .await;
-
-        Ok(RunContextResponse {
-            run_date,
-            timezone,
-            effective_scoring_weights: settings.scoring.effective_weights(&feedback.pass_reasons_30d),
-            settings: ContextSettings {
-                rec_count: settings.rec_count,
-                scoring: settings.scoring.for_selection(),
-                pass_cooldown_days: settings.pass_cooldown_days,
-                resurface_sales_growth_pct: settings.resurface_sales_growth_pct,
-                watch_remind_days: settings.watch_remind_days,
-                insight_interval_days,
-                max_running: settings.max_running,
-                category_scope_enabled: settings.category_scope_enabled,
-                target_categories: settings.target_categories,
-                custom_preferences: settings.custom_preferences,
-            },
-            exclude,
-            exclude_keywords,
-            watchlist,
-            already_selling,
-            economics: settings.economics,
-            calibration,
-            feedback,
-            insight_due,
-        })
-    }
-
-    // ============================================================
     // MCP Tool 3: get_credential (strictly allowlisted to "seerfar")
     // ============================================================
 
@@ -894,16 +713,10 @@ impl AppService {
         caller: &str,
     ) -> CoreResult<usize> {
         self.ensure_writable()?;
-        if run_date.len() != 10 {
-            return Err(CoreError::Validation(
-                "run_date must be YYYY-MM-DD".to_string(),
-            ));
-        }
-        let now = Utc::now().to_rfc3339();
-        let mut count = 0usize;
-
+        selection_check::parse_date(run_date)?;
+        let mut prepared = Vec::new();
         for item in items {
-            if item.product_key.trim().is_empty() || item.sku.trim().is_empty() {
+            if !eligibility::valid_key(&item.product_key, &item.sku) {
                 continue;
             }
             let cached = if let Some(cache) = &self.images {
@@ -912,6 +725,30 @@ impl AppService {
                 Vec::new()
             };
 
+            prepared.push((item, cached));
+        }
+
+        self.ensure_writable()?;
+        let mut tx = self.db.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let now = Utc::now().to_rfc3339();
+        let keys: Vec<_> = prepared.iter().map(|(item, _)| &item.product_key).collect();
+        // A manual removal can arrive during an assistant's watch refresh.
+        let stopped: HashSet<String> = sqlx::query_scalar::<_, String>(
+            "SELECT value FROM json_each(?) k WHERE (
+                SELECT action FROM decisions WHERE product_key=k.value AND undone=0
+                ORDER BY decided_at DESC, rowid DESC LIMIT 1
+             ) = 'pass'",
+        )
+        .bind(serde_json::to_string(&keys)?)
+        .fetch_all(&mut *tx)
+        .await?
+        .into_iter()
+        .collect();
+        let mut count = 0usize;
+        for (item, cached) in prepared {
+            if stopped.contains(&item.product_key) {
+                continue;
+            }
             // Ensure product exists
             sqlx::query(
                 r#"INSERT INTO products (product_key, sku, title_ru, image_urls, cached_images, first_seen_at, updated_at)
@@ -928,7 +765,7 @@ impl AppService {
             .bind(serde_json::to_string(&cached)?)
             .bind(run_date)
             .bind(&now)
-            .execute(self.db.pool())
+            .execute(&mut *tx)
             .await?;
 
             sqlx::query(
@@ -959,11 +796,12 @@ impl AppService {
             .bind(item.gross_margin_pct)
             .bind(&item.source)
             .bind(&now)
-            .execute(self.db.pool())
+            .execute(&mut *tx)
             .await?;
             count += 1;
         }
 
+        tx.commit().await?;
         let _ = self
             .log_audit(
                 caller,
@@ -977,364 +815,8 @@ impl AppService {
     }
 
     // ============================================================
-    // MCP Tool 7: save_recommendations
-    // ============================================================
-
-    pub async fn save_recommendations(
-        &self,
-        req: SaveRecommendationsRequest,
-        caller: &str,
-    ) -> CoreResult<SaveRecommendationsResponse> {
-        self.ensure_writable()?;
-        if req.run_date.len() != 10 {
-            return Err(CoreError::Validation(
-                "run_date must be YYYY-MM-DD".to_string(),
-            ));
-        }
-
-        let now = Utc::now().to_rfc3339();
-        let run_id = format!("run_{}", req.run_date.replace('-', ""));
-        let settings = self.get_settings().await?;
-        let calibration = self.get_calibration().await?;
-
-        // Check items already in candidate/developed pool so they never duplicate in recommendations
-        let excluded_pool: HashSet<String> =
-            sqlx::query_scalar::<_, String>("SELECT product_key FROM developed_products")
-                .fetch_all(self.db.pool())
-                .await?
-                .into_iter()
-                .collect();
-
-        let mut warnings = Vec::new();
-        let mut saved_count = 0usize;
-
-        sqlx::query(
-            r#"INSERT INTO rec_runs (
-                run_id, run_date, requested, actual_count, skill_version, status,
-                rejected_hot_json, funnel_json, notes_json, insight_json, created_at, updated_at
-               ) VALUES (?, ?, ?, 0, ?, 'ok', ?, ?, ?, ?, ?, ?)
-               ON CONFLICT(run_date) DO UPDATE SET
-                requested = excluded.requested,
-                skill_version = excluded.skill_version,
-                rejected_hot_json = excluded.rejected_hot_json,
-                funnel_json = excluded.funnel_json,
-                notes_json = excluded.notes_json,
-                insight_json = COALESCE(excluded.insight_json, rec_runs.insight_json),
-                updated_at = excluded.updated_at"#,
-        )
-        .bind(&run_id)
-        .bind(&req.run_date)
-        .bind(req.requested)
-        .bind(&req.skill_version)
-        .bind(serde_json::to_string(&req.rejected_hot)?)
-        .bind(req.funnel.as_ref().map(serde_json::to_string).transpose()?)
-        .bind(serde_json::to_string(&req.notes)?)
-        .bind(req.insight.as_ref().map(serde_json::to_string).transpose()?)
-        .bind(&now)
-        .bind(&now)
-        .execute(self.db.pool())
-        .await?;
-
-        for (idx, item) in req.items.into_iter().enumerate() {
-            if item.product_key.trim().is_empty() || item.sku.trim().is_empty() {
-                warnings.push(format!("Item #{idx} missing product_key or sku; skipped"));
-                continue;
-            }
-            if excluded_pool.contains(&item.product_key) {
-                warnings.push(format!(
-                    "{} is already in candidate/developed pool; skipped from recommendations",
-                    item.product_key
-                ));
-                continue;
-            }
-            if item.image_urls.is_empty() {
-                warnings.push(format!("{} missing image_urls", item.product_key));
-            }
-
-            let cached_images = if let Some(cache) = &self.images {
-                cache.cache_product_images(&item.image_urls, 6).await
-            } else {
-                Vec::new()
-            };
-
-            let ozon_url = item
-                .ozon_url
-                .clone()
-                .unwrap_or_else(|| format!("https://www.ozon.ru/product/{}/", item.sku));
-
-            sqlx::query(
-                r#"INSERT INTO products (
-                    product_key, sku, title_ru, title_zh, category, ozon_url,
-                    image_urls, cached_images, weight_g, launch_date, seller_type,
-                    fulfillment, first_seen_at, updated_at
-                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                   ON CONFLICT(product_key) DO UPDATE SET
-                    title_ru = excluded.title_ru,
-                    title_zh = COALESCE(excluded.title_zh, products.title_zh),
-                    category = COALESCE(excluded.category, products.category),
-                    ozon_url = excluded.ozon_url,
-                    image_urls = CASE WHEN excluded.image_urls != '[]' THEN excluded.image_urls ELSE products.image_urls END,
-                    cached_images = CASE WHEN excluded.cached_images != '[]' THEN excluded.cached_images ELSE products.cached_images END,
-                    weight_g = COALESCE(excluded.weight_g, products.weight_g),
-                    launch_date = COALESCE(excluded.launch_date, products.launch_date),
-                    seller_type = COALESCE(excluded.seller_type, products.seller_type),
-                    fulfillment = COALESCE(excluded.fulfillment, products.fulfillment),
-                    updated_at = excluded.updated_at"#,
-            )
-            .bind(&item.product_key)
-            .bind(&item.sku)
-            .bind(&item.title_ru)
-            .bind(&item.title_zh)
-            .bind(&item.category)
-            .bind(&ozon_url)
-            .bind(serde_json::to_string(&item.image_urls)?)
-            .bind(serde_json::to_string(&cached_images)?)
-            .bind(item.weight_g)
-            .bind(&item.launch_date)
-            .bind(&item.seller_type)
-            .bind(&item.fulfillment)
-            .bind(&req.run_date)
-            .bind(&now)
-            .execute(self.db.pool())
-            .await?;
-
-            // Save today's snapshot
-            sqlx::query(
-                r#"INSERT INTO product_snapshots (
-                    product_key, snapshot_date, price_rub, sales_30d, sales_growth_pct,
-                    revenue_30d_rub, rating, reviews, gross_margin_pct, source, created_at
-                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'seerfar', ?)
-                   ON CONFLICT(product_key, snapshot_date) DO UPDATE SET
-                    price_rub = excluded.price_rub,
-                    sales_30d = excluded.sales_30d,
-                    sales_growth_pct = excluded.sales_growth_pct,
-                    revenue_30d_rub = excluded.revenue_30d_rub,
-                    rating = excluded.rating,
-                    reviews = excluded.reviews,
-                    gross_margin_pct = excluded.gross_margin_pct"#,
-            )
-            .bind(&item.product_key)
-            .bind(&req.run_date)
-            .bind(item.price_rub)
-            .bind(item.sales_30d)
-            .bind(item.sales_growth_pct)
-            .bind(item.revenue_30d_rub)
-            .bind(item.rating)
-            .bind(item.reviews)
-            .bind(item.gross_margin_pct)
-            .bind(&now)
-            .execute(self.db.pool())
-            .await?;
-
-            // Compute purchase ceiling if Skill omitted est
-            let est = item.est.clone().or_else(|| {
-                let price = item.price_rub?;
-                let weight = item.weight_g.unwrap_or(350.0);
-                let ret = item
-                    .core_keyword
-                    .as_ref()
-                    .and_then(|k| k.return_rate_pct)
-                    .unwrap_or(12.0);
-                let calc = calculate_purchase_ceiling(
-                    &settings.economics,
-                    Some(&calibration),
-                    item.category.as_deref(),
-                    price,
-                    weight,
-                    ret,
-                );
-                Some(EconomicsEstimate {
-                    logistics_group: calc.logistics_group,
-                    logistics_cny: calc.logistics_cny,
-                    purchase_ceiling_cny: calc.purchase_ceiling_cny,
-                    assumptions_note: Some(calc.assumptions_note),
-                })
-            });
-            let ceiling = est.as_ref().map(|e| e.purchase_ceiling_cny);
-
-            sqlx::query(
-                r#"INSERT INTO recommendations (
-                    run_id, run_date, product_key, rank, tier, total_score, scores_json,
-                    core_keyword_json, long_tail_json, reasons_json, risks_json, precedents_json,
-                    est_json, purchase_ceiling_cny, resurfaced_reason, feedback_adjustments_json,
-                    tags_json, warn_tags_json, created_at
-                   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                   ON CONFLICT(run_date, product_key) DO UPDATE SET
-                    rank = excluded.rank,
-                    tier = excluded.tier,
-                    total_score = excluded.total_score,
-                    scores_json = excluded.scores_json,
-                    core_keyword_json = excluded.core_keyword_json,
-                    long_tail_json = excluded.long_tail_json,
-                    reasons_json = excluded.reasons_json,
-                    risks_json = excluded.risks_json,
-                    precedents_json = excluded.precedents_json,
-                    est_json = excluded.est_json,
-                    purchase_ceiling_cny = excluded.purchase_ceiling_cny,
-                    resurfaced_reason = excluded.resurfaced_reason,
-                    feedback_adjustments_json = excluded.feedback_adjustments_json,
-                    tags_json = excluded.tags_json,
-                    warn_tags_json = excluded.warn_tags_json"#,
-            )
-            .bind(&run_id)
-            .bind(&req.run_date)
-            .bind(&item.product_key)
-            .bind((idx + 1) as i64)
-            .bind(&item.tier)
-            .bind(item.total_score)
-            .bind(serde_json::to_string(&item.scores)?)
-            .bind(item.core_keyword.as_ref().map(serde_json::to_string).transpose()?)
-            .bind(serde_json::to_string(&item.long_tail)?)
-            .bind(serde_json::to_string(&item.reasons)?)
-            .bind(serde_json::to_string(&item.risks)?)
-            .bind(serde_json::to_string(&item.precedents)?)
-            .bind(est.as_ref().map(serde_json::to_string).transpose()?)
-            .bind(ceiling)
-            .bind(&item.resurfaced_reason)
-            .bind(serde_json::to_string(&item.feedback_adjustments)?)
-            .bind(serde_json::to_string(&item.tags)?)
-            .bind(serde_json::to_string(&item.warn_tags)?)
-            .bind(&now)
-            .execute(self.db.pool())
-            .await?;
-
-            saved_count += 1;
-        }
-
-        // A retry may update only part of the day's list. Each (date, product) has one row.
-        let actual_count: i64 = sqlx::query_scalar(
-            "UPDATE rec_runs SET actual_count = (
-                 SELECT COUNT(*) FROM recommendations WHERE run_date = rec_runs.run_date
-             ) WHERE run_date = ? RETURNING actual_count",
-        )
-        .bind(&req.run_date)
-        .fetch_one(self.db.pool())
-        .await?;
-
-        self.record_cron_heartbeat(caller, "daily", "save_recommendations", "ok", None)
-            .await?;
-        let _ = self
-            .log_audit(
-                caller,
-                "save_recommendations",
-                Some(&req.run_date),
-                "ok",
-                Some(&format!("saved {saved_count}")),
-            )
-            .await;
-
-        self.emit(AppEvent::RecommendationsUpdated {
-            run_date: req.run_date,
-            count: actual_count as usize,
-        });
-
-        Ok(SaveRecommendationsResponse {
-            ok: true,
-            run_id,
-            saved_count,
-            warnings,
-        })
-    }
-
-    // ============================================================
     // MCP Tools 8–11: Research Queue (Lease + Token + Idempotency)
     // ============================================================
-
-    pub async fn enqueue_research_task(
-        &self,
-        product_key: &str,
-        priority: i64,
-        user_note: Option<String>,
-    ) -> CoreResult<ResearchTaskView> {
-        self.ensure_writable()?;
-        let prod = sqlx::query("SELECT sku, title_ru, title_zh FROM products WHERE product_key = ?")
-            .bind(product_key)
-            .fetch_optional(self.db.pool())
-            .await?
-            .ok_or_else(|| CoreError::NotFound(format!("Product {product_key} not found")))?;
-
-        let sku: String = prod.get("sku");
-        let title_ru: String = prod.get("title_ru");
-        let title_zh: Option<String> = prod.get("title_zh");
-
-        // Extract core keyword from latest recommendation if available
-        let core_kw_json: Option<(Option<String>,)> = sqlx::query_as(
-            "SELECT core_keyword_json FROM recommendations WHERE product_key = ? ORDER BY run_date DESC LIMIT 1",
-        )
-        .bind(product_key)
-        .fetch_optional(self.db.pool())
-        .await?;
-        let core_keyword_ru = core_kw_json
-            .and_then(|r| r.0)
-            .and_then(|s| serde_json::from_str::<CoreKeyword>(&s).ok())
-            .map(|k| k.ru);
-
-        let prev_version: Option<(Option<i64>,)> = sqlx::query_as(
-            "SELECT MAX(version) FROM research_reports WHERE product_key = ? AND is_orphan_draft = 0",
-        )
-        .bind(product_key)
-        .fetch_optional(self.db.pool())
-        .await?;
-        let previous_report_version = prev_version.and_then(|r| r.0);
-
-        let task_id = format!("t_{}", Uuid::now_v7().simple());
-        let now = Utc::now().to_rfc3339();
-
-        let res = sqlx::query(
-            r#"INSERT INTO research_tasks (
-                task_id, product_key, sku, title_ru, core_keyword_ru, status, priority,
-                user_note, previous_report_version, created_at, updated_at
-               ) VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?)"#,
-        )
-        .bind(&task_id)
-        .bind(product_key)
-        .bind(&sku)
-        .bind(&title_ru)
-        .bind(&core_keyword_ru)
-        .bind(priority)
-        .bind(&user_note)
-        .bind(previous_report_version)
-        .bind(&now)
-        .bind(&now)
-        .execute(self.db.pool())
-        .await;
-
-        match res {
-            Ok(_) => {
-                self.emit(AppEvent::ResearchTaskUpdated {
-                    task_id: task_id.clone(),
-                    product_key: product_key.to_string(),
-                    status: "queued".to_string(),
-                    progress_pct: 0,
-                });
-                Ok(ResearchTaskView {
-                    task_id,
-                    product_key: product_key.to_string(),
-                    sku,
-                    title_ru,
-                    title_zh,
-                    core_keyword_ru,
-                    status: "queued".to_string(),
-                    priority,
-                    step: None,
-                    progress_pct: 0,
-                    attempts: 0,
-                    last_error: None,
-                    created_at: now.clone(),
-                    updated_at: now,
-                    latest_version: previous_report_version,
-                    latest_verdict: None,
-                    latest_verdict_label: None,
-                })
-            }
-            Err(sqlx::Error::Database(db_err)) if db_err.message().contains("UNIQUE") => {
-                Err(CoreError::Conflict(
-                    "该商品已在深度调研队列中，无需重复提交".to_string(),
-                ))
-            }
-            Err(e) => Err(CoreError::Database(e)),
-        }
-    }
 
     pub async fn heartbeat_research_task(
         &self,
@@ -1903,7 +1385,7 @@ impl AppService {
             .collect();
 
         let dec_rows = sqlx::query(
-            "SELECT decided_at, action, reason_code, reason_note FROM decisions WHERE product_key = ? AND undone = 0 ORDER BY decided_at ASC",
+            "SELECT decided_at, action, reason_code, reason_note FROM decisions WHERE product_key = ? AND undone = 0 ORDER BY decided_at ASC, rowid ASC",
         )
         .bind(product_key)
         .fetch_all(self.db.pool())
@@ -2156,53 +1638,6 @@ impl AppService {
     }
 
     // ============================================================
-    // MCP Tool 15: report_run_status
-    // ============================================================
-
-    pub async fn report_run_status(
-        &self,
-        run_type: &str,
-        run_date: &str,
-        status: &str,
-        message: Option<&str>,
-        caller: &str,
-    ) -> CoreResult<()> {
-        self.ensure_writable()?;
-        if run_type != "daily" {
-            return Err(CoreError::Validation("run_type must be daily".into()));
-        }
-        if !matches!(status, "ok" | "partial" | "failed") {
-            return Err(CoreError::Validation(
-                "status must be ok, partial, or failed".to_string(),
-            ));
-        }
-        let now = Utc::now().to_rfc3339();
-        let _ = sqlx::query(
-            "UPDATE rec_runs SET status = ?, message = ?, updated_at = ? WHERE run_date = ?",
-        )
-        .bind(status)
-        .bind(message)
-        .bind(&now)
-        .bind(run_date)
-        .execute(self.db.pool())
-        .await?;
-
-        self.record_cron_heartbeat(caller, run_type, "report_run_status", status, message)
-            .await?;
-        let _ = self
-            .log_audit(caller, "report_run_status", Some(run_date), status, message)
-            .await;
-
-        self.emit(AppEvent::RunStatusReported {
-            run_type: run_type.to_string(),
-            run_date: run_date.to_string(),
-            status: status.to_string(),
-            message: message.map(|s| s.to_string()),
-        });
-        Ok(())
-    }
-
-    // ============================================================
     // UI Commands: Today Queue, Decisions, Undo
     // ============================================================
 
@@ -2214,11 +1649,13 @@ impl AppService {
     async fn latest_queue(&self, settings: &AppSettings) -> CoreResult<TodayQueueResponse> {
         // Find latest recommendation run
         let latest_run = sqlx::query(
-            "SELECT run_date, requested, rejected_hot_json, funnel_json, notes_json, insight_json FROM rec_runs ORDER BY run_date DESC LIMIT 1",
+            "SELECT run_date, requested, status, message, outcome_json, rejected_hot_json, funnel_json, notes_json, insight_json FROM rec_runs ORDER BY run_date DESC LIMIT 1",
         )
         .fetch_optional(self.db.pool())
         .await?;
 
+        let outcome = latest_run.as_ref().and_then(selection_outcome::from_row);
+        let status = latest_run.as_ref().map(|r| r.get("status")).unwrap_or_default();
         let (run_date, requested, rejected_hot, funnel, notes, insight) = match latest_run {
             Some(r) => (
                 Some(r.get::<String, _>("run_date")),
@@ -2271,6 +1708,8 @@ impl AppService {
         };
 
         Ok(TodayQueueResponse {
+            outcome,
+            status,
             run_date,
             requested,
             total_in_queue: total,
@@ -2292,7 +1731,7 @@ impl AppService {
     pub async fn list_rec_runs(&self, limit: i64) -> CoreResult<Vec<RecRunSummary>> {
         self.session.check()?;
         let rows = sqlx::query(
-            r#"SELECT run_id, run_date, requested, skill_version, status, insight_json, created_at
+            r#"SELECT run_id, run_date, requested, skill_version, status, message, outcome_json, insight_json, created_at
                FROM rec_runs
                ORDER BY run_date DESC
                LIMIT ?"#,
@@ -2354,6 +1793,7 @@ impl AppService {
             }
 
             out.push(RecRunSummary {
+                outcome: selection_outcome::from_row(&r),
                 run_id: r.get("run_id"),
                 run_date,
                 requested: r.get("requested"),
@@ -2377,7 +1817,7 @@ impl AppService {
         let settings = self.get_settings().await?;
 
         let run_row = sqlx::query(
-            r#"SELECT run_id, run_date, requested, skill_version, status,
+            r#"SELECT run_id, run_date, requested, skill_version, status, message, outcome_json,
                       rejected_hot_json, funnel_json, notes_json, insight_json
                FROM rec_runs WHERE run_date = ?"#,
         )
@@ -2386,7 +1826,7 @@ impl AppService {
         .await?
         .ok_or_else(|| CoreError::NotFound(format!("未找到 {run_date} 的选品记录")))?;
 
-        let items = self.selection_cards(selection::CardQuery::On(run_date), &settings).await?;
+        let items = self.selection_cards(selection::CardQuery::History(run_date), &settings).await?;
         let actual_count = items.len() as i64;
         let rejected_hot = serde_json::from_str::<Vec<RejectedHotItem>>(
             &run_row.get::<String, _>("rejected_hot_json"),
@@ -2403,6 +1843,7 @@ impl AppService {
             .and_then(|s| serde_json::from_str::<Value>(&s).ok());
 
         Ok(RecRunDetailResponse {
+            outcome: selection_outcome::from_row(&run_row),
             run_id: run_row.get("run_id"),
             run_date: run_row.get("run_date"),
             requested: run_row.get("requested"),
@@ -2454,74 +1895,6 @@ impl AppService {
             });
         }
         Ok(out)
-    }
-
-    pub async fn list_passed_pool(&self, limit: i64) -> CoreResult<Vec<PassedPoolItem>> {
-        self.session.check()?;
-        let rows = sqlx::query(
-            r#"SELECT d.product_key, d.reason_code, d.reason_note, d.decided_at,
-                      d.price_rub_at_decision, d.sales_30d_at_decision,
-                      p.sku, p.title_zh, p.title_ru, p.category
-               FROM decisions d
-               INNER JOIN (
-                 SELECT product_key, MAX(decided_at) AS max_dt
-                 FROM decisions
-                 WHERE undone = 0
-                 GROUP BY product_key
-               ) latest
-               ON d.product_key = latest.product_key AND d.decided_at = latest.max_dt
-               JOIN products p ON p.product_key = d.product_key
-               WHERE d.undone = 0 AND d.action = 'pass'
-               ORDER BY d.decided_at DESC
-               LIMIT ?"#,
-        )
-        .bind(limit.clamp(1, 500))
-        .fetch_all(self.db.pool())
-        .await?;
-
-        Ok(rows
-            .into_iter()
-            .map(|r| {
-                let code: Option<String> = r.get("reason_code");
-                let label = pass_reason_label(code.as_deref());
-                PassedPoolItem {
-                    product_key: r.get("product_key"),
-                    sku: r.get("sku"),
-                    title_zh: r.get("title_zh"),
-                    title_ru: r.get("title_ru"),
-                    category: r.get("category"),
-                    price_rub: r.get("price_rub_at_decision"),
-                    sales_30d: r.get("sales_30d_at_decision"),
-                    reason_code: code,
-                    reason_label: label,
-                    reason_note: r.get("reason_note"),
-                    decided_at: r.get("decided_at"),
-                }
-            })
-            .collect())
-    }
-
-    pub async fn restore_passed_item(&self, product_key: &str) -> CoreResult<()> {
-        self.ensure_writable()?;
-        let now = Utc::now().to_rfc3339();
-        let row = sqlx::query(
-            r#"SELECT decision_id FROM decisions
-               WHERE product_key = ? AND action = 'pass' AND undone = 0
-               ORDER BY decided_at DESC LIMIT 1"#,
-        )
-        .bind(product_key)
-        .fetch_optional(self.db.pool())
-        .await?;
-
-        if let Some(r) = row {
-            let did: String = r.get("decision_id");
-            sqlx::query("UPDATE decisions SET undone = 1, undone_at = ? WHERE decision_id = ?")
-                .bind(&now)
-                .bind(&did)
-                .execute(self.db.pool())
-                .await?;
-        }
-        Ok(())
     }
 
     pub async fn list_latest_research_reports(&self) -> CoreResult<Vec<ResearchReportView>> {
@@ -2609,205 +1982,6 @@ impl AppService {
         )
     }
 
-    pub async fn submit_decision(&self, input: DecisionInput) -> CoreResult<DecisionRecord> {
-        self.ensure_writable()?;
-        if !matches!(
-            input.action.as_str(),
-            "pass" | "candidate" | "watch" | "research"
-        ) {
-            return Err(CoreError::Validation(
-                "action must be pass, candidate, watch, or research".to_string(),
-            ));
-        }
-
-        if input.action == "pass" {
-            let code = input.reason_code.as_deref().unwrap_or("").trim();
-            if code.is_empty() || !PASS_REASON_CODES.iter().any(|(c, _)| *c == code) {
-                return Err(CoreError::Validation(
-                    "选择「不感兴趣」时必须提供一个有效理由".to_string(),
-                ));
-            }
-            if code == "other"
-                && input
-                    .reason_note
-                    .as_deref()
-                    .unwrap_or("")
-                    .trim()
-                    .is_empty()
-            {
-                return Err(CoreError::Validation(
-                    "选择「其他」理由时必须填写补充说明".to_string(),
-                ));
-            }
-        }
-
-        // Snapshot latest metrics at decision time
-        let snap = sqlx::query(
-            "SELECT price_rub, sales_30d, gross_margin_pct FROM product_snapshots WHERE product_key = ? ORDER BY snapshot_date DESC LIMIT 1",
-        )
-        .bind(&input.product_key)
-        .fetch_optional(self.db.pool())
-        .await?;
-        let price_at = snap.as_ref().and_then(|r| r.get::<Option<f64>, _>("price_rub"));
-        let sales_at = snap.as_ref().and_then(|r| r.get::<Option<i64>, _>("sales_30d"));
-        let margin_at = snap
-            .as_ref()
-            .and_then(|r| r.get::<Option<f64>, _>("gross_margin_pct"));
-
-        let decision_id = format!("dec_{}", Uuid::now_v7().simple());
-        let now = Utc::now().to_rfc3339();
-
-        sqlx::query(
-            r#"INSERT INTO decisions (
-                decision_id, product_key, action, reason_code, reason_note,
-                price_rub_at_decision, sales_30d_at_decision, gross_margin_at_decision, decided_at
-               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"#,
-        )
-        .bind(&decision_id)
-        .bind(&input.product_key)
-        .bind(&input.action)
-        .bind(&input.reason_code)
-        .bind(&input.reason_note)
-        .bind(price_at)
-        .bind(sales_at)
-        .bind(margin_at)
-        .bind(&now)
-        .execute(self.db.pool())
-        .await?;
-
-        // Side-effects per action
-        match input.action.as_str() {
-            "pass" => {
-                // If IP risk, add core keyword to exclude_keywords for cooldown window
-                if input.reason_code.as_deref() == Some("ip_risk") {
-                    let settings = self.get_settings().await?;
-                    let until = (Utc::now().date_naive() + Duration::days(settings.pass_cooldown_days))
-                        .format("%Y-%m-%d")
-                        .to_string();
-                    if let Some((Some(kw_json),)) = sqlx::query_as::<_, (Option<String>,)>(
-                        "SELECT core_keyword_json FROM recommendations WHERE product_key = ? ORDER BY run_date DESC LIMIT 1",
-                    )
-                    .bind(&input.product_key)
-                    .fetch_optional(self.db.pool())
-                    .await?
-                    {
-                        if let Ok(ck) = serde_json::from_str::<CoreKeyword>(&kw_json) {
-                            let _ = sqlx::query(
-                                "INSERT OR REPLACE INTO exclude_keywords (keyword_ru, reason, until_date, created_at) VALUES (?, 'ip_risk', ?, ?)",
-                            )
-                            .bind(&ck.ru)
-                            .bind(&until)
-                            .bind(&now)
-                            .execute(self.db.pool())
-                            .await;
-                        }
-                    }
-                }
-            }
-            "candidate" => {
-                let prod_cat: Option<(Option<String>,)> =
-                    sqlx::query_as("SELECT category FROM products WHERE product_key = ?")
-                        .bind(&input.product_key)
-                        .fetch_optional(self.db.pool())
-                        .await?;
-                let rec_meta = sqlx::query(
-                    "SELECT tier, purchase_ceiling_cny FROM recommendations WHERE product_key = ? ORDER BY run_date DESC LIMIT 1",
-                )
-                .bind(&input.product_key)
-                .fetch_optional(self.db.pool())
-                .await?;
-                let tier = rec_meta.as_ref().and_then(|r| r.get::<Option<String>, _>("tier"));
-                let ceiling = rec_meta
-                    .as_ref()
-                    .and_then(|r| r.get::<Option<f64>, _>("purchase_ceiling_cny"));
-
-                sqlx::query(
-                    r#"INSERT INTO developed_products (
-                        product_key, stage, predicted_sales_30d, predicted_margin_pct,
-                        predicted_price_rub, purchase_ceiling_cny, category, tier, created_at, updated_at
-                       ) VALUES (?, 'candidate', ?, ?, ?, ?, ?, ?, ?, ?)
-                       ON CONFLICT(product_key) DO UPDATE SET
-                        stage = CASE WHEN developed_products.stage = 'developed' THEN 'developed' ELSE 'candidate' END,
-                        updated_at = excluded.updated_at"#,
-                )
-                .bind(&input.product_key)
-                .bind(sales_at)
-                .bind(margin_at)
-                .bind(price_at)
-                .bind(ceiling)
-                .bind(prod_cat.and_then(|r| r.0))
-                .bind(tier)
-                .bind(&now)
-                .bind(&now)
-                .execute(self.db.pool())
-                .await?;
-            }
-            "research" => {
-                // Enqueue research task (silently ignore if already open)
-                let _ = self.enqueue_research_task(&input.product_key, 0, None).await;
-            }
-            _ => {}
-        }
-
-        Ok(DecisionRecord {
-            decision_id,
-            product_key: input.product_key,
-            action: input.action,
-            reason_code: input.reason_code,
-            reason_note: input.reason_note,
-            decided_at: now,
-        })
-    }
-
-    pub async fn undo_last_decision(&self) -> CoreResult<Option<DecisionRecord>> {
-        self.ensure_writable()?;
-        let row = sqlx::query(
-            "SELECT decision_id, product_key, action, reason_code, reason_note, decided_at FROM decisions WHERE undone = 0 ORDER BY decided_at DESC LIMIT 1",
-        )
-        .fetch_optional(self.db.pool())
-        .await?;
-
-        let Some(r) = row else {
-            return Ok(None);
-        };
-        let decision_id: String = r.get("decision_id");
-        let product_key: String = r.get("product_key");
-        let action: String = r.get("action");
-        let now = Utc::now().to_rfc3339();
-
-        sqlx::query("UPDATE decisions SET undone = 1, undone_at = ? WHERE decision_id = ?")
-            .bind(&now)
-            .bind(&decision_id)
-            .execute(self.db.pool())
-            .await?;
-
-        if action == "research" {
-            let _ = sqlx::query(
-                "UPDATE research_tasks SET status = 'canceled', updated_at = ? WHERE product_key = ? AND status = 'queued'",
-            )
-            .bind(&now)
-            .bind(&product_key)
-            .execute(self.db.pool())
-            .await;
-        } else if action == "candidate" {
-            let _ = sqlx::query(
-                "DELETE FROM developed_products WHERE product_key = ? AND stage = 'candidate' AND dxm_sku_code IS NULL AND ozon_product_id IS NULL",
-            )
-            .bind(&product_key)
-            .execute(self.db.pool())
-            .await;
-        }
-
-        Ok(Some(DecisionRecord {
-            decision_id,
-            product_key,
-            action,
-            reason_code: r.get("reason_code"),
-            reason_note: r.get("reason_note"),
-            decided_at: r.get("decided_at"),
-        }))
-    }
-
     // ============================================================
     // UI Commands: Research Queue & Reports
     // ============================================================
@@ -2892,24 +2066,6 @@ impl AppService {
         if res.rows_affected() == 0 {
             return Err(CoreError::NotFound(
                 "Active research task not found".to_string(),
-            ));
-        }
-        Ok(())
-    }
-
-    pub async fn retry_research_task(&self, task_id: &str) -> CoreResult<()> {
-        self.ensure_writable()?;
-        let now = Utc::now().to_rfc3339();
-        let res = sqlx::query(
-            "UPDATE research_tasks SET status = 'queued', attempts = 0, last_error = NULL, last_error_code = NULL, step = NULL, progress_pct = 0, updated_at = ? WHERE task_id = ? AND status IN ('failed', 'canceled')",
-        )
-        .bind(&now)
-        .bind(task_id)
-        .execute(self.db.pool())
-        .await?;
-        if res.rows_affected() == 0 {
-            return Err(CoreError::NotFound(
-                "Failed or canceled research task not found".to_string(),
             ));
         }
         Ok(())
@@ -3468,44 +2624,6 @@ impl AppService {
         }
         Ok(())
     }
-
-    // ============================================================
-    // Internal helpers
-    // ============================================================
-
-    #[allow(clippy::type_complexity)]
-    async fn fetch_latest_active_decisions(
-        &self,
-    ) -> CoreResult<Vec<(String, String, Option<String>, String, Option<i64>)>> {
-        let rows = sqlx::query(
-            r#"SELECT d.product_key, d.action, d.reason_code, d.decided_at, d.sales_30d_at_decision
-               FROM decisions d
-               INNER JOIN (
-                 SELECT product_key, MAX(decided_at) AS max_dt
-                 FROM decisions
-                 WHERE undone = 0
-                 GROUP BY product_key
-               ) latest
-               ON d.product_key = latest.product_key AND d.decided_at = latest.max_dt
-               WHERE d.undone = 0"#,
-        )
-        .fetch_all(self.db.pool())
-        .await?;
-
-        Ok(rows
-            .into_iter()
-            .map(|r| {
-                (
-                    r.get("product_key"),
-                    r.get("action"),
-                    r.get("reason_code"),
-                    r.get("decided_at"),
-                    r.get("sales_30d_at_decision"),
-                )
-            })
-            .collect())
-    }
-
 }
 
 fn extract_search_tokens(queries: &[Option<&str>]) -> Vec<String> {
@@ -3537,6 +2655,11 @@ type _DbMarker = Sqlite;
 mod tests {
     use super::*;
     use crate::credentials::MemorySecretStore;
+    mod eligibility;
+    mod decisions;
+    mod quota;
+    mod selection_check;
+    mod recommendation_write;
     mod selection_pool;
 
     async fn setup_service() -> AppService {
@@ -3552,6 +2675,7 @@ mod tests {
             ozon_url: Some(format!("https://www.ozon.ru/product/{sku}/")),
             title_ru: format!("Ночник проектор {sku}"),
             title_zh: Some(title_zh.to_string()),
+            category_id: None,
             category: Some("Lighting".to_string()),
             image_urls: vec!["https://cdn.example.com/1.jpg".to_string()],
             price_rub: Some(1290.0),
@@ -3605,6 +2729,8 @@ mod tests {
         let saved = svc
             .save_recommendations(
                 SaveRecommendationsRequest {
+                    attempt_id: None,
+                    batch_id: None,
                     run_date: "2026-12-15".to_string(),
                     skill_version: "2.0".to_string(),
                     requested: 2,
@@ -3682,6 +2808,8 @@ mod tests {
         let svc = setup_service().await;
         svc.save_recommendations(
             SaveRecommendationsRequest {
+                attempt_id: None,
+                batch_id: None,
                 run_date: "2026-12-15".to_string(),
                 skill_version: "2.0".to_string(),
                 requested: 1,
@@ -3837,6 +2965,8 @@ mod tests {
         let svc = setup_service().await;
         svc.save_recommendations(
             SaveRecommendationsRequest {
+                attempt_id: None,
+                batch_id: None,
                 run_date: "2026-12-14".to_string(),
                 skill_version: "2.1".to_string(),
                 requested: 2,

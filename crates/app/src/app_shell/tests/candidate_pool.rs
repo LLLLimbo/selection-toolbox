@@ -39,6 +39,7 @@ fn pool() -> (AppStore, NaiveDate) {
                 day,
                 SelectionBatch {
                     status: "ok".into(),
+                    outcome: None,
                     requested: 1,
                     count: 1,
                     notes: vec![],

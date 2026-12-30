@@ -89,6 +89,24 @@ impl ToolExecutor for DirectToolExecutor {
 pub struct GetRunContextParams {
     /// Context purpose: "daily" or "research"
     pub purpose: String,
+    /// Daily only. [] starts a run. A list with attempt_id previews these SKUs without saving.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub candidates: Option<Vec<DailyCandidateParams>>,
+    /// Reuse the ID from the initial daily context for every preview and save in this run.
+    pub attempt_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct DailyCandidateParams {
+    /// Exact ozon:<sku>
+    pub product_key: String,
+    pub sku: String,
+    pub sales_30d: Option<i64>,
+    /// Canonical product category ID, preferably a child.
+    pub category_id: Option<String>,
+    /// Exact category path if no ID is available.
+    pub category: Option<String>,
+    pub core_keyword_ru: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
@@ -125,13 +143,17 @@ pub struct SaveSnapshotsParams {
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 pub struct SaveRecommendationsParams {
+    /// ID issued by get_run_context for this daily selection.
+    pub attempt_id: Option<String>,
+    /// Stable across identical retries. Use a new ID for a supplement.
+    pub batch_id: Option<String>,
     /// Date in YYYY-MM-DD format
     pub run_date: String,
     /// Skill version string (e.g. "2.0")
     pub skill_version: String,
     /// Requested number of recommendations N
     pub requested: i64,
-    /// Array of RecItem objects
+    /// RecItem objects with product_key, sku, sales_30d, canonical category_id, scores and tier.
     pub items: Vec<Value>,
     /// Rejected hot categories/products
     #[serde(default)]
@@ -141,7 +163,7 @@ pub struct SaveRecommendationsParams {
     /// Run notes array
     #[serde(default)]
     pub notes: Vec<String>,
-    /// Optional Monday market insight payload
+    /// Optional periodic market insight payload
     pub insight: Option<Value>,
 }
 
@@ -198,6 +220,8 @@ pub struct GetProductHistoryParams {
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 pub struct ReportRunStatusParams {
+    /// Must match the attempt that saved today's report.
+    pub attempt_id: Option<String>,
     pub run_type: String,
     pub run_date: String,
     pub status: String,
@@ -242,7 +266,7 @@ impl OzonSelectionMcpServer {
         self.call_and_wrap("ping", json!({})).await
     }
 
-    #[tool(description = "Fetch run context including settings.scoring, effective_scoring_weights, exclusions, watchlist, already selling items, economics, calibration, feedback, and insight_due. Use these effective percentages for the entire run without further weight adjustments.")]
+    #[tool(description = "For daily selection start with candidates=[] for attempt_id and daily_plan. Preview candidates with attempt_id. Fetch run context including settings.scoring, effective_scoring_weights, exclusions, watchlist, already selling items, economics, calibration, feedback, and insight_due. Use these effective percentages for the entire run without further weight adjustments.")]
     async fn get_run_context(
         &self,
         Parameters(params): Parameters<GetRunContextParams>,
@@ -292,7 +316,7 @@ impl OzonSelectionMcpServer {
         self.call_and_wrap("save_snapshots", args).await
     }
 
-    #[tool(description = "Save today's daily product recommendations, funnel stats, rejected hot items, notes, and optional Monday insight.")]
+    #[tool(description = "Save recommendations with attempt_id and batch_id. Returns item_results, added_count, updated_count and remaining capacity in daily_plan. Retry only with identical content.")]
     async fn save_recommendations(
         &self,
         Parameters(params): Parameters<SaveRecommendationsParams>,
@@ -360,7 +384,7 @@ impl OzonSelectionMcpServer {
         self.call_and_wrap("get_feedback_summary", json!({})).await
     }
 
-    #[tool(description = "Report final status (ok, partial, failed) of a scheduled daily selection run.")]
+    #[tool(description = "Report final status (ok, partial, failed) with this daily run’s attempt_id.")]
     async fn report_run_status(
         &self,
         Parameters(params): Parameters<ReportRunStatusParams>,

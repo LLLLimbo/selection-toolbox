@@ -68,17 +68,20 @@ async fn switching_during_a_blocking_rotation_disables_resume_and_starts_new_log
 impl Fixture {
     pub(super) async fn unowned(&self) {
         let path = self.vault.dir.join("ozon_selection.db");
-        let db = Database::open(&path).await.unwrap();
-        sqlx::raw_sql(
-            "ALTER TABLE research_tasks DROP COLUMN desktop_run;
-            ALTER TABLE session_locks DROP COLUMN desktop_run;
-            DROP TABLE workspace_owner;
-            DELETE FROM _sqlx_migrations WHERE version >= 4;
-            INSERT INTO settings VALUES('app_settings','{}','now');",
+        let db = sqlx::SqlitePool::connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(&path)
+                .create_if_missing(true),
         )
-        .execute(db.pool())
         .await
         .unwrap();
+        let mut baseline = sqlx::migrate!("../core/migrations");
+        baseline.migrations.to_mut().retain(|m| m.version < 4);
+        baseline.run(&db).await.unwrap();
+        sqlx::query("INSERT INTO settings VALUES('app_settings','{}','now')")
+            .execute(&db)
+            .await
+            .unwrap();
         db.close().await;
         Database::checkpoint_for_restore(&path).await.unwrap();
     }

@@ -212,6 +212,7 @@ impl ExploreQueueView {
                                 .min_w_0()
                                 .gap_0p5()
                                 .child(div().font_semibold().truncate().child(title))
+                                .children(crate::components::run_outcome::reentry(item, pal))
                                 .child(
                                     div()
                                         .text_size(px(11.))
@@ -313,54 +314,59 @@ impl ExploreQueueView {
                         .justify_end()
                         .gap_1()
                         .items_center()
-                        .child(quick_op(
-                            format!("lr-{idx}"),
-                            "深调",
-                            pal.soft_tint(pal.accent_blue, 0.12),
-                            pal.accent_blue,
-                            cx.listener(move |this, _, _, cx| {
-                                this.decide_for_key(
-                                    pk_res.clone(),
-                                    "research",
-                                    None,
-                                    None,
-                                    "已加入深度调研",
-                                    cx,
-                                );
-                            }),
-                        ))
-                        .child(quick_op(
-                            format!("lc-{idx}"),
-                            "候选",
-                            pal.soft_tint(pal.accent_emerald, 0.12),
-                            pal.accent_emerald,
-                            cx.listener(move |this, _, _, cx| {
-                                this.decide_for_key(
-                                    pk_cand.clone(),
-                                    "candidate",
-                                    None,
-                                    None,
-                                    "已加入候选池",
-                                    cx,
-                                );
-                            }),
-                        ))
-                        .child(quick_op(
-                            format!("lw-{idx}"),
-                            "观察",
-                            pal.pill_bg,
-                            pal.text_secondary,
-                            cx.listener(move |this, _, _, cx| {
-                                this.decide_for_key(
-                                    pk_watch.clone(),
-                                    "watch",
-                                    None,
-                                    None,
-                                    "已加入观察池",
-                                    cx,
-                                );
-                            }),
-                        )),
+                        .when(status == Some("pass"), |el| {
+                            el.child(div().text_xs().text_color(pal.text_muted).child("恢复后可改选"))
+                        })
+                        .when(status != Some("pass"), |el| {
+                            el.child(quick_op(
+                                format!("lr-{idx}"),
+                                "深调",
+                                pal.soft_tint(pal.accent_blue, 0.12),
+                                pal.accent_blue,
+                                cx.listener(move |this, _, _, cx| {
+                                    this.decide_for_key(
+                                        pk_res.clone(),
+                                        "research",
+                                        None,
+                                        None,
+                                        "已加入深度调研",
+                                        cx,
+                                    );
+                                }),
+                            ))
+                            .child(quick_op(
+                                format!("lc-{idx}"),
+                                "候选",
+                                pal.soft_tint(pal.accent_emerald, 0.12),
+                                pal.accent_emerald,
+                                cx.listener(move |this, _, _, cx| {
+                                    this.decide_for_key(
+                                        pk_cand.clone(),
+                                        "candidate",
+                                        None,
+                                        None,
+                                        "已加入候选池",
+                                        cx,
+                                    );
+                                }),
+                            ))
+                            .child(quick_op(
+                                format!("lw-{idx}"),
+                                "观察",
+                                pal.pill_bg,
+                                pal.text_secondary,
+                                cx.listener(move |this, _, _, cx| {
+                                    this.decide_for_key(
+                                        pk_watch.clone(),
+                                        "watch",
+                                        None,
+                                        None,
+                                        "已加入观察池",
+                                        cx,
+                                    );
+                                }),
+                            ))
+                        }),
                 )
         });
         let table = pal

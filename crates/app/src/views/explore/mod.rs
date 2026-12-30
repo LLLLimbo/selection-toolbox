@@ -241,7 +241,9 @@ impl ExploreQueueView {
     }
 
     pub fn toggle_pass_popover(&mut self, cx: &mut Context<Self>) {
-        if !self.can_triage() || self.current_item(cx).is_none() {
+        if !self.can_triage() || self.current_item(cx)
+            .is_none_or(|item| item.current_decision.as_deref() == Some("pass"))
+        {
             return;
         }
         self.pass_open = !self.pass_open;
@@ -282,6 +284,10 @@ impl ExploreQueueView {
         let Some(item) = self.current_item(cx) else {
             return;
         };
+        if item.current_decision.as_deref() == Some("pass") {
+            self.close_pass_popover(cx);
+            return;
+        }
         let short_name: String = item
             .title_zh
             .as_deref()
@@ -345,7 +351,7 @@ impl ExploreQueueView {
             "pass",
             Some("other".to_string()),
             Some(note),
-            &format!("已标记不感兴趣（{short}）"),
+            &format!("已淘汰（{short}），恢复前不再推荐"),
             cx,
         );
     }

@@ -25,6 +25,8 @@ fn sample() -> AppStore {
     let mut store = AppStore::for_workspace(true, false);
     store.queue = Some(std::sync::Arc::new(TodayQueueResponse {
         run_date: None,
+        outcome: None,
+        status: "ok".into(),
         requested: 0,
         total_in_queue: 0,
         decided_today: 0,

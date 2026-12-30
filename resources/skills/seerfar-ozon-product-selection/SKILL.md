@@ -1,9 +1,9 @@
 ---
 name: seerfar-ozon-product-selection
-description: 每日 Ozon 选品：读取 Ozon 选品客户端的设置、排除名单与反馈，在 Seerfar 上按类目→商品→关键词三层筛选出标杆产品，刷新观察池，并通过任务指定的专属 MCP 连接 写回当日推荐。用于选品客户端当前助手的「Ozon 每日选品」任务。
+description: 每日 Ozon 选品：读取 Ozon 选品客户端的设置、排除名单与反馈，在 Seerfar 上按类目→商品→关键词三层筛选出标杆产品，刷新观察池，并通过任务指定的专属 MCP 连接写回当日推荐。用于选品客户端当前助手的「Ozon 每日选品」任务。
 ---
 
-# 每日 Ozon 选品（v2.3）
+# 每日 Ozon 选品（v2.4）
 
 本 Skill 由选定的桌面助手每天在本机运行一次。它从 Ozon 选品客户端读取运行上下文，在 Seerfar 上完成三层筛选，然后把结构化结果写回客户端。客户端负责展示、决策和存储，本 Skill 不生成 HTML 或其他文件。
 
@@ -17,25 +17,19 @@ description: 每日 Ozon 选品：读取 Ozon 选品客户端的设置、排除�
 - **只用任务指定的连接。** 每轮限用一个完整的 `ozon-selection-<连接 ID>`。连接名缺失、无法限定权限或核对失败时直接结束。禁止试探、改用其他连接或读取本机配置、数据库和钥匙串。
 - **核对 Seerfar 账号。** 本轮使用独立浏览器会话。先通过指定连接取得锁和凭据，再核对登录身份。若已有其他账号登录、无法确认身份或无法隔离浏览器会话，停止读取页面和写回业务数据。不得复用其他轮次的登录态、记忆或报告。
 - **连接失效立即结束。** 这条规则优先于重试、上报状态和释放锁。收到 `AUTH_REQUIRED`、`UNAUTHORIZED` 或 `ASSISTANT_INACTIVE` 后不再调用任何工具。
-- **不要向人提问。** 定时任务运行时没有人值守。遇到需要判断的情况，按本文件和策略文档的规则取最合理的做法，并把判断写进 `save_recommendations` 的 `notes`。
+- **不要向人提问。** 定时任务运行时没有人值守。遇到需要判断的情况，按本文件和策略文档的规则取最合理的做法，`notes` 只记录可核实的结果和缺额原因。
 - **只读页面，不重放接口。** 只通过页面操作和读取页面已显示的内容获取 Seerfar 数据。不要从页面请求里复制鉴权信息去自己请求接口。
 - **凭据仅用于登录和核对身份。** `get_credential` 返回的账号和密码只能用于 Seerfar 登录及身份核对。任何输出、选品备注、任务状态、报告和写回参数都不得包含登录名、密码或会话令牌。
 - **锁必须释放。** 拿到 Seerfar 会话锁后，无论成功还是失败，结束前都要调用 `release_session_lock`。
-- **结束时上报状态。** 最后调用一次 `report_run_status`。
+- **结束时上报状态。** 取得本轮配置后，最后调用一次 `report_run_status`，携带 `attempt_id` 和 `run_date`。
 
 ## 第 0 步：连接客户端，读取上下文
 
 1. 只在指定连接调用 `ping()`，失败立即结束，不重试、不登录、不上报失败。
-2. 调用 `get_run_context({purpose: "daily"})` 与 `get_selection_preferences()`，记下：
-   - **本轮评分配置**取自 `get_run_context` 首次返回的 `settings.scoring` 和 `effective_scoring_weights`。本轮所有类目沿用这一份，运行中设置变化留到下轮。旧客户端缺少字段时按策略第四节处理。
-   - **选品偏好**（来自 `get_selection_preferences()`）：
-     - `category_scope_enabled` 与 `target_categories`：若 `category_scope_enabled` 为 `true` 且 `target_categories` 非空，进入**限定类目模式（白名单）**，今天要写入的新推荐总目标 `N = Σ quota`（逐类目按各自 `quota` 选品）；否则走全类目模式，`N = settings.rec_count`；
-     - `custom_preferences`：用户填写的其他选品偏好（价格带、重量上限、规避方向、季节/常青要求、竞争度偏好等），非空时须贯穿后续三层漏斗、评分与排序，并在 `notes` 中简要说明执行情况；
-   - `exclude`、`exclude_keywords`、`already_selling`：去重依据；
-   - `watchlist`：需要刷新数据的观察池商品；
-   - `economics` 和 `calibration`：计算物流档位和采购价上限用；
-   - `feedback`：校准评分用（策略文档第十二节）；
-   - `insight_due`：今天是否需要附带市场洞察。
+2. 调用 `get_run_context({"purpose":"daily","candidates":[]})`。必须取得 `dedup_version: 1`、`attempt_id`、`daily_plan` 和 `effective_scoring_weights`。若旧服务缺少能力或拒绝这些参数，停止本次任务，提示同步升级客户端、MCP 侧车和内置技能。不要登录、写入或改动原日报。
+3. 本轮只使用首次返回的 `run_date`、`settings`、`effective_scoring_weights`、`economics`、`calibration` 和 `feedback`。`settings.category_scope_enabled` 开启且 `target_categories` 非空时按指定类目选品。沿用 `custom_preferences` 中的硬性排除和排序偏好。用户修改数量、类目、评分或去重参数后，下次新开一轮生效。
+4. `N = daily_plan.requested` 为本轮完整目标。只补 `daily_plan.remaining` 款。各限定类目仅补 `remaining_by_category` 的缺额，合计不得超过 `remaining`。`selected_keys` 中的商品当天已入选，即使已处理也不释放名额。保留其他类目和超出新目标的已有结果。
+5. `watchlist` 只用于刷新，`exclude_keywords`、`already_selling` 用于核对关键词及在售风险。商品状态以批量预检和保存回执为准。`insight_due` 决定是否需要本期市场洞察。
 
 ## 第 1 步：登录 Seerfar
 
@@ -54,17 +48,15 @@ description: 每日 Ozon 选品：读取 Ozon 选品客户端的设置、排除�
 
 1. 在 Product Research 的搜索框里输入 SKU 查询，读取价格、月销、销量增速、营收、评分、评论数、Gross Margin 和商品图片。
 2. Seerfar 查不到时，打开 `https://www.ozon.ru/product/<SKU>/`，读取价格、评分、评论数和主图，月销填 `null`。
-3. 全部查完后，一次性调用 `save_snapshots`。
+3. 全部查完后，一次性调用 `save_snapshots`。只提交仍在观察的 SKU。
 
-观察池商品不占新推荐名额，也不要放进 `save_recommendations` 的 `items`。**观察池刷新不受 `target_categories` 白名单限制**，仍全部照常刷新。
+观察池商品不占新推荐名额，也不要放进 `save_recommendations` 的 `items`。**观察池刷新不受 `target_categories` 白名单限制**，仍全部照常刷新。`remaining = 0` 时跳过第 4 至 7 步，按需准备洞察，再用空 `items` 确认本轮新增为 0。
 
 ## 第 4 步：三层漏斗
 
-**目标：至少收集 2×N 个候选，再从中选出 N 个。** 候选不足时逐步放宽条件（顺序见策略文档 3.4），每放宽一次都写进 `notes`。
+只搜索有余量且未列入 `blocked_category_ids` 的范围。以缺额的两倍为候选目标，候选不足时按策略 3.4 放宽允许调整的指标，仍不足时按实际数量交付。
 
-> **选品偏好（来自 `get_selection_preferences()`）：**
-> - **限定类目模式（当 `category_scope_enabled` 为 `true` 且 `target_categories` 非空时）**：仅在 `target_categories` 指定的 Ozon 类目范围内执行三层漏斗，**严禁跨类目抓取或凑数**。在 Seerfar 的 **Category & Subcategory（类目及子类目）** 级联选择器中，按每条规则的 `name_en`（英文界面）或 `name_zh`（简体中文界面）逐类目或分批勾选对应的一级/二级类目（在 `/admin/product-search` 务必确认 `Exclude selected / 排除所选项` 未勾选）。每个类目以 `2 × quota` 为候选目标；候选不足时按策略文档 3.4 逐步放宽指标门槛，但**仍不足 `quota` 时有多少选多少，不强求、不跨类补齐**。
-> - **其他选品偏好（当 `custom_preferences` 非空时）**：将其中的硬性排除（如规避品类/敏感属性）作为前置过滤，将其中的价格带、重量档、常青/蓝海等倾向作为 Seerfar 筛选条件及同分排序优先级，并在 `notes` 中用一句话记录本轮如何落实用户偏好。
+限定类目时，在 Seerfar 的 Category & Subcategory 中按 `name_zh` 或 `name_en` 准确勾选目标一级或二级类目，确认未勾选 Exclude selected。每个类目独立准备候补，不跨类抓取或借用名额。对所有候选应用用户的价格、重量、敏感属性和选品偏好。
 
 **类目层（Categories Research，/admin/category-search）**：平台选 Ozon，切到 Advanced，Period 选 Last 30 days。起始条件：营收增速 ≥ 20%、均价 500–5,000 ₽、平均评论数 ≤ 3,000、平均重量 ≤ 1,000 g、跨境占比 ≥ 10%。用 JS 读取 `tbody tr`。要选的是跨境占比高、销量环比高、季节性和时间判断相符、退货取消率低的类目。
 
@@ -73,19 +65,17 @@ description: 每日 Ozon 选品：读取 Ozon 选品客户端的设置、排除�
 - 每页加载完后，粘贴执行 `scripts/seerfar_product_table.js`，再调用 `JSON.stringify(window.__rows())`，读取结构化行，包括 SKU、标题、图片地址和 Ozon 链接。图片地址是推荐卡片的实图来源，**每个候选都必须有**；表格里没有时，打开 Ozon 商品页取主图。
 - 找「簇」：同一细分里有多个跨境新链接，在评论数很少时就做到月销数百到上千。这是最强的信号。
 
+**先批量预检。** 按 `ozon:<SKU>` 去除本批重复和当天已选，保留 SKU 字符串。每批调用 `get_run_context({"purpose":"daily","attempt_id":"本轮 ID","candidates":[…]})`。每个候选提交 `product_key`、`sku`、`sales_30d` 和实际 `category_id`，有核心词时带 `core_keyword_ru`。无标准 ID 时传页面显示的完整 `category` 路径，用回执里的标准 ID。优先二级类目，禁止凭标题、上级类目或名额猜子类。只有 `eligible = true` 的商品才继续。没有候选时切勿用无轮次的空数组重开任务。
+
 **关键词层（Market Research，/admin/market）**：每个候选细分取一个核心俄语关键词，匹配模式用 Exact，一次只查一个词。读取月搜索、搜索增速、出单商品数、Market Space、Conversion Concentration、退货/取消率和平均价，并记下增长最快的 2–3 个长尾词。查不到数据就换同义词，仍然没有就放弃这个候选。
 
-## 第 5 步：去重
+## 第 5 步　复核商品资格
 
-逐个检查候选，按以下规则处理：
+取得核心俄语词后带 `core_keyword_ru` 在同一轮批量复核，按输入序号和商品键核对 `item_results`。预检不占名额。任何一次预检失败、缺失结果或类目不明，都不能把该商品当成合格。不要逐件调用历史工具。
 
-| 情况 | 处理 |
-| --- | --- |
-| `product_key` 在 `exclude` 中，原因为 `candidate`、`developed` 或 `in_research` | 去掉 |
-| 原因为 `passed`，且距离决策日期不满 `pass_cooldown_days` | 去掉；**例外**：当前月销比 `sales_30d_at_decision` 高出 `resurface_sales_growth_pct` 以上时保留，并在 `resurfaced_reason` 写明前后月销 |
-| 核心词命中 `exclude_keywords` 且仍在有效期内 | 去掉 |
-| 与 `already_selling` 中的商品同细分、同功能 | 保留，但在 `risks` 写「店铺已有同类在售：<名称>」，评分中「先例验证」以外的维度不加分 |
-| 同一细分有多个候选 | 只保留一个标杆，其余作为 `precedents` |
+- 只保留 `new`、`window_elapsed`、`sales_growth` 且通过所有常规条件的候选。未处理商品默认 30 个自然日去重，窗口内仅当实际月销比上次入选时增长至少 50% 才能提前复推。取本轮 `recommendation_cooldown_days` 和 `recommendation_growth_pct`。无有效基数不能提前复推。不要用环比、观察快照或决定时销量代替。
+- 不感兴趣永久排除，只有用户恢复或撤销后才可重新判断。观察、候选、调研、开发池商品和有效侵权关键词命中项不得参选。不要写入 `resurfaced_reason`。
+- 与 `already_selling` 完全相同的 Ozon SKU 跳过。不同 SKU 与在售品同细分、同功能时，在 `risks` 标明已有在售品名称，先例验证以外的维度不加分。同一细分只留一个标杆，其余作为 `precedents`。
 
 ## 第 6 步：测算与评分
 
@@ -94,23 +84,24 @@ description: 每日 Ozon 选品：读取 Ozon 选品客户端的设置、排除�
 3. **一票否决**：按第四节检查所有否决条件，包括权重为 0 的维度。被否决的热门品写进 `rejected_hot`。
 4. **评分与分档**：按第四节用校准后的七项分数和本轮实际权重计算 `total_score`，再分档。按未舍入的总分判断 3.5 分界线及同档顺序。
 
-## 第 7 步：排序并选出 N 个
+## 第 7 步　按缺额排序并保留候补
 
-按「主推 → 提前布局 → 次推 → 观察」排序，同一档内按总分从高到低。
-- **全类目模式**：取前 N 个。如果合格候选少于 N，就有多少写多少，不要用不合格的商品凑数，并在 `notes` 写明缺口和原因。
-- **限定类目模式**：按每个目标类目分别排序并取前 `quota` 个，再合并进 `items`；单类目合格候选少于 `quota` 时直接按实际数量写入，不跨类借用名额，在 `notes` 中简短记录各类目产出（如 `限定类目：家用照明 3/3 款，汽车电子产品 2/2 款`）。
+新品、窗口到期商品和增长达标的复推商品共用同一排名和名额。复推不加分、不留专属席位。按「主推 → 提前布局 → 次推 → 观察」分档，同档按未舍入总分降序。
+
+全类目按 `remaining` 取前几名。限定模式先在每个类目内按余量截取，再合并排序并受总余量限制。每个 SKU 最多占一条规则。保留其他合格候选，按原排名分组备用。不得为凑数放宽硬性条件。
 
 每个推荐项都必须有：至少 1 张图片、中文标题、2–3 个简短卖点胶囊 `tags`（如 `常青礼品`、`轻小 350 g`）与 1–2 个风险标签 `warn_tags`（如 `退货 16.6%`、`含锂电池`）、3–4 条带数字的 `reasons`、至少 1 条 `risks`、Exact 模式查得的核心关键词 6 项完整数据、带中文翻译 `zh` 的 `long_tail` 列表、七项评分、`est` 四档物流测算（含 `Extra Small / Budget / Small / Big`）。字段格式见 `references/mcp-contract.md`。
 
 ## 第 8 步：市场洞察（仅 `insight_due` 为 true 时）
 
-按策略文档第十节准备 `insight`：Seerfar 站内数据和网络检索要分开标注，外部信息必须有链接和日期，政策只写到实际进展的阶段，汇率须写明当前值与年内均值对比，并附带 `platform_background`（3 条 Ozon 平台宏观背景事实）。`directions` 里引用的商品必须是本次 `items` 里的 `product_key`。限定类目模式下，宏观 KPI/政策/汇率保持 Ozon 全局视角，`growth` 和 `directions` 侧重已限定的类目方向。
+按策略文档第十节准备 `insight`：Seerfar 站内数据和网络检索要分开标注，外部信息必须有链接和日期，政策只写到实际进展的阶段，汇率须写明当前值与年内均值对比，并附带 `platform_background`（3 条 Ozon 平台宏观背景事实）。`directions` 里引用的商品必须是本次 `items` 里的 `product_key`。仅在最终补选完成后引用已经确认写入的商品，无可引用商品时保持方向列表为空。限定类目模式下，宏观 KPI/政策/汇率保持 Ozon 全局视角，`growth` 和 `directions` 侧重已限定的类目方向。
 
 ## 第 9 步：写回并收尾
 
-1. 调用 `save_recommendations`，参数包括 `run_date`、`skill_version: "2.3"`、`requested: N`、`items`、`rejected_hot`、`funnel`、`notes`，需要时加上 `insight`。在 `notes` 中简述本轮实际采用的选品范围、目标和入选数量。若有保留的类目清单但限制已关闭，明确写“类目限制已关闭，本轮按全类目选品”。返回 `VALIDATION` 时按提示修正，再重试一次。
-2. 调用 `release_session_lock({system: "seerfar", holder})`。
-3. 调用 `report_run_status`：全部完成报 `ok`；**限定类目模式下，若仅为某类目合格候选少于其 `quota`（且无观察池刷新失败或运行中断），仍正常报 `ok`**；全类目模式下推荐数少于 N，或观察池有商品没能刷新，报 `partial` 并写明原因；没能写入推荐时报 `failed`。
+1. 调用 `save_recommendations`。传 `attempt_id`、本批唯一 `batch_id`、`run_date`、`skill_version: "2.4"`、`requested: N`、`items`、`rejected_hot`、`funnel` 和 `notes`。每项带预检确认的 `category_id` 和原始月销。无合格候选时用空 `items`。中途连接超时且结果未知时，授权仍有效才可原样重试一次，保持批次号与内容完全相同。`CONFLICT` 时停止写回，不覆盖新轮次。`VALIDATION` 时按提示修正并用新批次号重试一次。
+2. 按回执 `item_results` 区分新增、更新、跳过。以最新 `daily_plan` 为准。第 2 名被淘汰时，如该类还有空位，用同类下一名补入。每轮只发送未提交过的候补，沿用 `attempt_id`、更换 `batch_id`。没有新合格候选、达到上限、余量为零或任务中断时停止。禁止按 `saved_count` 估算余量或无限重试。
+3. 如需提交本期 `insight` 或更新合计结果，使用同轮新批次号和空 `items`，只提交最终的事实、缺额和已入选的引用。`funnel` 为整轮统计。禁止在报告里记录登录、工具调用过程或内部推理。
+4. 调用 `release_session_lock({system: "seerfar", holder})`。调用 `report_run_status` 上报本轮状态。完整交付报 `ok`，限定类目仅因合格候选不足仍报 `ok`。全类目缺额、类目归属待确认、每日上限导致缺额、观察刷新失败或中断后已保存部分结果时，报 `partial` 并简述原因。未能保存时报 `failed`。连接失效时优先遵守停止规则。
 
 ## 常见问题
 

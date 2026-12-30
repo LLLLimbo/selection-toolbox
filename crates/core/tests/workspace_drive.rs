@@ -397,37 +397,25 @@ async fn malformed_and_duplicate_locks_fail_closed_even_with_takeover() {
         .all(|req| req.method.as_str() != "PATCH"));
 }
 
+#[path = "support/legacy_db.rs"]
+mod legacy_db;
+
 async fn snapshot_bytes(user: Option<&str>) -> Vec<u8> {
-    use ozon_sel_core::{credentials::MemorySecretStore, db::Database, workspace::Binding};
+    use ozon_sel_core::{credentials::MemorySecretStore, workspace::Binding};
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("old.db");
-    let db = if let Some(user) = user {
-        owner(user)
-            .open(
-                &path,
-                Arc::new(MemorySecretStore::new()),
-                Some(Binding::New),
-            )
-            .await
-            .unwrap()
-    } else {
-        let db = Database::open(path).await.unwrap();
-        for table in ["session_locks", "research_tasks"] {
-            sqlx::query(&format!("ALTER TABLE {table} DROP COLUMN desktop_run"))
-                .execute(db.pool())
-                .await
-                .unwrap();
-        }
-        sqlx::query("DROP TABLE workspace_owner")
-            .execute(db.pool())
-            .await
-            .unwrap();
-        sqlx::query("DELETE FROM _sqlx_migrations WHERE version >= 4")
-            .execute(db.pool())
-            .await
-            .unwrap();
-        db
+    let Some(user) = user else {
+        legacy_db::open(&path, 3).await.close().await;
+        return zstd::encode_all(std::fs::File::open(path).unwrap(), 6).unwrap();
     };
+    let db = owner(user)
+        .open(
+            &path,
+            Arc::new(MemorySecretStore::new()),
+            Some(Binding::New),
+        )
+        .await
+        .unwrap();
     let path = dir.path().join("snap.zst");
     db.create_compressed_snapshot(&path).await.unwrap();
     db.close().await;

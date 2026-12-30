@@ -64,6 +64,7 @@ pub(super) struct Batch<'a> {
     pub rejected: &'a [RejectedHotItem],
     pub notes: &'a [String],
     pub outcome: Option<(&'a str, usize, i64)>,
+    pub stats: Option<&'a ozon_sel_core::models::RunOutcome>,
 }
 
 pub(super) struct Selection<'a> {
@@ -108,7 +109,10 @@ impl<'a> Selection<'a> {
                     funnel: q.funnel.as_ref(),
                     rejected: &q.rejected_hot,
                     notes: &q.notes,
-                    outcome: None,
+                    outcome: q.outcome.as_ref().map(|_| {
+                        (q.status.as_str(), q.all_items.len(), q.requested)
+                    }),
+                    stats: q.outcome.as_ref(),
                 })
             } else {
                 archive
@@ -121,6 +125,7 @@ impl<'a> Selection<'a> {
                         rejected: &b.rejected_hot,
                         notes: &b.notes,
                         outcome: Some((&b.status, b.count, b.requested)),
+                        stats: b.outcome.as_ref(),
                     })
             };
         // Unassociated watch cards remain reviewable without affecting counts.

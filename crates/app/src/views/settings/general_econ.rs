@@ -37,12 +37,20 @@ pub fn render_general_section(
                 .child(
                     h_flex().gap_4()
                         .child(num_field("每日推荐条数 N（5–100）", &view.rec_count_in, pal))
-                        .child(num_field("不感兴趣去重窗口（天）", &view.pass_cooldown_in, pal)),
+                        .child(num_field("观察池超时提醒（天）", &view.watch_remind_in, pal)),
                 )
                 .child(
                     h_flex().gap_4()
-                        .child(num_field("数据显著变化复苏阈值（%）", &view.resurface_pct_in, pal))
-                        .child(num_field("观察池超时提醒（天）", &view.watch_remind_in, pal)),
+                        .child(num_field("历史推荐去重天数（1–365）", &view.recommendation_days_in, pal))
+                        .child(num_field("提前复推月销增幅（%，1–500）", &view.recommendation_growth_in, pal)),
+                )
+                .child(div().text_xs().text_color(pal.text_secondary)
+                    .child("未处理商品在去重期内，月销比上次入选时增长达到设定比例才可再次参选。设置从下次运行生效。"))
+                .child(
+                    h_flex().gap_4().items_end()
+                        .child(num_field("侵权关键词屏蔽天数（1–365）", &view.pass_cooldown_in, pal))
+                        .child(div().flex_1().text_xs().text_color(pal.text_secondary)
+                            .child("标记「不感兴趣」后永久排除，可在「已淘汰」中手动恢复。")),
                 )
                 .child(
                     v_flex()

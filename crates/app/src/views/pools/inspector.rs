@@ -55,7 +55,7 @@ pub fn render_pool_inspector(
                             cx.notify();
                         })))
                         .child(full_btn("insp-w-pass", "移出观察（不感兴趣）", pal.soft_tint(pal.accent_red, 0.12), pal.accent_red, cx.listener(move |this, _, _, cx| {
-                            dispatch_decision(this.store.clone(), DecisionInput { product_key: pk3.clone(), action: "pass".into(), reason_code: Some("other".into()), reason_note: Some("观察期满移出".into()) }, "已移出观察池".into(), cx);
+                            dispatch_decision(this.store.clone(), DecisionInput { product_key: pk3.clone(), action: "pass".into(), reason_code: Some("other".into()), reason_note: Some("观察期满移出".into()) }, "已停止观察，恢复前不再推荐".into(), cx);
                             this.inspector = None;
                             cx.notify();
                         }))),

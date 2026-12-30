@@ -3,6 +3,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
 
+mod selection;
+pub use selection::*;
+
 pub const CLIENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Allowed pass reason codes matching section 4.3 & mcp-contract.md
@@ -21,50 +24,6 @@ pub const DEFAULT_INSIGHT_INTERVAL_DAYS: i64 = 7;
 
 fn default_insight_interval_days() -> i64 {
     DEFAULT_INSIGHT_INTERVAL_DAYS
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct AppSettings {
-    pub rec_count: i64,
-    #[serde(default, deserialize_with = "crate::scoring::read_setting")]
-    pub scoring: crate::scoring::ScoringConfig,
-    pub pass_cooldown_days: i64,
-    pub resurface_sales_growth_pct: f64,
-    pub watch_remind_days: i64,
-    #[serde(default = "default_insight_interval_days")]
-    pub insight_interval_days: i64,
-    pub max_running: i64,
-    pub timezone: String,
-    pub confirm_credential_dispatch: bool,
-    pub autostart: bool,
-    #[serde(default)]
-    pub category_scope_enabled: bool,
-    #[serde(default)]
-    pub target_categories: Vec<TargetCategoryRule>,
-    #[serde(default)]
-    pub custom_preferences: String,
-    pub economics: EconomicsConfig,
-}
-
-impl Default for AppSettings {
-    fn default() -> Self {
-        Self {
-            rec_count: 30,
-            scoring: Default::default(),
-            pass_cooldown_days: 90,
-            resurface_sales_growth_pct: 50.0,
-            watch_remind_days: 14,
-            insight_interval_days: DEFAULT_INSIGHT_INTERVAL_DAYS,
-            max_running: 1,
-            timezone: "Asia/Shanghai".to_string(),
-            confirm_credential_dispatch: false,
-            autostart: true,
-            category_scope_enabled: false,
-            target_categories: Vec::new(),
-            custom_preferences: String::new(),
-            economics: EconomicsConfig::default(),
-        }
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -172,25 +131,6 @@ pub struct PingResponse {
     pub ok: bool,
     pub client_version: String,
     pub db: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ContextSettings {
-    pub rec_count: i64,
-    #[serde(default)]
-    pub scoring: crate::scoring::ScoringConfig,
-    pub pass_cooldown_days: i64,
-    pub resurface_sales_growth_pct: f64,
-    pub watch_remind_days: i64,
-    #[serde(default = "default_insight_interval_days")]
-    pub insight_interval_days: i64,
-    pub max_running: i64,
-    #[serde(default)]
-    pub category_scope_enabled: bool,
-    #[serde(default)]
-    pub target_categories: Vec<TargetCategoryRule>,
-    #[serde(default)]
-    pub custom_preferences: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -393,88 +333,6 @@ pub struct EconomicsEstimate {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RecItemInput {
-    pub product_key: String,
-    pub sku: String,
-    pub ozon_url: Option<String>,
-    pub title_ru: String,
-    pub title_zh: Option<String>,
-    pub category: Option<String>,
-    #[serde(default)]
-    pub image_urls: Vec<String>,
-    pub price_rub: Option<f64>,
-    pub sales_30d: Option<i64>,
-    pub sales_growth_pct: Option<f64>,
-    pub revenue_30d_rub: Option<f64>,
-    pub rating: Option<f64>,
-    pub reviews: Option<i64>,
-    pub launch_date: Option<String>,
-    pub weight_g: Option<f64>,
-    pub seller_type: Option<String>,
-    pub fulfillment: Option<String>,
-    pub gross_margin_pct: Option<f64>,
-    pub core_keyword: Option<CoreKeyword>,
-    #[serde(default)]
-    pub long_tail: Vec<LongTailKeyword>,
-    pub scores: DimensionScores,
-    pub total_score: f64,
-    pub tier: String,
-    #[serde(default)]
-    pub reasons: Vec<String>,
-    #[serde(default)]
-    pub risks: Vec<String>,
-    #[serde(default)]
-    pub precedents: Vec<PrecedentItem>,
-    pub est: Option<EconomicsEstimate>,
-    pub resurfaced_reason: Option<String>,
-    #[serde(default)]
-    pub feedback_adjustments: Vec<String>,
-    #[serde(default)]
-    pub tags: Vec<String>,
-    #[serde(default)]
-    pub warn_tags: Vec<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RejectedHotItem {
-    pub category: String,
-    pub evidence: String,
-    pub reason: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SelectionFunnel {
-    pub categories: Option<i64>,
-    pub products: Option<i64>,
-    pub reviewed: Option<i64>,
-    pub candidates: Option<i64>,
-    pub keywords_checked: Option<i64>,
-    pub selected: Option<i64>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SaveRecommendationsRequest {
-    pub run_date: String,
-    pub skill_version: String,
-    pub requested: i64,
-    pub items: Vec<RecItemInput>,
-    #[serde(default)]
-    pub rejected_hot: Vec<RejectedHotItem>,
-    pub funnel: Option<SelectionFunnel>,
-    #[serde(default)]
-    pub notes: Vec<String>,
-    pub insight: Option<Value>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SaveRecommendationsResponse {
-    pub ok: bool,
-    pub run_id: String,
-    pub saved_count: usize,
-    pub warnings: Vec<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ClaimedResearchTask {
     pub task_id: String,
     pub lease_token: String,
@@ -618,6 +476,10 @@ pub struct ExploreCardItem {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TodayQueueResponse {
+    #[serde(default)]
+    pub outcome: Option<RunOutcome>,
+    #[serde(default)]
+    pub status: String,
     pub run_date: Option<String>,
     pub requested: i64,
     pub total_in_queue: usize,
@@ -820,6 +682,8 @@ pub struct DeviceLockInfo {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RecRunSummary {
+    #[serde(default)]
+    pub outcome: Option<RunOutcome>,
     pub run_id: String,
     pub run_date: String,
     pub requested: i64,
@@ -836,6 +700,8 @@ pub struct RecRunSummary {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RecRunDetailResponse {
+    #[serde(default)]
+    pub outcome: Option<RunOutcome>,
     pub run_id: String,
     pub run_date: String,
     pub requested: i64,

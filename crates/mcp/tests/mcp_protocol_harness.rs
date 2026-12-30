@@ -11,6 +11,8 @@ use tokio::io::{AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 
 #[path = "mcp_protocol_harness/scoring.rs"]
 mod scoring;
+#[path = "mcp_protocol_harness/dedup.rs"]
+mod dedup;
 
 const CALLER: &str = "antigravity-stdio";
 

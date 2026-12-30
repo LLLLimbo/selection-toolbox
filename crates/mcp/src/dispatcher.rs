@@ -1,5 +1,5 @@
 use ozon_sel_core::error::CoreError;
-use ozon_sel_core::models::{SaveRecommendationsRequest, SnapshotInputItem};
+use ozon_sel_core::models::{SaveRecommendationsRequest, SelectionCandidate, SnapshotInputItem};
 use ozon_sel_core::service::AppService;
 use serde_json::{json, Value};
 pub use crate::access::McpAccess;
@@ -36,6 +36,14 @@ pub async fn dispatch_tool(
     }
 }
 
+fn attempt_id(args: &Value) -> Result<Option<&str>, CoreError> {
+    match &args["attempt_id"] {
+        Value::Null => Ok(None),
+        Value::String(id) if !id.is_empty() => Ok(Some(id)),
+        _ => Err(CoreError::Validation("Invalid attempt_id".into())),
+    }
+}
+
 async fn dispatch_inner(
     service: &AppService,
     tool_name: &str,
@@ -50,8 +58,16 @@ async fn dispatch_inner(
         }
         "get_run_context" => {
             let purpose = args["purpose"].as_str().unwrap_or("daily");
-            let res = service.get_run_context(purpose, caller).await?;
-            Ok(serde_json::to_value(res)?)
+            let id = attempt_id(&args)?;
+            if args["candidates"].is_null() && id.is_none() {
+                return Ok(serde_json::to_value(service.get_run_context(purpose, caller).await?)?);
+            }
+            if purpose != "daily" {
+                return Err(CoreError::Validation("candidates and attempt_id require daily mode".into()));
+            }
+            let candidates: Vec<SelectionCandidate> = serde_json::from_value(args["candidates"].clone())
+                .map_err(|e| CoreError::Validation(format!("Invalid daily candidates: {e}")))?;
+            Ok(serde_json::to_value(service.daily_context(caller, id, &candidates).await?)?)
         }
         "get_selection_preferences" => {
             let res = service.get_selection_preferences(caller).await?;
@@ -191,7 +207,7 @@ async fn dispatch_inner(
                 .ok_or_else(|| CoreError::Validation("status is required".to_string()))?;
             let message = args["message"].as_str();
             service
-                .report_run_status(run_type, run_date, status, message, caller)
+                .report_attempt_status(run_type, run_date, status, message, attempt_id(&args)?, caller)
                 .await?;
             Ok(json!({ "ok": true }))
         }

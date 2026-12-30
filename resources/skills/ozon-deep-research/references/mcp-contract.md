@@ -1,6 +1,6 @@
 # MCP 接口约定（ozon-selection）
 
-版本 2.3（2026-12-30）
+版本 2.4（2026-12-30）
 
 每个工具箱账号为每个助手单独授权一个 `ozon-selection-<连接 ID>`。只在任务指定的完整连接名下使用以下 16 个工具。首个调用必须是 `ping()`。连接名缺失或无法限定权限时停止。禁止枚举、试用或切换其他连接，禁止直接读写本地数据库、配置和钥匙串。
 
@@ -30,8 +30,26 @@
 ### `ping()`
 返回 `{ok, client_version, db}`。每次运行的第一步调用；失败时直接结束。
 
-### `get_run_context({purpose})`
-`purpose`：`"daily"` 或 `"research"`。返回：
+### `get_run_context({purpose, candidates?, attempt_id?})`
+
+`purpose` 取 `"daily"` 或 `"research"`。省略 `candidates` 和 `attempt_id` 时兼容旧调用。调研只使用旧调用。每日选品采用以下两种调用。
+
+- 传 `{"purpose":"daily","candidates":[]}` 开启一轮。返回 `dedup_version: 1`、`attempt_id`、`daily_plan`、空 `item_results` 及下方运行配置。新版只返回生效的目标规则，`exclude` 为空，逐项状态由批量预检提供。选品日、设置、权重和经济参数固定至本轮结束。新任务重新读取。缺少上述能力时停止写回并提示升级。
+- 同一轮传 `attempt_id` 和 `candidates` 数组进行预检。可携带空数组只刷新计划。每项提供 `product_key`、字符串 `sku`、原始 `sales_30d`、标准 `category_id` 及可用的 `core_keyword_ru`。缺少标准 ID 时可传 `category` 完整路径，使用返回的标准 ID。预检结果只含能力标记、轮次、最新计划和逐项判断，不创建日报。重启或切换工作区后重新开始。
+
+`daily_plan` 包含 `run_date`、完整目标 `requested`、全天累计 `day_total`、`selected_keys`、当前范围 `scope_selected`、可新增数 `remaining`。`selected_by_category` 和 `remaining_by_category` 按标准类目 ID 记录数量。`blocked_category_ids` 中的类目因旧商品归属不明暂停补选。`limited_by_daily_cap` 是受当日 100 款上限限制的缺额。各类目独立计算，实际新增不可超过 `remaining`。
+
+预检请求示例
+
+```json
+{"purpose":"daily","attempt_id":"<本轮 ID>","candidates":[{"product_key":"ozon:123","sku":"123","sales_30d":1500,"category_id":"pet-products","core_keyword_ru":"игрушка для кошки"}]}
+```
+
+`item_results` 每项包含从 0 开始的 `index`、`product_key`、`eligible`、`reason`、`category_id`、`target_rule_id`、`previous_run_date`、`previous_sales_30d` 和 `previous_from_snapshot`。历史快照只能代表该日留存值。只有 `new`、`window_elapsed`、`sales_growth` 可参选。其余原因包括 `already_selected`、`invalid_sku`、`duplicate_in_batch`、`passed`、`watch`、`candidate`、`in_research`、`developed`、`already_selling`、`keyword_excluded`、`recent`、`missing_sales`、`unknown_category`、`outside_scope`、`unverified_quota`、`category_full`、`target_full`、`daily_limit`。预检不预留名额。
+
+`already_selling` 按店小秘同步的 Ozon 平台 SKU 精确匹配，商家货号和相似商品名不参与判定。核心俄语词为空时，用该 SKU 截至选品日最近一次留存的核心词核对有效屏蔽项。
+
+旧调用返回的运行配置示例
 
 ```json
 {
@@ -43,6 +61,8 @@
       "mode": "default",
       "weights": {"demand": 15, "trend": 15, "comp": 20, "proof": 20, "after": 15, "window": 10, "ship": 5}
     },
+    "recommendation_cooldown_days": 30,
+    "recommendation_growth_pct": 50,
     "pass_cooldown_days": 90,
     "resurface_sales_growth_pct": 50,
     "watch_remind_days": 14,
@@ -105,7 +125,9 @@
 
 - `settings.category_scope_enabled`、`settings.target_categories` 与 `settings.custom_preferences`：与 `get_selection_preferences()` 返回的「选品偏好」保持一致，便于向后兼容。当 `category_scope_enabled` 为 `true` 且 `target_categories` 非空时，进入「限定类目选品（白名单）」模式，每个条目指定一个 Ozon 官方一级或二级类目（含 `name_zh`、`path_zh`、`name_en`、`name_ru`）及该类目独立配额 `quota`；此时当日总目标 `requested = Σ quota`（替代全局 `rec_count`）。`custom_preferences` 为用户填写的其他选品偏好文本。
 - `settings.scoring` 与 `get_selection_preferences().scoring` 均提供模式和基础比例。每日选品以任务启动时取得的配置为准。旧版缺少该字段时沿用默认模式。
-- `effective_scoring_weights` 是本轮评分使用的七项整数百分比。默认模式已计入本轮反馈校准，自定义模式等于 `settings.scoring.weights`。本轮所有类目使用同一份结果，禁止重复校准权重。旧版缺少实际权重时按选品策略第四节处理。
+- `effective_scoring_weights` 是本轮评分使用的七项整数百分比。默认模式已计入本轮反馈校准，自定义模式等于 `settings.scoring.weights`。本轮所有类目使用同一份结果，禁止重复校准权重。新版每日任务缺少实际权重时停止写回。
+- `recommendation_cooldown_days` 为 1 至 365 个自然日，默认 30。未处理商品距最近一次推荐达到该天数后可重新参选。窗口内仅当原始月销较上次入选时增长至少 `recommendation_growth_pct`（整数 1 至 500，默认 50）时提前参选，基数缺失、非正或当前销量缺失时不适用。首次推荐无需历史销量。
+- 不感兴趣永久排除，只有手动恢复或撤销可解除。`pass_cooldown_days` 仅用于侵权关键词，`resurface_sales_growth_pct` 仅为旧版本保留。任何增长均不得覆盖有效决定。
 - `exclude.reason`：`passed`（不感兴趣）、`candidate`（候选池）、`developed`（已开发）、`in_research`（调研中）。
 - `pass_reasons_30d.code`：`low_margin` 利润不够、`logistics` 物流不划算、`ip_risk` 侵权或品牌风险、`certification` 需要认证、`competition` 竞争太激烈、`season` 季节不对、`duplicate` 与货盘或在售重复、`other` 其他。
 - `hit` 的定义由客户端计算：上架 60 天内月销达到选品时预测值的 70% 以上，且实际毛利率不低于预测值 5 个百分点以上。
@@ -146,13 +168,16 @@
 ### `get_credential({system})`
 `system` 固定为 `"seerfar"`。返回 `{username, password}`。客户端会记录每次调用。登录名和密码仅用于 Seerfar 登录和核对身份，不得写进日志、报告、备注、任务状态或其他工具参数。
 
-### `report_run_status({run_type, run_date, status, message})`
+### `report_run_status({run_type, run_date, status, message, attempt_id?})`
+
+每日任务传本轮 `attempt_id`。返回 `{"ok":true}`。已有更新轮次时返回 `CONFLICT`，旧任务和无轮次的旧调用不能覆盖新日报。新一轮未成功保存时，失败上报只记录任务状态，保留原日报。每日上限或类目归属不明导致的缺额需报 `partial`。
+
 `run_type`：`"daily"`。`status`：`"ok"`、`"partial"`、`"failed"`。每日选品结束时调用一次；失败时 `message` 写清原因（例如「登录页出现验证码，未能登录」）。限定类目模式下，若仅因某类目合格候选少于其 `quota` 而导致总数少于 `requested`，仍正常报 `"ok"`。
 
 ## 2. 每日选品用到的工具
 
 ### `save_snapshots({run_date, items})`
-观察池商品的当日数据。以 `product_key + run_date` 去重，重复调用会覆盖。
+观察池商品的当日数据。以 `product_key + run_date` 去重，重复调用会覆盖。已淘汰的 SKU 不再写入观察快照。
 
 ```json
 {"product_key": "ozon:456", "sku": "456", "price_rub": 1290, "sales_30d": 1520,
@@ -160,8 +185,12 @@
  "sellers": null, "gross_margin_pct": 54, "image_urls": ["https://..."], "source": "seerfar"}
 ```
 
-### `save_recommendations({run_date, skill_version, requested, items, rejected_hot, funnel, notes, insight})`
-以 `run_date + product_key` 去重。重复调用会覆盖同一天的同一商品，保留此前写入的其他商品。`saved_count` 是本次调用成功写入的条数，报告按当天去重后的实际商品数统计。`items` 只放**新推荐**，全类目模式下 `requested` 等于 `settings.rec_count`，限定类目模式下 `requested` 等于 `target_categories` 的 `quota` 之和（若某类目合格品不足其 `quota`，有多少写多少，不要跨类凑数）；观察池商品已经通过 `save_snapshots` 刷新，客户端会自动置顶，不要放进 `items`。
+### `save_recommendations({run_date, skill_version, requested, items, rejected_hot, funnel, notes, insight, attempt_id?, batch_id?})`
+
+- 每日任务传 `skill_version: "2.4"`、`daily_plan.run_date`、`daily_plan.requested`、`attempt_id` 和新 `batch_id`。批次号限 1 至 128 位英文字母、数字、点、下划线或短横线。网络重试使用同一批次号和相同内容，返回原回执。内容变化须更换批次号。冲突返回 `CONFLICT`。旧接口同时省略这两个 ID，仍执行去重和配额检查。
+- 每项带实际 `category_id`，优先二级路径。`target_rule_id` 由服务匹配。子类可抵扣父类，每个 SKU 最多命中一条规则。保留所有同日已选项，刷新不改变名次、归属、首次入选基数或复推信息。`resurfaced_reason` 由服务计算。观察池仅走 `save_snapshots`。
+- 本批按主推、提前布局、次推、观察及未舍入总分降序选择，新增名次从原最大名次顺延。新旧商品共用排名。保存前复核有效决定和余量。已处理商品继续占用原名额。无新增时允许空 `items`。空备注或缺失的漏斗、洞察、热门淘汰项保留此前数据。
+- 回执含 `ok`、`run_id`、`warnings`、`saved_count`、`added_count`、`updated_count`、`item_results` 和最新 `daily_plan`。每项在预检字段上增加 `action`，取 `added`、`updated`、`skipped`。`saved_count = added_count + updated_count`，仅表示本批写入数。原有 25/30 款时更新 1 款、新增 4 款、跳过 1 款，`saved_count = 5`，全天 29 款，仍可补 1 款。按回执余量从同类候补继续补选。
 
 推荐项 `RecItem`：
 
@@ -171,7 +200,8 @@
   "sku": "1782345678",
   "ozon_url": "https://www.ozon.ru/product/1782345678/",
   "title_ru": "...", "title_zh": "...",
-  "category": "...",
+  "category": "建筑和装修 / 家用照明",
+  "category_id": "construction-and-renovation/household-lighting",
   "image_urls": ["https://..."],
   "price_rub": 1190, "sales_30d": 1360, "sales_growth_pct": 85, "revenue_30d_rub": 1618400,
   "rating": 4.7, "reviews": 96, "launch_date": "2026-09-20", "weight_g": 380,

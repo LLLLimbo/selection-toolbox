@@ -43,6 +43,8 @@ pub struct AppStore {
     pub watch_pool: Vec<WatchPoolItem>,
     pub candidate_pool: Vec<CandidatePoolItem>,
     pub passed_pool: Vec<PassedPoolItem>,
+    pub passed_total: i64,
+    pub snapshot_revision: u64,
     pub developed_summary: Option<DevelopedPoolSummary>,
     pub feedback: Option<FeedbackSummary>,
     pub credentials: Vec<CredentialStatusItem>,
@@ -56,6 +58,8 @@ pub struct AppStore {
 pub struct GlobalAppStore(pub Entity<AppStore>);
 impl Global for GlobalAppStore {}
 
+pub const PASSED_PAGE_SIZE: i64 = 50;
+
 struct LoadedSnapshot {
     selection: Option<(TodayQueueResponse, SelectionArchive)>,
     tasks: Vec<ResearchTaskView>,
@@ -64,7 +68,7 @@ struct LoadedSnapshot {
     insights: Vec<InsightHistoryEntry>,
     watch_pool: Vec<WatchPoolItem>,
     candidate_pool: Vec<CandidatePoolItem>,
-    passed_pool: Vec<PassedPoolItem>,
+    passed_pool: ozon_sel_core::service::PassedPage,
     developed_summary: Option<DevelopedPoolSummary>,
     feedback: Option<FeedbackSummary>,
     settings: Option<AppSettings>,
@@ -218,7 +222,7 @@ async fn load_all_from_runtime(rt: Arc<AppRuntime>) -> LoadedSnapshot {
         svc.list_insight_history(30),
         svc.list_watch_pool(),
         svc.list_candidate_pool(),
-        svc.list_passed_pool(200),
+        svc.passed_page("", 0, PASSED_PAGE_SIZE),
         svc.get_developed_pool_summary(),
         svc.get_feedback_summary(),
         svc.get_settings(),
@@ -258,6 +262,7 @@ pub fn refresh_store(store: Entity<AppStore>, cx: &mut App) {
     let rx = tokio.spawn_for_ui(async move { load_all_from_runtime(rt).await });
     cx.spawn(async move |cx| {
         let result = rx.await;
+        if !cx.update(|cx| cx.try_global::<GlobalAppStore>().is_some_and(|current| current.0 == store)) { return; }
         store.update(cx, |s, cx| {
             // A snapshot started before an assistant switch must not restore old heartbeats.
             if generation != s.refresh_generation {
@@ -280,7 +285,9 @@ pub fn refresh_store(store: Entity<AppStore>, cx: &mut App) {
             s.insights = loaded.insights;
             s.watch_pool = loaded.watch_pool;
             s.candidate_pool = loaded.candidate_pool;
-            s.passed_pool = loaded.passed_pool;
+            s.passed_total = loaded.passed_pool.total;
+            s.passed_pool = loaded.passed_pool.items;
+            s.snapshot_revision = s.snapshot_revision.wrapping_add(1);
             s.developed_summary = loaded.developed_summary;
             s.feedback = loaded.feedback;
             if let Some(settings) = loaded.settings {

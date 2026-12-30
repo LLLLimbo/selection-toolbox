@@ -9,25 +9,8 @@ use gpui_kit::*;
 use ozon_sel_core::models::ExploreCardItem;
 use std::rc::Rc;
 
-pub fn tier_label(tier: &str) -> &str {
-    match tier {
-        "main" => "主推",
-        "early" => "提前布局",
-        "secondary" => "次推",
-        "watch" => "观察",
-        other => other,
-    }
-}
-
-pub fn decision_label(decision: &str) -> &str {
-    match decision {
-        "candidate" => "已入候选",
-        "watch" => "观察中",
-        "research" => "已深度调研",
-        "pass" => "已淘汰",
-        other => other,
-    }
-}
+mod labels;
+pub use labels::{decision_label, tier_label};
 
 pub type DrawerCloseFn = Rc<dyn Fn(&mut Window, &mut App)>;
 pub type DrawerQuickActionFn = Rc<dyn Fn(String, &'static str, &mut Window, &mut App)>;
@@ -192,6 +175,7 @@ pub fn render_product_drawer(
                             .child(
                                 v_flex()
                                     .gap_4()
+                                    .children(super::run_outcome::reentry(item, pal))
                                     // Summary Card
                                     .child(
                                         h_flex()
@@ -555,7 +539,10 @@ pub fn render_product_drawer(
                             ),
                     )
                     // Quick Action Footer
-                    .when_some(cb.on_quick_action, |el, qa| {
+                    .when(item.current_decision.as_deref() == Some("pass"), |el| {
+                        el.child(super::run_outcome::restore_hint(pal).px_5().py_3())
+                    })
+                    .when_some(cb.on_quick_action.filter(|_| item.current_decision.as_deref() != Some("pass")), |el, qa| {
                         let (qa_r, qa_c, qa_w) = (qa.clone(), qa.clone(), qa);
                         let (pk_r, pk_c, pk_w) = (pk.clone(), pk.clone(), pk);
                         el.child(

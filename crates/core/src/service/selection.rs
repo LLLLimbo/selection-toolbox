@@ -66,6 +66,7 @@ pub struct SelectionBatch {
     pub rejected_hot: Vec<RejectedHotItem>,
     pub notes: Vec<String>,
     pub requested: i64,
+    pub outcome: Option<crate::models::RunOutcome>,
     pub status: String,
     pub count: usize,
 }
@@ -83,7 +84,7 @@ impl AppService {
             return Ok((queue, archive));
         };
         let batches = sqlx::query(
-            "SELECT run_date, status, requested, funnel_json, rejected_hot_json, notes_json
+            "SELECT run_date, status, requested, message, outcome_json, funnel_json, rejected_hot_json, notes_json
              FROM rec_runs WHERE run_date < ?",
         )
         .bind(latest)
@@ -100,6 +101,7 @@ impl AppService {
                     rejected_hot: json(&row, "rejected_hot_json").unwrap_or_default(),
                     notes: json(&row, "notes_json").unwrap_or_default(),
                     requested: row.get("requested"),
+                    outcome: super::selection_outcome::from_row(&row),
                     status: row.get("status"),
                     count: 0,
                 },
@@ -117,6 +119,7 @@ impl AppService {
 
 pub(super) enum CardQuery<'a> {
     On(&'a str),
+    History(&'a str),
     Before(&'a str),
     Watch,
 }
@@ -151,10 +154,10 @@ impl AppService {
                 "WHERE d.action = 'watch' ORDER BY d.decided_at, p.product_key",
                 None,
             ),
-            CardQuery::On(date) | CardQuery::Before(date) => (
+            CardQuery::On(date) | CardQuery::Before(date) | CardQuery::History(date) => (
                 "FROM recommendations r JOIN products p ON p.product_key = r.product_key",
                 "r.run_date",
-                if matches!(scope, CardQuery::On(_)) {
+                if !matches!(scope, CardQuery::Before(_)) {
                     "WHERE r.run_date = ? ORDER BY r.rank, r.rowid"
                 } else {
                     "WHERE r.run_date < ? ORDER BY r.run_date DESC, r.rank, r.rowid"
@@ -162,16 +165,21 @@ impl AppService {
                 Some(date),
             ),
         };
+        let sales = match scope {
+            CardQuery::History(_) | CardQuery::Before(_) => "r.sales_30d_at_selection",
+            CardQuery::On(_) | CardQuery::Watch => "s.sales_30d",
+        };
         // All SQL fragments above are constants. The day is bound separately.
         let sql = format!(
             r#"
-            SELECT p.product_key, p.sku, p.ozon_url, p.title_ru, p.title_zh, p.category,
+            SELECT p.product_key, p.sku, p.ozon_url, p.title_ru, p.title_zh,
+                   COALESCE(r.category_at_selection, r.category_id, p.category) AS category,
                    p.image_urls, p.cached_images, p.launch_date, p.weight_g, p.seller_type, p.fulfillment,
                    r.run_date, r.purchase_ceiling_cny, r.tier, r.total_score, r.scores_json,
                    r.core_keyword_json, r.long_tail_json, r.reasons_json, r.risks_json,
                    r.precedents_json, r.est_json, r.resurfaced_reason, r.feedback_adjustments_json,
                    r.tags_json, r.warn_tags_json,
-                   s.price_rub, s.sales_30d, s.sales_growth_pct, s.revenue_30d_rub, s.rating,
+                   s.price_rub, {sales} AS sales_30d, s.sales_growth_pct, s.revenue_30d_rub, s.rating,
                    s.reviews, s.sellers, s.gross_margin_pct,
                    prev.sales_30d AS old_sales, prev.price_rub AS old_price,
                    prev.sellers AS old_sellers, prev.rating AS old_rating,

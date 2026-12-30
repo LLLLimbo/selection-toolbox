@@ -58,6 +58,7 @@ pub fn render_card_mode(
         .clone()
         .unwrap_or_else(|| format!("https://www.ozon.ru/product/{}/", item.sku));
     let item_for_drawer = item.clone();
+    let passed = item.current_decision.as_deref() == Some("pass");
     let pk_jump_report = item.product_key.clone();
     let tier_bg = match item.tier.as_str() {
         "main" => pal.accent_emerald,
@@ -265,7 +266,8 @@ pub fn render_card_mode(
                                                     })
                                                     .child(div().flex_shrink_0().text_color(pal.text_secondary)
                                                         .child(item.current_decision.as_deref().map(decision_label).unwrap_or("未处理").to_string())))
-                                                .child(div().text_xs().text_color(pal.text_muted).truncate().child(item.title_ru.clone())),
+                                                .child(div().text_xs().text_color(pal.text_muted).truncate().child(item.title_ru.clone()))
+                                                .children(crate::components::run_outcome::reentry(item, pal)),
                                         )
                                         // Selling & Warning Tag Pills
                                         .when(!item.tags.is_empty() || !item.warn_tags.is_empty(), |el| {
@@ -386,53 +388,56 @@ pub fn render_card_mode(
                                 .gap_2()
                                 .items_center()
                                 .flex_wrap()
-                                .child(
-                                    h_flex()
-                                        .id("dock-pass")
-                                        .gap_1p5().items_center().px_3p5().py_2().rounded_xl()
-                                        .bg(pal.soft_tint(pal.accent_red, 0.12)).text_color(pal.accent_red)
-                                        .text_size(px(12.5)).font_medium().cursor_pointer()
-                                        .hover(|s| s.opacity(0.85))
-                                        .on_click(cx.listener(|this, _, _, cx| this.toggle_pass_popover(cx)))
-                                        .child("不感兴趣")
-                                        .child(pal.kbd_cap("1")),
-                                )
-                                .child(
-                                    h_flex()
-                                        .id("dock-watch")
-                                        .gap_1().items_center().px_3p5().py_2().rounded_xl()
-                                        .bg(pal.pill_bg).text_color(pal.text_primary)
-                                        .text_size(px(12.5)).font_medium().cursor_pointer()
-                                        .hover({ let h = pal.pill_hover; move |s| s.bg(h) })
-                                        .on_click(cx.listener(|this, _, _, cx| this.decide_current("watch", None, None, "已加入观察池", cx)))
-                                        .child(Icon::new(IconName::Eye).size(px(13.)))
-                                        .child("观察")
-                                        .child(pal.kbd_cap("2")),
-                                )
-                                .child(
-                                    h_flex()
-                                        .id("dock-research")
-                                        .gap_1().items_center().px_3p5().py_2().rounded_xl()
-                                        .bg(pal.accent_blue).text_color(rgb(0xffffff))
-                                        .text_size(px(12.5)).font_semibold().cursor_pointer()
-                                        .hover(|s| s.opacity(0.88))
-                                        .on_click(cx.listener(|this, _, _, cx| this.decide_current("research", None, None, "已加入深度调研队列", cx)))
-                                        .child(Icon::new(IconName::Microscope).size(px(13.)))
-                                        .child("深度调研")
-                                        .child(pal.kbd_cap("3")),
-                                )
-                                .child(
-                                    h_flex()
-                                        .id("dock-candidate")
-                                        .gap_1().items_center().px_3p5().py_2().rounded_xl()
-                                        .bg(pal.accent_emerald).text_color(rgb(0xffffff))
-                                        .text_size(px(12.5)).font_semibold().cursor_pointer()
-                                        .hover(|s| s.opacity(0.88))
-                                        .on_click(cx.listener(|this, _, _, cx| this.decide_current("candidate", None, None, "已加入候选池", cx)))
-                                        .child(Icon::new(IconName::Sparkles).size(px(13.)))
-                                        .child("加入候选")
-                                        .child(pal.kbd_cap("4")),
-                                )
+                                .when(passed, |el| el.child(crate::components::run_outcome::restore_hint(pal)))
+                                .when(!passed, |el| {
+                                    el.child(
+                                        h_flex()
+                                            .id("dock-pass")
+                                            .gap_1p5().items_center().px_3p5().py_2().rounded_xl()
+                                            .bg(pal.soft_tint(pal.accent_red, 0.12)).text_color(pal.accent_red)
+                                            .text_size(px(12.5)).font_medium().cursor_pointer()
+                                            .hover(|s| s.opacity(0.85))
+                                            .on_click(cx.listener(|this, _, _, cx| this.toggle_pass_popover(cx)))
+                                            .child("不感兴趣")
+                                            .child(pal.kbd_cap("1")),
+                                    )
+                                    .child(
+                                        h_flex()
+                                            .id("dock-watch")
+                                            .gap_1().items_center().px_3p5().py_2().rounded_xl()
+                                            .bg(pal.pill_bg).text_color(pal.text_primary)
+                                            .text_size(px(12.5)).font_medium().cursor_pointer()
+                                            .hover({ let h = pal.pill_hover; move |s| s.bg(h) })
+                                            .on_click(cx.listener(|this, _, _, cx| this.decide_current("watch", None, None, "已加入观察池", cx)))
+                                            .child(Icon::new(IconName::Eye).size(px(13.)))
+                                            .child("观察")
+                                            .child(pal.kbd_cap("2")),
+                                    )
+                                    .child(
+                                        h_flex()
+                                            .id("dock-research")
+                                            .gap_1().items_center().px_3p5().py_2().rounded_xl()
+                                            .bg(pal.accent_blue).text_color(rgb(0xffffff))
+                                            .text_size(px(12.5)).font_semibold().cursor_pointer()
+                                            .hover(|s| s.opacity(0.88))
+                                            .on_click(cx.listener(|this, _, _, cx| this.decide_current("research", None, None, "已加入深度调研队列", cx)))
+                                            .child(Icon::new(IconName::Microscope).size(px(13.)))
+                                            .child("深度调研")
+                                            .child(pal.kbd_cap("3")),
+                                    )
+                                    .child(
+                                        h_flex()
+                                            .id("dock-candidate")
+                                            .gap_1().items_center().px_3p5().py_2().rounded_xl()
+                                            .bg(pal.accent_emerald).text_color(rgb(0xffffff))
+                                            .text_size(px(12.5)).font_semibold().cursor_pointer()
+                                            .hover(|s| s.opacity(0.88))
+                                            .on_click(cx.listener(|this, _, _, cx| this.decide_current("candidate", None, None, "已加入候选池", cx)))
+                                            .child(Icon::new(IconName::Sparkles).size(px(13.)))
+                                            .child("加入候选")
+                                            .child(pal.kbd_cap("4")),
+                                    )
+                                })
                                 .child(
                                     h_flex()
                                         .ml_auto()

@@ -20,6 +20,8 @@ pub fn render_run_html_report(
         "run_date": detail.run_date,
         "requested": detail.requested,
         "actual_count": detail.actual_count,
+        "outcome_label": detail.outcome.as_ref().map(|o| o.summary(detail.actual_count, detail.requested)),
+        "outcome_message": detail.outcome.as_ref().and_then(|o| o.message.as_deref()),
         "status": detail.status,
         "items": detail.items,
         "funnel": detail.funnel,
@@ -231,7 +233,9 @@ const fmt = n => n==null||isNaN(n)?'—':Number(n).toLocaleString('en-US');
 const $ = id => document.getElementById(id);
 
 const outcome = D.status === 'partial' ? '部分完成 · ' : D.status === 'failed' ? '选品失败 · ' : '';
-$('subhead').textContent = `选品日期 ${D.run_date} · ${outcome}推荐 ${D.actual_count} 款 · 目标 ${D.requested} 款 · ${REPORTS.length} 份深度调研报告`;
+const summary = D.outcome_label || `推荐 ${D.actual_count} 款 · 目标 ${D.requested} 款`;
+$('subhead').textContent = `选品日期 ${D.run_date} · ${outcome}${summary}${outcome && D.outcome_message ? ' · '+D.outcome_message : ''} · ${REPORTS.length} 份深度调研报告`;
+const reentry = p => p.resurfaced_reason ? `<div class="note" style="color:var(--hi)">${esc(p.resurfaced_reason)}</div>` : '';
 $('t-queue').textContent = `选品候选池（${ITEMS.length}）`;
 $('t-table').textContent = `全览清单（${ITEMS.length}）`;
 $('t-deep').textContent = `深度调研（${REPORTS.length}）`;
@@ -345,7 +349,8 @@ function renderQueue(){
             <div style="text-align:right"><div style="font-size:12px;color:#d5dde5">采购价上限</div><div style="font-size:22px;font-weight:900;color:${(p.purchase_ceiling_cny||0)>0?'var(--green)':'var(--red)'}">${p.purchase_ceiling_cny!=null?'¥'+Number(p.purchase_ceiling_cny).toFixed(1):'—'}</div></div>
           </div>
         </div>
-        <div class="tags">${(p.tags||[]).map(x=>`<span class="tag">${esc(x)}</span>`).join('')}${(p.warn_tags||[]).map(x=>`<span class="tag warn">${esc(x)}</span>`).join('')}</div>
+        ${reentry(p)}
+    <div class="tags">${(p.tags||[]).map(x=>`<span class="tag">${esc(x)}</span>`).join('')}${(p.warn_tags||[]).map(x=>`<span class="tag warn">${esc(x)}</span>`).join('')}</div>
         <div class="box" style="margin-top:12px"><h3>跨境同款先例</h3>${precs.length?`<div class="scroll"><table class="tbl"><thead><tr><th>先例 SKU</th><th class="n">售价</th><th class="n">月销</th><th class="n">增速</th><th class="n">评价</th></tr></thead><tbody>${precs.map(r=>`<tr><td><a href="https://www.ozon.ru/product/${esc(r.sku)}/" target="_blank" rel="noopener">${esc(r.sku)}</a></td><td class="n">${fmt(r.price_rub)} ₽</td><td class="n">${fmt(r.sales_30d)}</td><td class="n">${r.growth_pct!=null?(r.growth_pct>0?'+':'')+fmt(r.growth_pct)+'%':'—'}</td><td class="n">${fmt(r.reviews)}</td></tr>`).join('')}</tbody></table></div>`:'<p class="note" style="margin:0">主推标杆本身为代表性跨境新链接（无额外合并同款）。</p>'}</div>
         <div class="box"><h3>长尾词机会</h3>${lts.length?`<div class="scroll"><table class="tbl"><thead><tr><th>长尾词（俄语 / 中文）</th><th class="n">月搜索</th><th class="n">环比</th></tr></thead><tbody>${lts.map(l=>`<tr><td>${esc(l.ru)}${l.zh?`<div class="note" style="margin:0">${esc(l.zh)}</div>`:''}</td><td class="n">${fmt(l.monthly_searches)}</td><td class="n ${(l.growth_pct||0)>=30?'up':(l.growth_pct||0)<0?'down':''}">${l.growth_pct!=null?(l.growth_pct>0?'+':'')+Number(l.growth_pct).toFixed(1)+'%':'—'}</td></tr>`).join('')}</tbody></table></div>`:'<p class="note" style="margin:0">暂无长尾词补充。</p>'}</div>
       </div>
@@ -401,7 +406,7 @@ function renderTable(){
     const dec = DEC_MAP[p.current_decision] || ({want:'已候选',watch:'观察中',skip:'已跳过'}[localDec[p.product_key]]) || '待决策';
     return `<tr>
       <td class="n">${i+1}</td>
-      <td><a href="#" data-jump-idx="${i}" style="font-weight:700">${esc(p.title_zh||p.title_ru)}</a><div class="note" style="margin:0">${esc(p.core_keyword&&p.core_keyword.ru||'')}</div></td>
+      <td><a href="#" data-jump-idx="${i}" style="font-weight:700">${esc(p.title_zh||p.title_ru)}</a>${reentry(p)}<div class="note" style="margin:0">${esc(p.core_keyword&&p.core_keyword.ru||'')}</div></td>
       <td style="color:${t[1]};font-weight:700;white-space:nowrap">${t[0]}</td>
       <td class="n">${Number(p.total_score||0).toFixed(2)}</td>
       <td class="n">${fmt(p.price_rub)} ₽</td>
@@ -593,6 +598,7 @@ mod tests {
         let detail = RecRunDetailResponse {
             run_id: "run_20261214".to_string(),
             run_date: "2026-12-14".to_string(),
+            outcome: None,
             requested: 30,
             actual_count: 1,
             skill_version: "2.1".to_string(),

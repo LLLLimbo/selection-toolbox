@@ -162,23 +162,18 @@ async fn title(db: &Database) -> Option<String> {
         .unwrap()
 }
 
+#[path = "support/legacy_db.rs"]
+mod legacy_db;
+
 async fn unbound(path: &Path) {
-    let db = Database::open(path.join(DB)).await.unwrap();
-    product(&db, "original", &[]).await;
-    for table in ["research_tasks", "session_locks"] {
-        sqlx::query(&format!("ALTER TABLE {table} DROP COLUMN desktop_run"))
-            .execute(db.pool())
-            .await
-            .unwrap();
-    }
-    sqlx::query("DROP TABLE workspace_owner")
-        .execute(db.pool())
-        .await
-        .unwrap();
-    sqlx::query("DELETE FROM _sqlx_migrations WHERE version>=4")
-        .execute(db.pool())
-        .await
-        .unwrap();
+    let db = legacy_db::open(&path.join(DB), 3).await;
+    sqlx::query(
+        "INSERT INTO products(product_key,sku,title_ru,first_seen_at,updated_at)
+         VALUES ('ozon:123','123','original','now','now')",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
     db.close().await;
 }
 
@@ -513,6 +508,7 @@ async fn same_day_exports_and_image_names_cannot_cross_workspaces() {
         let mut detail = RecRunDetailResponse {
             run_id: "run".into(),
             run_date: "2026-12-01".into(),
+            outcome: None,
             requested: 1,
             actual_count: 0,
             skill_version: "test".into(),

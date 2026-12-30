@@ -22,7 +22,7 @@ impl ExploreQueueView {
         let batch = selection.batch.as_ref();
         let outcome = batch.and_then(|b| {
             if let Some((status, count, requested)) = b.outcome {
-                return recorded_outcome(status, count as i64, requested, pal);
+                return recorded_outcome(status, count as i64, requested, b.stats, pal);
             }
             let date = b.day.to_string();
             let run = self.store.read(cx).runs.iter().find(|r| r.run_date == date)?;

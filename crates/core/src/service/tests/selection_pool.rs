@@ -4,6 +4,8 @@ use chrono::{Days, NaiveDate};
 
 fn batch(date: &str, skus: &[&str]) -> SaveRecommendationsRequest {
     SaveRecommendationsRequest {
+        attempt_id: None,
+        batch_id: None,
         run_date: date.to_owned(),
         skill_version: "2.1".into(),
         requested: skus.len() as i64,
@@ -146,4 +148,144 @@ async fn a_selection_day_is_accessible_beyond_the_history_page_limit() {
     assert_eq!(archive.dates.into_iter().collect::<Vec<_>>(), [first]);
     assert_eq!(archive.cards[0].run_date, Some(first));
     assert_eq!(archive.pending, 1);
+}
+
+fn current_batch(
+    ctx: &crate::models::DailyContext,
+    id: &str,
+    category: &str,
+    skus: std::ops::RangeInclusive<i64>,
+) -> SaveRecommendationsRequest {
+    let mut request = batch(&ctx.daily_plan.run_date, &[]);
+    request.requested = ctx.daily_plan.requested;
+    request.attempt_id = Some(ctx.attempt_id.clone());
+    request.batch_id = Some(id.into());
+    request.skill_version = "2.4".into();
+    request.funnel = None;
+    request.items = skus
+        .map(|sku| {
+            let mut item = sample_rec_item(&sku.to_string(), "商品");
+            item.category_id = Some(category.into());
+            item.category = None;
+            item
+        })
+        .collect();
+    request
+}
+
+#[tokio::test]
+async fn thirty_slots_are_shared_by_new_and_reentering_products_at_the_same_score_weight() {
+    use crate::models::WriteAction;
+    use crate::service::eligibility::Reason;
+    let svc = setup_service().await;
+    let ctx = svc.daily_context("test", None, &[]).await.unwrap();
+    let today: NaiveDate = ctx.daily_plan.run_date.parse().unwrap();
+    let mut old = batch(
+        &(today - Days::new(10)).to_string(),
+        &["31", "32", "33", "34"],
+    );
+    for item in &mut old.items {
+        item.sales_30d = Some(1000);
+    }
+    svc.save_recommendations(old, "test").await.unwrap();
+    let mut req = current_batch(&ctx, "mixed", "pet-products", 1..=34);
+    // All four previous products meet the growth threshold. Only three
+    // beat the new candidates, regardless of their supplied total_score.
+    for item in &mut req.items[30..33] {
+        item.scores.demand = 5.;
+        item.total_score = 3.;
+    }
+    req.items[33].scores.demand = 3.;
+    req.items[33].total_score = 5.;
+    let saved = svc.save_recommendations(req, "test").await.unwrap();
+    assert_eq!((saved.added_count, saved.daily_plan.remaining), (30, 0));
+    let count = |reason| {
+        saved
+            .item_results
+            .iter()
+            .filter(|r| r.action == WriteAction::Added && r.check.reason == reason)
+            .count()
+    };
+    assert_eq!((count(Reason::New), count(Reason::SalesGrowth)), (27, 3));
+    assert_eq!(saved.item_results[33].action, WriteAction::Skipped);
+    let detail = svc
+        .get_rec_run_detail(&ctx.daily_plan.run_date)
+        .await
+        .unwrap();
+    assert_eq!(
+        detail
+            .items
+            .iter()
+            .take(4)
+            .map(|x| x.sku.as_str())
+            .collect::<Vec<_>>(),
+        ["31", "32", "33", "1"]
+    );
+    let mut next = batch(&(today + Days::new(1)).to_string(), &["31", "32", "34"]);
+    next.items[0].sales_30d = Some(2249);
+    next.items[1].sales_30d = Some(2250);
+    let next = svc.save_recommendations(next, "test").await.unwrap();
+    assert_eq!(next.item_results[0].check.reason, Reason::Recent);
+    assert_eq!(next.item_results[1].check.previous_sales_30d, Some(1500));
+    assert_eq!(next.item_results[2].check.previous_sales_30d, Some(1000));
+    assert_eq!(next.added_count, 2);
+}
+
+#[tokio::test]
+async fn remaining_daily_slots_go_to_the_top_scores_and_the_report_explains_the_gap() {
+    let svc = setup_service().await;
+    let mut settings = svc.get_settings().await.unwrap();
+    settings.rec_count = 98;
+    svc.update_settings(settings.clone()).await.unwrap();
+    let a = svc.daily_context("test", None, &[]).await.unwrap();
+    let req = current_batch(&a, "morning", "clothing", 1..=98);
+    assert_eq!(
+        svc.save_recommendations(req, "test")
+            .await
+            .unwrap()
+            .added_count,
+        98
+    );
+    settings.category_scope_enabled = true;
+    settings.target_categories = serde_json::from_value(serde_json::json!([
+        {"id":"pet-products","name_zh":"宠物用品","quota":5}
+    ]))
+    .unwrap();
+    svc.update_settings(settings).await.unwrap();
+    let b = svc.daily_context("test", None, &[]).await.unwrap();
+    assert_eq!(
+        (b.daily_plan.remaining, b.daily_plan.limited_by_daily_cap),
+        (2, 3)
+    );
+    let mut req = current_batch(&b, "afternoon", "pet-products", 99..=103);
+    for (item, demand) in req.items.iter_mut().zip([3., 3.1, 3.2, 4., 5.]) {
+        item.scores.demand = demand;
+    }
+    let saved = svc.save_recommendations(req, "test").await.unwrap();
+    assert_eq!((saved.added_count, saved.daily_plan.day_total), (2, 100));
+    assert!(saved.daily_plan.selected_keys.contains("ozon:103"));
+    assert!(saved.daily_plan.selected_keys.contains("ozon:102"));
+    svc.report_attempt_status(
+        "daily",
+        &b.daily_plan.run_date,
+        "ok",
+        None,
+        Some(&b.attempt_id),
+        "test",
+    )
+    .await
+    .unwrap();
+    let report = svc
+        .get_rec_run_detail(&b.daily_plan.run_date)
+        .await
+        .unwrap();
+    assert_eq!(report.status, "partial");
+    assert_eq!(
+        report
+            .outcome
+            .as_ref()
+            .unwrap()
+            .summary(report.actual_count, report.requested),
+        "今日累计 100 款 · 宠物用品 2/5 款 · 本轮新增 2 款 · 受每日上限影响，未补足 3 款"
+    );
 }

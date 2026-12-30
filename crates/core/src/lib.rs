@@ -1,5 +1,6 @@
 pub mod antigravity;
 pub mod antigravity_skills;
+pub mod categories;
 pub mod category_scope;
 pub mod credentials;
 pub mod db;

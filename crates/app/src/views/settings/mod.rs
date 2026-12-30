@@ -51,7 +51,8 @@ pub struct SettingsView {
     // General numeric inputs
     pub rec_count_in: Entity<InputState>,
     pub pass_cooldown_in: Entity<InputState>,
-    pub resurface_pct_in: Entity<InputState>,
+    pub recommendation_days_in: Entity<InputState>,
+    pub recommendation_growth_in: Entity<InputState>,
     pub watch_remind_in: Entity<InputState>,
     pub insight_interval_in: Entity<InputState>,
 
@@ -109,7 +110,8 @@ impl SettingsView {
         });
         let rec_count_in = mk(s.rec_count.to_string(), "30", window, cx);
         let pass_cooldown_in = mk(s.pass_cooldown_days.to_string(), "90", window, cx);
-        let resurface_pct_in = mk(format!("{:.0}", s.resurface_sales_growth_pct), "50", window, cx);
+        let recommendation_days_in = mk(s.recommendation_cooldown_days.to_string(), "30", window, cx);
+        let recommendation_growth_in = mk(s.recommendation_growth_pct.to_string(), "50", window, cx);
         let watch_remind_in = mk(s.watch_remind_days.to_string(), "14", window, cx);
         let insight_interval_in = mk(s.insight_interval_days.to_string(), "7", window, cx);
 
@@ -177,7 +179,8 @@ impl SettingsView {
             settings_hydrated: hydrated,
             rec_count_in,
             pass_cooldown_in,
-            resurface_pct_in,
+            recommendation_days_in,
+            recommendation_growth_in,
             watch_remind_in,
             insight_interval_in,
             fx_in,
@@ -257,7 +260,8 @@ impl SettingsView {
         self.scoring.sync(s.scoring, window, cx);
         self.rec_count_in.update(cx, |i, cx| i.set_value(s.rec_count.to_string(), window, cx));
         self.pass_cooldown_in.update(cx, |i, cx| i.set_value(s.pass_cooldown_days.to_string(), window, cx));
-        self.resurface_pct_in.update(cx, |i, cx| i.set_value(format!("{:.0}", s.resurface_sales_growth_pct), window, cx));
+        self.recommendation_days_in.update(cx, |i, cx| i.set_value(s.recommendation_cooldown_days.to_string(), window, cx));
+        self.recommendation_growth_in.update(cx, |i, cx| i.set_value(s.recommendation_growth_pct.to_string(), window, cx));
         self.watch_remind_in.update(cx, |i, cx| i.set_value(s.watch_remind_days.to_string(), window, cx));
         self.insight_interval_in.update(cx, |i, cx| i.set_value(s.insight_interval_days.to_string(), window, cx));
         self.fx_in.update(cx, |i, cx| i.set_value(format!("{:.2}", s.economics.fx_rub_per_cny), window, cx));
@@ -291,7 +295,15 @@ impl SettingsView {
         let mut next = self.draft.clone();
         next.rec_count = p_i64(&self.rec_count_in, next.rec_count).clamp(5, 100);
         next.pass_cooldown_days = p_i64(&self.pass_cooldown_in, next.pass_cooldown_days).clamp(1, 365);
-        next.resurface_sales_growth_pct = p_f64(&self.resurface_pct_in, next.resurface_sales_growth_pct).clamp(10.0, 500.0);
+        next.recommendation_cooldown_days = p_i64(&self.recommendation_days_in, 0);
+        next.recommendation_growth_pct = p_i64(&self.recommendation_growth_in, 0);
+        if !(1..=365).contains(&next.recommendation_cooldown_days) || !(1..=500).contains(&next.recommendation_growth_pct) {
+            self.store.update(cx, |s, cx| {
+                s.show_toast("去重天数须为 1–365 的整数，提前复推增幅须为 1–500 的整数", true, false);
+                cx.notify();
+            });
+            return;
+        }
         next.watch_remind_days = p_i64(&self.watch_remind_in, next.watch_remind_days).clamp(1, 90);
         next.insight_interval_days = p_i64(&self.insight_interval_in, next.insight_interval_days).clamp(1, 90);
 

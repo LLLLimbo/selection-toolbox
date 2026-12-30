@@ -70,7 +70,7 @@ impl crate::service::AppService {
 
 // Earlier desktop builds prefixed an already qualified child ID with the root.
 // Only collapse root/root/child. A legitimate root/root is a two-level ID.
-fn canonical_category_id(id: &str) -> &str {
+pub(crate) fn canonical_category_id(id: &str) -> &str {
     if let Some((root, rest)) = id.split_once('/') {
         if let Some((parent, child)) = rest.split_once('/') {
             if root == parent && !root.is_empty() && !child.is_empty() && !child.contains('/') {

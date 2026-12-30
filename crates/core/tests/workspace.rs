@@ -12,22 +12,11 @@ fn other() -> Owner {
     Owner::from_subject("https://tenant/oidc", "person-b").unwrap()
 }
 
+#[path = "support/legacy_db.rs"]
+mod legacy_db;
+
 async fn legacy(path: &Path) {
-    let db = Database::open(path).await.unwrap();
-    for table in ["research_tasks", "session_locks"] {
-        sqlx::query(&format!("ALTER TABLE {table} DROP COLUMN desktop_run"))
-            .execute(db.pool())
-            .await
-            .unwrap();
-    }
-    sqlx::query("DROP TABLE workspace_owner")
-        .execute(db.pool())
-        .await
-        .unwrap();
-    sqlx::query("DELETE FROM _sqlx_migrations WHERE version >= 4")
-        .execute(db.pool())
-        .await
-        .unwrap();
+    let db = legacy_db::open(path, 3).await;
     db.close().await;
     // Establish a stable byte-for-byte baseline after the fixture's own WAL
     // writes, before the read-only ownership checks start.
