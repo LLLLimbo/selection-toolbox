@@ -491,8 +491,9 @@ impl Render for HistoryReportsView {
                                             })
                                             .child(pal.card().p_5().gap_2()
                                                 .child(div().text_size(px(14.5)).font_semibold().child("7 维评分与分档规则说明"))
+                                                .child(div().text_size(px(12.5)).text_color(pal.text_secondary).child(crate::state::selection::scoring_reference()))
                                                 .child(div().text_size(px(12.5)).text_color(pal.text_secondary).child(
-                                                    "权重分配：需求规模 15%、增长趋势 15%、竞争空间 20%、先例验证 20%、售后风险 15%、时间窗口 10%、物流合规 5%（满分 5.0）。分档顺序：下一个季节节点的品归入「提前布局」；至少 3 个跨境新链接已跑出的归入「主推」；其余总分 ≥ 3.5 的归入「次推」；其余为「观察」。采购价上限 ≤ 0 时自动降级并标明利润不足。",
+                                                    "下一个季节节点的商品归入「提前布局」。至少 3 个跨境新链接已跑出的归入「主推」。其余总分 ≥ 3.5 的归入「次推」，其余为「观察」。采购价上限 ≤ 0 时自动降级并标明利润不足。",
                                                 ))),
                                         SharedString::from(format!("hist-funnel-{}", det.run_date)),
                                     ).into_any_element(),

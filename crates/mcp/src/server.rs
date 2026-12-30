@@ -242,7 +242,7 @@ impl OzonSelectionMcpServer {
         self.call_and_wrap("ping", json!({})).await
     }
 
-    #[tool(description = "Fetch complete run context: settings, exclude list, exclude keywords, watchlist, already selling items, economics, calibration, feedback, and insight_due.")]
+    #[tool(description = "Fetch run context including settings.scoring, effective_scoring_weights, exclusions, watchlist, already selling items, economics, calibration, feedback, and insight_due. Use these effective percentages for the entire run without further weight adjustments.")]
     async fn get_run_context(
         &self,
         Parameters(params): Parameters<GetRunContextParams>,
@@ -251,7 +251,7 @@ impl OzonSelectionMcpServer {
         self.call_and_wrap("get_run_context", args).await
     }
 
-    #[tool(description = "Fetch user selection preferences as a single payload, including category scope whitelist, per-category quotas, and custom preference instructions.")]
+    #[tool(description = "Fetch selection preferences including scoring mode and seven percentage weights, category scope whitelist, per-category quotas, and custom preference instructions.")]
     async fn get_selection_preferences(&self) -> CallToolResult {
         self.call_and_wrap("get_selection_preferences", json!({})).await
     }

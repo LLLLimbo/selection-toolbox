@@ -22,6 +22,8 @@ pub struct TargetCategoryRule {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SelectionPreferencesResponse {
+    #[serde(default)]
+    pub scoring: crate::scoring::ScoringConfig,
     pub category_scope_enabled: bool,
     pub target_categories: Vec<TargetCategoryRule>,
     pub custom_preferences: String,
@@ -47,7 +49,7 @@ pub fn sanitize_custom_preferences(raw: &str) -> String {
 }
 
 impl crate::service::AppService {
-    /// Returns all selection preference settings (category whitelist + custom preferences)
+    /// Returns the active scoring, category whitelist and custom preferences
     /// as a single cohesive MCP/domain payload and records an audit entry.
     pub async fn get_selection_preferences(
         &self,
@@ -58,6 +60,7 @@ impl crate::service::AppService {
             .log_audit(caller, "get_selection_preferences", None, "ok", None)
             .await;
         Ok(SelectionPreferencesResponse {
+            scoring: settings.scoring.for_selection(),
             category_scope_enabled: settings.category_scope_enabled,
             target_categories: settings.target_categories,
             custom_preferences: settings.custom_preferences,
@@ -209,6 +212,7 @@ mod tests {
         assert!(parsed.target_categories.is_empty());
         assert!(parsed.custom_preferences.is_empty());
         assert_eq!(parsed.rec_count, 25);
+        assert_eq!(parsed.scoring, crate::scoring::ScoringConfig::default());
         assert_eq!(parsed.insight_interval_days, 7);
     }
 

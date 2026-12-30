@@ -10,18 +10,26 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use ozon_sel_core::models::ExploreCardItem;
 
-pub(super) const PAGE_SIZE: usize = 6;
+pub(super) const PAGE_SIZE: usize = 10;
+
+fn page_count(count: usize) -> usize {
+    count.div_ceil(PAGE_SIZE).max(1)
+}
+
+fn matches_tier(item: &ExploreCardItem, tier: &str) -> bool {
+    tier == "all" || item.tier == tier
+}
 
 fn sort_and_filter_items<'a>(
     items: &[&'a ExploreCardItem],
     tier_filter: &str,
     sort: ListSort,
 ) -> Vec<&'a ExploreCardItem> {
-    let mut out: Vec<_> = if tier_filter == "all" {
-        items.to_vec()
-    } else {
-        items.iter().filter(|x| x.tier == tier_filter).copied().collect()
-    };
+    let mut out: Vec<_> = items
+        .iter()
+        .copied()
+        .filter(|x| matches_tier(x, tier_filter))
+        .collect();
 
     match sort {
         ListSort::Rank => {}
@@ -42,6 +50,27 @@ fn sort_and_filter_items<'a>(
 }
 
 impl ExploreQueueView {
+    pub(super) fn set_list_page(&mut self, page: usize) {
+        self.list_page = page;
+        self.list_scroll.set_offset(Point::default());
+    }
+
+    pub(super) fn turn_list_page(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
+        let count = self
+            .selection(cx)
+            .all
+            .iter()
+            .filter(|x| matches_tier(x, &self.tier_filter))
+            .count();
+        let last = page_count(count) - 1;
+        let page = self.list_page.saturating_add_signed(delta).min(last);
+        if page != self.list_page {
+            self.set_list_page(page);
+            window.focus(&self.focus_handle, cx);
+            cx.notify();
+        }
+    }
+
     pub(super) fn render_list_mode(
         &mut self,
         all_items: &[&ExploreCardItem],
@@ -55,8 +84,10 @@ impl ExploreQueueView {
         let roomy = window.viewport_size().height >= px(740.) && !self.list_options;
         let thumb_size = px(if roomy { 48. } else { 40. });
         let count = items.len();
-        let pages = count.div_ceil(PAGE_SIZE).max(1);
-        self.list_page = self.list_page.min(pages - 1);
+        let pages = page_count(count);
+        if self.list_page >= pages {
+            self.set_list_page(pages - 1);
+        }
         let start = self.list_page * PAGE_SIZE;
         let end = (start + PAGE_SIZE).min(count);
         let page = &items[start..end];
@@ -145,6 +176,7 @@ impl ExploreQueueView {
                 .id(SharedString::from(format!("explore-row-{idx}")))
                 .test_support()
                 .aria_label(format!("{title} · {date} · {label}"))
+                .flex_shrink_0()
                 .px_3()
                 .py(px(if roomy { 15. } else { 10. }))
                 .items_center()
@@ -339,13 +371,13 @@ impl ExploreQueueView {
             .child(heading)
             .child(
                 div()
-                    .id(SharedString::from(format!(
-                        "selection-scroll-{}-{:?}-{:?}-{}",
-                        self.list_page, self.date_filter, self.list_sort, self.tier_filter
-                    )))
+                    .id("selection-scroll")
+                    .test_support()
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scrollbar()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.list_scroll)
+                    .vertical_scrollbar(&self.list_scroll)
                     .child(v_flex().children(rows).when(count == 0, |el| {
                         el.child(
                             v_flex()
@@ -365,7 +397,7 @@ impl ExploreQueueView {
                                         .text_color(pal.accent_blue)
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.tier_filter = "all".to_owned();
-                                            this.list_page = 0;
+                                            this.set_list_page(0);
                                             cx.notify();
                                         }))
                                         .child("查看全部档位"),
@@ -396,9 +428,11 @@ fn quick_op(
     bg: Hsla,
     fg: Hsla,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> Stateful<Div> {
+) -> impl IntoElement {
     div()
         .id(SharedString::from(id))
+        .test_support()
+        .aria_label(label)
         .px_2()
         .py_1()
         .rounded_lg()

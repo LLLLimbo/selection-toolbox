@@ -26,6 +26,8 @@ fn default_insight_interval_days() -> i64 {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppSettings {
     pub rec_count: i64,
+    #[serde(default, deserialize_with = "crate::scoring::read_setting")]
+    pub scoring: crate::scoring::ScoringConfig,
     pub pass_cooldown_days: i64,
     pub resurface_sales_growth_pct: f64,
     pub watch_remind_days: i64,
@@ -48,6 +50,7 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             rec_count: 30,
+            scoring: Default::default(),
             pass_cooldown_days: 90,
             resurface_sales_growth_pct: 50.0,
             watch_remind_days: 14,
@@ -174,6 +177,8 @@ pub struct PingResponse {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ContextSettings {
     pub rec_count: i64,
+    #[serde(default)]
+    pub scoring: crate::scoring::ScoringConfig,
     pub pass_cooldown_days: i64,
     pub resurface_sales_growth_pct: f64,
     pub watch_remind_days: i64,
@@ -291,6 +296,8 @@ pub struct RunContextResponse {
     pub run_date: String,
     pub timezone: String,
     pub settings: ContextSettings,
+    #[serde(default)]
+    pub effective_scoring_weights: crate::scoring::ScoreWeights,
     pub exclude: Vec<ExcludeEntry>,
     pub exclude_keywords: Vec<ExcludeKeywordEntry>,
     pub watchlist: Vec<WatchlistContextItem>,

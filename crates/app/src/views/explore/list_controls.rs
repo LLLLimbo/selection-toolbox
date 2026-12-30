@@ -23,7 +23,7 @@ impl ExploreQueueView {
         } else {
             format!("第 {}–{end} 件，共 {count} 件", start + 1)
         };
-        let btn = |id: &'static str| {
+        let btn = |id: &'static str, enabled: bool| {
             h_flex()
                 .id(id)
                 .test_support()
@@ -32,23 +32,20 @@ impl ExploreQueueView {
                 .text_color(pal.text_secondary)
                 .gap_1()
                 .rounded_lg()
-                .cursor_pointer()
-                .hover({
+                .when(enabled, |el| {
                     let hover = pal.pill_hover;
-                    move |s| s.bg(hover)
+                    el.cursor_pointer().hover(move |s| s.bg(hover))
                 })
         };
-        let nav = |id, active: bool, icon, target: usize| {
-            btn(id)
+        let nav = |id, active: bool, icon, delta: isize| {
+            btn(id, active)
+                .aria_label(if delta < 0 { "上一页（←）" } else { "下一页（→）" })
                 .size(px(28.))
                 .border_1()
                 .border_color(pal.border_subtle)
                 .when(!active, |el| el.opacity(0.3))
                 .when(active, |el| {
-                    el.on_click(cx.listener(move |this, _, _, cx| {
-                        this.list_page = target;
-                        cx.notify();
-                    }))
+                    el.on_click(cx.listener(move |this, _, window, cx| this.navigate(delta, window, cx)))
                 })
                 .child(Icon::new(icon).size(px(14.)))
         };
@@ -71,7 +68,7 @@ impl ExploreQueueView {
                     .child(range),
             )
             .child(
-                btn("list-options")
+                btn("list-options", true)
                     .ml_auto()
                     .px_2()
                     .py_1p5()
@@ -87,25 +84,26 @@ impl ExploreQueueView {
                     .child("档位与排序"),
             )
             .child(
-                btn("list-copy-cand")
+                btn("list-copy-cand", true)
                     .px_2()
                     .py_1p5()
                     .on_click(cx.listener(|this, _, _, cx| this.copy_candidate_list(cx)))
                     .child(Icon::new(IconName::Copy).size(px(13.)))
                     .child("复制候选清单"),
             )
+            .child("← → 翻页")
             .child(nav(
                 "list-prev",
                 self.list_page > 0,
                 IconName::ChevronLeft,
-                self.list_page.saturating_sub(1),
+                -1,
             ))
             .child(format!("{} / {pages}", self.list_page + 1))
             .child(nav(
                 "list-next",
                 self.list_page + 1 < pages,
                 IconName::ChevronRight,
-                self.list_page + 1,
+                1,
             ))
     }
 
@@ -190,7 +188,7 @@ impl ExploreQueueView {
                             })
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.tier_filter = id_s.clone();
-                                this.list_page = 0;
+                                this.set_list_page(0);
                                 cx.notify();
                             }))
                             .child(lbl)
@@ -221,7 +219,7 @@ impl ExploreQueueView {
                             })
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.list_sort = s;
-                                this.list_page = 0;
+                                this.set_list_page(0);
                                 cx.notify();
                             }))
                             .child(lbl)

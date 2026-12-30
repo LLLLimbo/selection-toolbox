@@ -76,7 +76,7 @@ fn default_list_paging_presets_cards_and_single_report_follow_the_chosen_range(c
     check_counts(&app, cx, 8, 6);
     app.window(cx, |w, _| {
         assert_eq!(w.find("selection-title").label(), Some("选品候选池"));
-        assert_eq!(w.find("list-count").label(), Some("第 1–6 件，共 8 件"));
+        assert_eq!(w.find("list-count").label(), Some("第 1–8 件，共 8 件"));
         assert_eq!(
             w.find("explore-row-0").label(),
             Some(format!("标签打印机 · {today} · 未处理").as_str())
@@ -84,7 +84,7 @@ fn default_list_paging_presets_cards_and_single_report_follow_the_chosen_range(c
     });
     app.click(cx, "list-next");
     app.window(cx, |w, _| {
-        assert_eq!(w.find("list-count").label(), Some("第 7–8 件，共 8 件"))
+        assert_eq!(w.find("list-count").label(), Some("第 1–8 件，共 8 件"))
     });
     app.click(cx, "date-week");
     check_counts(&app, cx, 4, 2);

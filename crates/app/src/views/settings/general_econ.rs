@@ -99,6 +99,7 @@ pub fn render_general_section(
                     ),
                 ),
         )
+        .child(view.scoring_panel(pal, cx))
         .child(render_selection_preferences_panel(view, pal, cx))
 }
 

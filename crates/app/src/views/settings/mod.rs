@@ -1,5 +1,6 @@
 pub mod credentials_cloud;
 pub mod general_econ;
+mod scoring;
 pub mod selection_prefs;
 pub mod target_category;
 mod assistant_actions;
@@ -19,6 +20,7 @@ use crate::views::settings::general_econ::{render_economics_section, render_gene
 use crate::views::settings::selection_prefs::toggle_preference_preset;
 use self::wizard::render_wizard_section;
 use self::wizard_audit::render_audit_section;
+use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::theme::ActiveTheme as _;
@@ -38,6 +40,7 @@ pub struct SettingsView {
     seerfar_anchor: ScrollAnchor,
     status_anchor: ScrollAnchor,
     pub draft: AppSettings,
+    scoring: scoring::ScoringEditor,
     pub cat_expanded: bool,
     pub cat_expanded_roots: HashMap<String, bool>,
     pub cat_limit_hint: Option<String>,
@@ -157,6 +160,7 @@ impl SettingsView {
         }));
 
         let scroll = ScrollHandle::new();
+        let scoring = scoring::ScoringEditor::new(s.scoring, window, cx, &mut subs);
         let mut view = Self {
             store,
             tutorial_entry: cx.focus_handle(),
@@ -164,6 +168,7 @@ impl SettingsView {
             status_anchor: ScrollAnchor::for_handle(scroll.clone()),
             scroll,
             draft: s,
+            scoring,
             cat_expanded: false,
             cat_expanded_roots: HashMap::new(),
             cat_limit_hint: None,
@@ -249,6 +254,7 @@ impl SettingsView {
         let s = self.store.read(cx).settings.clone();
         self.settings_hydrated = true;
         self.draft = s.clone();
+        self.scoring.sync(s.scoring, window, cx);
         self.rec_count_in.update(cx, |i, cx| i.set_value(s.rec_count.to_string(), window, cx));
         self.pass_cooldown_in.update(cx, |i, cx| i.set_value(s.pass_cooldown_days.to_string(), window, cx));
         self.resurface_pct_in.update(cx, |i, cx| i.set_value(format!("{:.0}", s.resurface_sales_growth_pct), window, cx));
@@ -272,6 +278,13 @@ impl SettingsView {
     }
 
     pub fn save_draft_settings(&mut self, cx: &mut Context<Self>) {
+        if let Some(message) = self.scoring.error(cx) {
+            self.store.update(cx, |s, cx| {
+                s.show_toast(message, true, false);
+                cx.notify();
+            });
+            return;
+        }
         let p_i64 = |i: &Entity<InputState>, fb: i64| i.read(cx).value().trim().parse::<i64>().unwrap_or(fb);
         let p_f64 = |i: &Entity<InputState>, fb: f64| i.read(cx).value().trim().parse::<f64>().unwrap_or(fb);
 
@@ -529,6 +542,7 @@ impl Render for SettingsView {
                     .child(
                         div()
                             .id("settings-scroll")
+                            .test_support()
                             .size_full()
                             .overflow_y_scroll()
                             .track_scroll(&self.scroll)

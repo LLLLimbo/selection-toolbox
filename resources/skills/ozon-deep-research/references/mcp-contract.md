@@ -1,6 +1,6 @@
 # MCP 接口约定（ozon-selection）
 
-版本 2.2（2026-12-22）
+版本 2.3（2026-12-30）
 
 每个工具箱账号为每个助手单独授权一个 `ozon-selection-<连接 ID>`。只在任务指定的完整连接名下使用以下 16 个工具。首个调用必须是 `ping()`。连接名缺失或无法限定权限时停止。禁止枚举、试用或切换其他连接，禁止直接读写本地数据库、配置和钥匙串。
 
@@ -39,6 +39,10 @@
   "timezone": "Asia/Shanghai",
   "settings": {
     "rec_count": 30,
+    "scoring": {
+      "mode": "default",
+      "weights": {"demand": 15, "trend": 15, "comp": 20, "proof": 20, "after": 15, "window": 10, "ship": 5}
+    },
     "pass_cooldown_days": 90,
     "resurface_sales_growth_pct": 50,
     "watch_remind_days": 14,
@@ -94,21 +98,28 @@
     "pass_reasons_30d": [{"code": "low_margin", "n": 14}, {"code": "competition", "n": 6}],
     "notes": ["…客户端生成的一句话说明…"]
   },
+  "effective_scoring_weights": {"demand": 15, "trend": 15, "comp": 20, "proof": 20, "after": 15, "window": 10, "ship": 5},
   "insight_due": true
 }
 ```
 
 - `settings.category_scope_enabled`、`settings.target_categories` 与 `settings.custom_preferences`：与 `get_selection_preferences()` 返回的「选品偏好」保持一致，便于向后兼容。当 `category_scope_enabled` 为 `true` 且 `target_categories` 非空时，进入「限定类目选品（白名单）」模式，每个条目指定一个 Ozon 官方一级或二级类目（含 `name_zh`、`path_zh`、`name_en`、`name_ru`）及该类目独立配额 `quota`；此时当日总目标 `requested = Σ quota`（替代全局 `rec_count`）。`custom_preferences` 为用户填写的其他选品偏好文本。
+- `settings.scoring` 与 `get_selection_preferences().scoring` 均提供模式和基础比例。每日选品以任务启动时取得的配置为准。旧版缺少该字段时沿用默认模式。
+- `effective_scoring_weights` 是本轮评分使用的七项整数百分比。默认模式已计入本轮反馈校准，自定义模式等于 `settings.scoring.weights`。本轮所有类目使用同一份结果，禁止重复校准权重。旧版缺少实际权重时按选品策略第四节处理。
 - `exclude.reason`：`passed`（不感兴趣）、`candidate`（候选池）、`developed`（已开发）、`in_research`（调研中）。
 - `pass_reasons_30d.code`：`low_margin` 利润不够、`logistics` 物流不划算、`ip_risk` 侵权或品牌风险、`certification` 需要认证、`competition` 竞争太激烈、`season` 季节不对、`duplicate` 与货盘或在售重复、`other` 其他。
 - `hit` 的定义由客户端计算：上架 60 天内月销达到选品时预测值的 70% 以上，且实际毛利率不低于预测值 5 个百分点以上。
 - `insight_due`：由客户端按用户配置的 `settings.insight_interval_days`（默认 7 天）自动计算，为 `true` 时每日选品需要附带市场洞察。
 
 ### `get_selection_preferences()`
-一次性返回用户在客户端「系统设置 → 选品偏好」中配置的全部选品偏好（限定类目白名单 + 其他选品偏好文本）：
+返回用户在「设置 → 常规与推荐」中配置的评分、限定类目与其他选品偏好。
 
 ```json
 {
+  "scoring": {
+    "mode": "default",
+    "weights": {"demand": 15, "trend": 15, "comp": 20, "proof": 20, "after": 15, "window": 10, "ship": 5}
+  },
   "category_scope_enabled": false,
   "target_categories": [
     {
@@ -124,6 +135,8 @@
 }
 ```
 
+- `scoring.mode` 为 `default` 时按选品策略校准默认权重，为 `custom` 时固定使用保存的比例。其他反馈、独立分档与否决规则继续生效。
+- `scoring.weights` 与 `scores` 使用同名的七个字段。各项均为 0–100 的整数百分比，总和为 100。校准后按 `Σ(scores[key] × weights[key]) / 100` 计算总分，先分档、排序，再按名额选取。
 - `category_scope_enabled` 与 `target_categories`：为 `true` 且非空时严格仅在白名单类目内按各自 `quota` 选品。
 - `custom_preferences`：用户自定义的其他选品偏好说明（为空字符串表示未设额外偏好）；非空时在三层漏斗筛选、评分与排序阶段须严格遵循。
 

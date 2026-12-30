@@ -33,6 +33,14 @@ See [Logto Single Sign-On](LOGTO_SSO.md) and [workspace storage and migration](M
 
 Each product appears once per filter, using its newest recommendation in that range. Select an earlier day to see that day's metrics and score. Decisions apply to the product across all dates. The sidebar counts pending products across all dates, while the page counts pending products in the selected range.
 
+**全览清单** shows 10 products per page. Scroll within the list or use **←** and **→** to change pages. The same keys move one product at a time in **极速筛卡**. Page size is independent of the daily recommendation target.
+
+## Selection scoring
+
+Open **系统设置 → 常规与推荐 → 七维评分权重**. Default mode calibrates weights from recent feedback. Custom mode keeps your saved weights fixed. Adjust a slider or type a whole percentage. The other six weights share the remaining percentage proportionally. **恢复默认比例** resets the percentages and keeps custom mode active. Select **默认** to resume automatic calibration.
+
+Saved changes apply to the next selection run. Existing recommendations keep their scores, tiers and order. If you previously configured an assistant, use **系统设置 → 自动选品任务 → 高级选项 → 仅同步技能** to update its selection instructions.
+
 ## New user tutorial
 
 A new, empty workspace offers a [three-step tutorial](ONBOARDING_TOUR.md) in **选品候选池**. Use an offline sample product to read the suggested purchase ceiling, make a decision and find the result in the corresponding pool or research queue. The tutorial saves no decisions and creates no research tasks. Opening it preserves eligibility for a deferred legacy import.

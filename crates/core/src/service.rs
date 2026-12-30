@@ -244,6 +244,9 @@ impl AppService {
 
     pub async fn update_settings(&self, mut settings: AppSettings) -> CoreResult<AppSettings> {
         self.ensure_writable()?;
+        if !settings.scoring.weights.is_valid() {
+            return Err(CoreError::Validation("七维评分权重合计必须为 100%".into()));
+        }
         settings.rec_count = settings.rec_count.clamp(5, 100);
         settings.pass_cooldown_days = settings.pass_cooldown_days.clamp(1, 365);
         settings.watch_remind_days = settings.watch_remind_days.clamp(1, 90);
@@ -694,8 +697,10 @@ impl AppService {
         Ok(RunContextResponse {
             run_date,
             timezone,
+            effective_scoring_weights: settings.scoring.effective_weights(&feedback.pass_reasons_30d),
             settings: ContextSettings {
                 rec_count: settings.rec_count,
+                scoring: settings.scoring.for_selection(),
                 pass_cooldown_days: settings.pass_cooldown_days,
                 resurface_sales_growth_pct: settings.resurface_sales_growth_pct,
                 watch_remind_days: settings.watch_remind_days,

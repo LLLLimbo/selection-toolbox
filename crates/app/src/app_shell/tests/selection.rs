@@ -20,6 +20,7 @@ fn picking_categories_and_toggling_a_saved_list_on_a_narrow_panel(cx: &mut TestA
         });
     };
     search(cx, "家用照明");
+    app.scroll_to_setting(cx, "ch-0-0");
     app.click(cx, "ch-0-0");
     search(cx, "宠物用品");
     app.click(cx, "root-pick-0");

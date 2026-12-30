@@ -5,12 +5,14 @@ use crate::onboarding::{Choice, Step};
 use crate::runtime::auth::LoginState;
 use gpui_kit::base::Root;
 use gpui_kit::test::TestWindowExt;
-use gpui_kit::{px, size, AnyWindowHandle, App, AppContext, Entity, TestAppContext, Window};
+use gpui_kit::{point, px, size, AnyWindowHandle, App, AppContext, Entity, ScrollDelta, TestAppContext, Window};
 use ozon_sel_core::models::TodayQueueResponse;
 use serde_json::json;
 
 mod candidate_pool;
 mod guidance;
+mod pagination;
+mod scoring;
 mod selection;
 
 impl AppStore {
@@ -100,6 +102,15 @@ impl Fixture {
 
     fn press(&self, cx: &mut TestAppContext, key: &str) {
         self.window(cx, |w, cx| w.press(key, cx));
+    }
+
+    fn scroll_to_setting(&self, cx: &mut TestAppContext, id: &'static str) {
+        self.window(cx, |w, cx| {
+            let viewport = w.find("settings-scroll").bounds();
+            let offset = viewport.center().y - w.find(id).bounds().center().y;
+            w.scroll("settings-scroll", ScrollDelta::Pixels(point(px(0.), offset)), cx);
+            assert!(viewport.contains(&w.find(id).bounds().center()), "{id}");
+        });
     }
 
     fn step(&self, cx: &mut TestAppContext) -> Option<Step> {

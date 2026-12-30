@@ -1,6 +1,7 @@
 use crate::state::theme::Palette;
 use crate::views::explore::ExploreQueueView;
 use gpui_kit::assets::IconName;
+use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::{h_flex, Disableable as _, Icon, StyledExt as _};
@@ -37,12 +38,14 @@ pub fn render_pass_reason_popover(
                 .child(
                     div()
                         .id("pass-close")
+                        .test_support()
                         .p_1()
                         .rounded_md()
                         .cursor_pointer()
                         .text_color(pal.text_muted)
-                        .on_click(cx.listener(|this, _, _, cx| {
+                        .on_click(cx.listener(|this, _, window, cx| {
                             this.close_pass_popover(cx);
+                            window.focus(&this.focus_handle, cx);
                         }))
                         .child(Icon::new(IconName::X).size(px(13.))),
                 ),
@@ -82,6 +85,7 @@ pub fn render_pass_reason_popover(
                 .child(
                     div()
                         .id("pass-reason-other")
+                        .test_support()
                         .px_3()
                         .py_1p5()
                         .rounded_xl()

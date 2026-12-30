@@ -1,4 +1,19 @@
 use ozon_sel_core::models::AppSettings;
+use ozon_sel_core::scoring::ScoreWeights;
+
+pub const SCORE_LABELS: [&str; 7] = [
+    "需求规模", "增长趋势", "竞争空间", "先例验证", "售后风险", "时间窗口", "物流合规",
+];
+
+pub fn scoring_reference() -> String {
+    let proportions = SCORE_LABELS
+        .iter()
+        .zip(ScoreWeights::default().values())
+        .map(|(name, weight)| format!("{name} {weight}%"))
+        .collect::<Vec<_>>()
+        .join("、");
+    format!("默认权重仅供参考（满分 5 分）\n{proportions}。本期评分以选品时的设置和校准结果为准。")
+}
 
 /// The selection list survives an explicit opt-out. Only active rules override the daily count.
 pub fn scope_label(settings: &AppSettings) -> String {

@@ -11,6 +11,7 @@ pub mod html_export;
 pub mod images;
 pub mod integrations;
 pub mod models;
+pub mod scoring;
 pub mod service;
 pub mod session;
 pub mod workspace;

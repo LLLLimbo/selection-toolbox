@@ -55,6 +55,7 @@ pub struct ExploreQueueView {
     displayed_today: NaiveDate,
     calendar_month: Option<NaiveDate>,
     list_page: usize,
+    list_scroll: ScrollHandle,
     list_options: bool,
     pub show_all_in_card_mode: bool,
     pub card_idx: usize,
@@ -76,7 +77,16 @@ impl ExploreQueueView {
         let other_input = cx.new(|cx| InputState::new(window, cx).placeholder("请填写具体原因..."));
         let img_reg = cx.global::<GlobalImageRegistry>().0.clone();
         let mut subs = Vec::new();
-        subs.push(cx.observe(&store, |this, _, cx| {
+        let mut active = store.read(cx).active_tab == NavTab::Explore;
+        if active {
+            window.focus(&focus_handle, cx);
+        }
+        subs.push(cx.observe_in(&store, window, move |this, store, window, cx| {
+            let entering = store.read(cx).active_tab == NavTab::Explore;
+            if entering && !active {
+                window.focus(&this.focus_handle, cx);
+            }
+            active = entering;
             this.sync_focus_product(cx);
             cx.notify();
         }));
@@ -100,6 +110,7 @@ impl ExploreQueueView {
             displayed_today,
             calendar_month: None,
             list_page: 0,
+            list_scroll: ScrollHandle::new(),
             list_options: false,
             show_all_in_card_mode: false,
             card_idx: 0,
@@ -129,7 +140,7 @@ impl ExploreQueueView {
         self.calendar_month = None;
         self.card_idx = 0;
         self.img_idx = 0;
-        self.list_page = 0;
+        self.set_list_page(0);
         self.drawer_item = None;
         self.funnel_open = false;
         self.pass_open = false;
@@ -185,6 +196,24 @@ impl ExploreQueueView {
             && self.calendar_month.is_none()
             && !self.funnel_open
             && self.drawer_item.is_none()
+    }
+
+    fn navigate(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
+        let state = self.store.read(cx);
+        if state.active_tab != NavTab::Explore
+            || state.drive.confirmation.is_some()
+            || self.calendar_month.is_some()
+            || self.funnel_open
+            || self.drawer_item.is_some()
+            || self.pass_open
+        {
+            return;
+        }
+        match self.view_mode {
+            ViewMode::List => self.turn_list_page(delta, window, cx),
+            ViewMode::Card if delta < 0 => self.prev_card(cx),
+            ViewMode::Card => self.next_card(cx),
+        }
     }
 
     fn current_item(&self, cx: &App) -> Option<ExploreCardItem> {
@@ -358,6 +387,9 @@ impl Render for ExploreQueueView {
             }
         }
         let selection = Selection::new(queue.as_deref(), &archive, self.date_filter, today);
+        if selection.all.is_empty() {
+            self.set_list_page(0);
+        }
         let deck = selection.deck(self.show_all_in_card_mode);
         self.card_idx = self.card_idx.min(deck.len().saturating_sub(1));
         let single_day = selection
@@ -448,14 +480,23 @@ impl Render for ExploreQueueView {
                 };
                 cx.notify();
             }))
-            .on_action(cx.listener(|this, _: &PrevCard, _, cx| this.prev_card(cx)))
-            .on_action(cx.listener(|this, _: &NextCard, _, cx| this.next_card(cx)))
+            .on_action(cx.listener(|this, _: &NavigatePrevious, window, cx| {
+                if this.focus_handle.is_focused(window) {
+                    this.navigate(-1, window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &NavigateNext, window, cx| {
+                if this.focus_handle.is_focused(window) {
+                    this.navigate(1, window, cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &UndoDecision, _, cx| dispatch_undo(this.store.clone(), cx)))
-            .on_action(cx.listener(|this, _: &DismissOverlays, _, cx| {
+            .on_action(cx.listener(|this, _: &DismissOverlays, window, cx| {
                 this.drawer_item = None;
                 this.funnel_open = false;
                 this.calendar_month = None;
                 this.close_pass_popover(cx);
+                window.focus(&this.focus_handle, cx);
             }))
             .on_action(cx.listener(|this, _: &PickPass1, _, cx| this.handle_digit_shortcut(1, cx)))
             .on_action(cx.listener(|this, _: &PickPass2, _, cx| this.handle_digit_shortcut(2, cx)))

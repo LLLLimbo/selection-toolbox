@@ -111,7 +111,7 @@ pub(super) fn render_funnel_modal(
                                 .bg(pal.pill_bg)
                                 .text_size(px(11.5))
                                 .text_color(pal.text_secondary)
-                                .child("评分规则：需求规模 15% + 增长趋势 15% + 竞争空间 20% + 先例验证 20% + 售后风险 15% + 时间窗口 10% + 物流合规 5%（满分 5 分）。"),
+                                .child(crate::state::selection::scoring_reference()),
                         ),
                 ),
         );

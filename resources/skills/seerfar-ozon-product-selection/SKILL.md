@@ -3,7 +3,7 @@ name: seerfar-ozon-product-selection
 description: 每日 Ozon 选品：读取 Ozon 选品客户端的设置、排除名单与反馈，在 Seerfar 上按类目→商品→关键词三层筛选出标杆产品，刷新观察池，并通过任务指定的专属 MCP 连接 写回当日推荐。用于选品客户端当前助手的「Ozon 每日选品」任务。
 ---
 
-# 每日 Ozon 选品（v2.2）
+# 每日 Ozon 选品（v2.3）
 
 本 Skill 由选定的桌面助手每天在本机运行一次。它从 Ozon 选品客户端读取运行上下文，在 Seerfar 上完成三层筛选，然后把结构化结果写回客户端。客户端负责展示、决策和存储，本 Skill 不生成 HTML 或其他文件。
 
@@ -27,6 +27,7 @@ description: 每日 Ozon 选品：读取 Ozon 选品客户端的设置、排除�
 
 1. 只在指定连接调用 `ping()`，失败立即结束，不重试、不登录、不上报失败。
 2. 调用 `get_run_context({purpose: "daily"})` 与 `get_selection_preferences()`，记下：
+   - **本轮评分配置**取自 `get_run_context` 首次返回的 `settings.scoring` 和 `effective_scoring_weights`。本轮所有类目沿用这一份，运行中设置变化留到下轮。旧客户端缺少字段时按策略第四节处理。
    - **选品偏好**（来自 `get_selection_preferences()`）：
      - `category_scope_enabled` 与 `target_categories`：若 `category_scope_enabled` 为 `true` 且 `target_categories` 非空，进入**限定类目模式（白名单）**，今天要写入的新推荐总目标 `N = Σ quota`（逐类目按各自 `quota` 选品）；否则走全类目模式，`N = settings.rec_count`；
      - `custom_preferences`：用户填写的其他选品偏好（价格带、重量上限、规避方向、季节/常青要求、竞争度偏好等），非空时须贯穿后续三层漏斗、评分与排序，并在 `notes` 中简要说明执行情况；
@@ -89,9 +90,9 @@ description: 每日 Ozon 选品：读取 Ozon 选品客户端的设置、排除�
 ## 第 6 步：测算与评分
 
 1. **物流与采购价上限**：用 `economics` 和 `calibration` 算出每个候选的物流档位、物流费和采购价上限，公式见策略文档 4.1。某类目在 `calibration` 里的订单数 ≥ 30 时，用它的实际广告占比和佣金替换默认值，并在 `est.assumptions_note` 写明。
-2. **评分**：按策略文档第四节给七个维度打 1–5 分，计算总分并分档。
-3. **反馈校准**：按策略文档第十二节逐条检查 `feedback`，把受影响的规则写进该商品的 `feedback_adjustments`。
-4. **一票否决**：按策略文档第四节检查，被否决的热门品写进 `rejected_hot`。
+2. **分项与反馈**：按策略第四节给七个维度打 1–5 分。使用本轮 `effective_scoring_weights`，其中默认模式已完成权重校准，自定义模式固定为保存的比例。按第十二节处理其余反馈，将实际生效的调整写进商品的 `feedback_adjustments`。不要重复调整权重。
+3. **一票否决**：按第四节检查所有否决条件，包括权重为 0 的维度。被否决的热门品写进 `rejected_hot`。
+4. **评分与分档**：按第四节用校准后的七项分数和本轮实际权重计算 `total_score`，再分档。按未舍入的总分判断 3.5 分界线及同档顺序。
 
 ## 第 7 步：排序并选出 N 个
 
@@ -107,7 +108,7 @@ description: 每日 Ozon 选品：读取 Ozon 选品客户端的设置、排除�
 
 ## 第 9 步：写回并收尾
 
-1. 调用 `save_recommendations`，参数包括 `run_date`、`skill_version: "2.2"`、`requested: N`、`items`、`rejected_hot`、`funnel`、`notes`，需要时加上 `insight`。在 `notes` 中简述本轮实际采用的选品范围、目标和入选数量。若有保留的类目清单但限制已关闭，明确写“类目限制已关闭，本轮按全类目选品”。返回 `VALIDATION` 时按提示修正，再重试一次。
+1. 调用 `save_recommendations`，参数包括 `run_date`、`skill_version: "2.3"`、`requested: N`、`items`、`rejected_hot`、`funnel`、`notes`，需要时加上 `insight`。在 `notes` 中简述本轮实际采用的选品范围、目标和入选数量。若有保留的类目清单但限制已关闭，明确写“类目限制已关闭，本轮按全类目选品”。返回 `VALIDATION` 时按提示修正，再重试一次。
 2. 调用 `release_session_lock({system: "seerfar", holder})`。
 3. 调用 `report_run_status`：全部完成报 `ok`；**限定类目模式下，若仅为某类目合格候选少于其 `quota`（且无观察池刷新失败或运行中断），仍正常报 `ok`**；全类目模式下推荐数少于 N，或观察池有商品没能刷新，报 `partial` 并写明原因；没能写入推荐时报 `failed`。
 

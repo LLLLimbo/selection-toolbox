@@ -9,6 +9,9 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 
+#[path = "mcp_protocol_harness/scoring.rs"]
+mod scoring;
+
 const CALLER: &str = "antigravity-stdio";
 
 const EXPECTED_TOOLS: [&str; 16] = [
